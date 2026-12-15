@@ -33,7 +33,7 @@ const MOVES = ['Static','Pan','Tilt','Dolly In','Dolly Out','Tracking','Handheld
 const STATUSES = {
   Planned: { bg: '#33302740', color: '#D8CCDB' },
   Shot:    { bg: 'rgba(255,244,247,.16)', color: '#FFF4F7' },
-  Edited:  { bg: 'rgba(46,242,220,.16)', color: '#2EF2DC' },
+  Edited:  { bg: 'rgba(46,242,220,.21)', color: '#2EF2DC' },
 };
 const STATUS_ORDER = ['Planned','Shot','Edited'];
 const DURATION_PRESETS = [1,1.5,2,2.5,3,4,5,6,8,10,12,15,20,30];
@@ -1653,11 +1653,11 @@ class Component extends DCLogic {
         const x = t/dur * wCss;
         const downbeat = beat % this._beatsPerBar() === 0;
         // hierarchy: downbeat = thicker red anchor · beats 2/3/4 = thin white
-        ctx.strokeStyle = downbeat ? 'rgba(255,51,102,.42)' : 'rgba(255,255,255,.1)';
+        ctx.strokeStyle = downbeat ? 'rgba(255,51,102,.55)' : 'rgba(255,255,255,.1)';
         ctx.lineWidth = downbeat ? (beatPx >= 20 ? 2 : 1.4) : 1;
         ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke();
         if(downbeat && showLabels && (wCss > 900 || beatPx >= 20)){
-          ctx.fillStyle = 'rgba(255,79,163,.55)'; ctx.font = '9px JetBrains Mono, monospace';
+          ctx.fillStyle = 'rgba(255,79,163,.72)'; ctx.font = '9px JetBrains Mono, monospace';
           ctx.fillText(String(Math.floor(beat/this._beatsPerBar()) + 1), x+3, 11);
         }
         beat++; t = (p.beatOffset||0) + beat*period;
@@ -1669,7 +1669,7 @@ class Component extends DCLogic {
       const lgCols = SECTION_PALETTE;
       this._lyricGroups().forEach((g, i) => {
         const x0 = g.start/dur*wCss, x1 = g.end/dur*wCss, c = lgCols[i % lgCols.length];
-        ctx.fillStyle = c + '38'; ctx.fillRect(x0, 0, Math.max(1, x1-x0), H);   // micro sectioning: each section shaded in its own colour
+        ctx.fillStyle = c + '4E'; ctx.fillRect(x0, 0, Math.max(1, x1-x0), H);   // micro sectioning: each section shaded in its own colour
         ctx.fillStyle = c; ctx.fillRect(x0, 0, Math.max(1, x1-x0), 4);
         ctx.strokeStyle = c; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(x0,0); ctx.lineTo(x0,H); ctx.stroke();
@@ -1689,7 +1689,7 @@ class Component extends DCLogic {
     // pink levels: 1 = plain song · 2 = inside a finished macro section · 3 (darkest) = under a shot card (locked or not)
     const cardIvs = (p.sections || []).filter(s => !s.undated && s.end > s.start).map(s => [s.start, s.end]);
     const macroIvs = (this.state.mbMode || this.state.setMacroActive) ? [] : (p.macro || []).filter(m => m.end > m.start).map(m => [m.start, m.end]);
-    const PINK = [['#F7A6D2', 0.26], ['#F06CB5', 0.55], ['#D9348F', 0.95]];
+    const PINK = [['#FFB0DA', 0.32], ['#FF6CBE', 0.66], ['#F0369C', 1]];
     if(peaks.length && dur){
       const bw = wCss / peaks.length;
       // every bar is scaled against the song's loudest point, which reaches 94% of the
@@ -1708,9 +1708,9 @@ class Component extends DCLogic {
     }
     // stem lanes under the master, each in its chip colour, scaled to its own loudest point
     stemLanes.forEach((id, k) => {
-      const y0 = laneH * (k + 1), st = this._stems[id], def = STEM_DEF[id] || { color: '#BFB0C4' };
+      const y0 = laneH * (k + 1), st = this._stems[id], def = STEM_DEF[id] || { color: '#D3C6D8' };
       ctx.fillStyle = '#0B0910'; ctx.fillRect(0, y0, wCss, laneH);
-      ctx.strokeStyle = def.color + '66'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(wCss, y0 + 0.5); ctx.stroke();
+      ctx.strokeStyle = def.color + '8F'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(wCss, y0 + 0.5); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(0, y0 + laneH/2); ctx.lineTo(wCss, y0 + laneH/2); ctx.stroke();
       const sp = (st && st.peaks) || []; if(!sp.length || !dur) return;
       let pk = 0; for(let i = 0; i < sp.length; i++) if(sp[i] > pk) pk = sp[i];
@@ -4356,7 +4356,7 @@ class Component extends DCLogic {
   }
   _lpVals(){
     const os = this.state.lpOs || 'linux', on = this._localPrep();
-    const tab = (id, label) => ({ id, label, style: 'cursor:pointer;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;border:1px solid ' + (os === id ? 'var(--accent,#FF4FA3)' : 'var(--line)') + ';background:' + (os === id ? 'rgba(255,79,163,.14)' : 'var(--panel2)') + ';color:' + (os === id ? 'var(--txt)' : 'var(--soft)') + ';' });
+    const tab = (id, label) => ({ id, label, style: 'cursor:pointer;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;border:1px solid ' + (os === id ? 'var(--accent,#FF4FA3)' : 'var(--line)') + ';background:' + (os === id ? 'rgba(255,79,163,.18)' : 'var(--panel2)') + ';color:' + (os === id ? 'var(--txt)' : 'var(--soft)') + ';' });
     return {
       localPrepOn: on, localPrepOff: !on, lpOpen: !!this.state.lpOpen,
       onOpenLocalPrep: this.onOpenLocalPrep, onCloseLocalPrep: this.onCloseLocalPrep, onLpOs: this.onLpOs, onLpCopy: this.onLpCopy, onLpTest: this.onLpTest, onLpToggle: this.onLpToggle,
@@ -8429,7 +8429,7 @@ class Component extends DCLogic {
     const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
     const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
       return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 checked' : ''),
-        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.16)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
+        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
     let k = 0;
     const counted = blocks.reduce((t, b) => t + b.lines.reduce((u, l) => u + l.split(/\s+/).filter(Boolean).length, 0), 0);
     if(words.length && Math.abs(counted - words.length) <= Math.max(2, words.length * 0.03)){
@@ -8486,7 +8486,7 @@ class Component extends DCLogic {
     const sh = al ? shakyWords(al).length : 0;
     return {
       lyrPage0: page === 0, lyrPage1: page === 1, lyrPage0Disp: page === 0 ? 'flex' : 'none', lyrPage1Disp: page === 1 ? 'flex' : 'none',
-      txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : ''),
+      txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : ''),
       txRows: page === 1 ? this._txRows() : [],
       txEmpty: page === 1 && !ws.length,
       txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to play or nudge it' : '',
@@ -8499,11 +8499,11 @@ class Component extends DCLogic {
   _stemVals(){
     const ids = (this.state.project.stemNames || []).filter(id => STEM_DEF[id]), v = this._stemView(), mix = this._mix();
     const notes = this.state.dockNotes || [], note = notes[0] || null;
-    const chip = (c, on) => `cursor:pointer;flex:none;box-sizing:border-box;height:28px;min-width:28px;display:flex;align-items:center;justify-content:center;background:${on ? c + '55' : c + '22'};border:1px solid ${c};color:${on ? '#130F17' : c};box-shadow:0 0 ${on ? 10 : 6}px ${c}66;border-radius:6px;padding:2px 6px;font-size:13px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;line-height:1;` + (on ? `background:${c};` : '');
+    const chip = (c, on) => `cursor:pointer;flex:none;box-sizing:border-box;height:28px;min-width:28px;display:flex;align-items:center;justify-content:center;background:${on ? c + '77' : c + '30'};border:1px solid ${c};color:${on ? '#130F17' : c};box-shadow:0 0 ${on ? 10 : 6}px ${c}8F;border-radius:6px;padding:2px 6px;font-size:13px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;line-height:1;` + (on ? `background:${c};` : '');
     const n = v.lanes.length, rowH = 176 / (n + 1);
-    const mini = (c, on) => `cursor:pointer;width:18px;height:${Math.max(12, Math.min(18, rowH - 6))}px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid ${c};background:${on ? c : c + '1A'};color:${on ? '#130F17' : c};font-size:9px;font-weight:800;line-height:1;padding:0;`;
+    const mini = (c, on) => `cursor:pointer;width:18px;height:${Math.max(12, Math.min(18, rowH - 6))}px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid ${c};background:${on ? c : c + '24'};color:${on ? '#130F17' : c};font-size:9px;font-weight:800;line-height:1;padding:0;`;
     const row = (id, c, name) => ({ id, name, closable: id !== 'master',
-      rowStyle: `height:${rowH}px;flex:none;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:2px;padding:0 3px;border-top:${id === 'master' ? 'none' : '1px solid ' + c + '66'};`,
+      rowStyle: `height:${rowH}px;flex:none;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:2px;padding:0 3px;border-top:${id === 'master' ? 'none' : '1px solid ' + c + '8F'};`,
       xStyle: mini(c, false), spkStyle: mini(c, !!mix[id] && !(v.off[id])), soloStyle: mini(c, v.solo === id),
       spk: (mix[id] ? '🔊' : '🔇'), spkTitle: (mix[id] ? 'Playing — click to turn ' : 'Silent — click to turn ') + name + (mix[id] ? ' off' : ' on'), soloTitle: (v.solo === id ? 'Un-solo ' : 'Solo ') + name });
     return {
@@ -8513,8 +8513,8 @@ class Component extends DCLogic {
       stemRows: n ? [row('master', '#F06CB5', 'Master'), ...v.lanes.map(id => row(id, STEM_DEF[id].color, STEM_DEF[id].name))] : [],
       dockNote: note ? note.text : '', hasDockNote: !!note, dockNoteIsStems: !!(note && note.kind === 'stems'),
       dockNoteTitle: note ? (note.kind === 'lyrics' ? 'Open the lyric sheet to review the transcription' : 'Click to dismiss') + (notes.length > 1 ? ' (' + (notes.length - 1) + ' more)' : '') : '',
-      dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.16);border-color:#B77DFF;color:#E0C8FF;' : ''),
-      lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : '',
+      dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.21);border-color:#B77DFF;color:#E0C8FF;' : ''),
+      lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : '',
       prepBtnShort: this.state.txBusy ? '◌ Working…' : '✦ Prep',
     };
   }
@@ -10143,7 +10143,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const carve = mode !== 'check';
     const dr = this.state.dragRange;
     const lines = model.lines.map((ln, li) => {
-      const base = ln.secColor || '#75687D';
+      const base = ln.secColor || '#8B7E93';
       const ws = ln.words.map(w => {
         const mid = (w.t0 + w.t1) / 2;
         let color = base, weight = '500', bg = 'transparent', deco = 'none';
@@ -10158,7 +10158,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         // carved words get a tinted pill, not just a hue — the section base colour can
         // otherwise match the carve colour and the two become indistinguishable.
         const cv = !lockedSec && (this.state.carves||[]).find(c => w.idx >= c.i0 && w.idx <= c.i1);
-        if(cv){ const km = KIND_META[cv.kind] || KIND_META['Lyrical']; color = km.color; weight = '700'; bg = km.color + '2E'; }
+        if(cv){ const km = KIND_META[cv.kind] || KIND_META['Lyrical']; color = km.color; weight = '700'; bg = km.color + '40'; }
         if(dr && !lockedSec && w.idx >= dr.i0 && w.idx <= dr.i1){ color = '#130F17'; weight = '700'; bg = mode === 'special' ? '#FFB020' : '#6E8BFF'; }
         return { text: w.text, idx: w.idx, t0: round3(w.t0), t1: round3(w.t1),
           style: `cursor:${carve && !lockedSec ?'crosshair':'default'};color:${color};font-weight:${weight};background:${bg};text-decoration:${deco};border-radius:4px;padding:1px 3px;user-select:none;` };
@@ -10167,7 +10167,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         hasHead: mode !== 'check' && !!ln.secLabel, headLabel: ln.secLabel || '',
         headStyle: `display:flex;align-items:center;gap:10px;margin:18px 0 7px;`,
         headTextStyle: `font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:${ln.secColor};white-space:nowrap;`,
-        headRuleStyle: `flex:1;height:1px;background:${ln.secColor}55;` };
+        headRuleStyle: `flex:1;height:1px;background:${ln.secColor}77;` };
     });
     // bracket barriers belong to Check macro sectioning only — the carve sheet shows the
     // lyric sheet's own section headers instead.
@@ -10236,7 +10236,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const tabs = [['timeline','Phase 1 · Sections'],['shots','Phase 2 · Video Prompt Builder'],['cut','Phase 3 · Video Shot Editor'],['phase4','Phase 4 · Effects'],['cover','Phase 5 · Cover Art']];
     // tab-shaped: bordered, top-rounded, the active one merged into the panel below it
     const navItems = tabs.filter(([id]) => SHOW_PHASES || id === 'timeline' || id === 'shots' || id === 'cut' || id === 'phase4' || id === 'cover').map(([id,label]) => { const on = view === id; return { id, label, style:
-      `flex:1 1 auto;min-width:0;cursor:pointer;background:${on?'var(--panel)':'transparent'};border:1px solid ${on?'var(--line)':'#231C2A'};border-bottom:1px solid ${on?'var(--panel)':'var(--line)'};margin-bottom:-1px;border-radius:9px 9px 0 0;padding:9px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;text-align:center;white-space:nowrap;color:${on?'var(--txt)':'#75687D'};box-shadow:${on?'inset 0 2px 0 '+acc+',0 -4px 14px rgba(255,244,247,.08)':'none'};` }; });
+      `flex:1 1 auto;min-width:0;cursor:pointer;background:${on?'var(--panel)':'transparent'};border:1px solid ${on?'var(--line)':'#231C2A'};border-bottom:1px solid ${on?'var(--panel)':'var(--line)'};margin-bottom:-1px;border-radius:9px 9px 0 0;padding:9px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;text-align:center;white-space:nowrap;color:${on?'var(--txt)':'#8B7E93'};box-shadow:${on?'inset 0 2px 0 '+acc+',0 -4px 14px rgba(255,244,247,.08)':'none'};` }; });
     const _navOld = tabs.map(([id,label]) => ({ id, label, style:
       `cursor:pointer;background:transparent;border:none;padding:13px 16px;font-size:13px;font-weight:600;white-space:nowrap;border-bottom:2px solid ${view===id?acc:'transparent'};color:${view===id?'var(--txt)':'var(--dim)'};` }));
 
@@ -10270,7 +10270,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // keeps its number, title and edge handles on top of the solid green fill.
       const anon = locked && mergedIds.has(s.id) && !this.state.mergeMode;
       const kindCol = undes ? UNDESIGNATED_PINK : (meta.color || '#D8CCDB');
-      const bg = locked ? LOCK_GREEN : kindCol + '33';
+      const bg = locked ? LOCK_GREEN : kindCol + '47';
       const col = locked ? '#0F0C14' : kindCol;
       const n = cardNum[s.id];
       const sel = this.state.selectedCardId === s.id;
@@ -10291,7 +10291,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       if(showJL && jl.inType === 'j_cut' && jl.lead > 0.02) jlBits.push('J +' + (jl.leadF || this._F(jl.lead)) + 'f');
       if(showJL && jl.outType === 'l_cut' && jl.hang > 0.02) jlBits.push('L +' + (jl.hangF || this._F(jl.hang)) + 'f');
       return { id: mb.id, label: (mb.label || mb.type) + (jlBits.length ? '  ·  ' + jlBits.join(' ') : ''),
-        style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${mb.color}30;border-left:2px solid ${mb.color};${showJL && jl.outType === 'l_cut' && jl.hang > 0.02 ? 'border-right:2px dashed #FFB020;' : ''}${showJL && jl.inType === 'j_cut' && jl.lead > 0.02 ? 'box-shadow:inset 3px 0 0 #6E8BFF;' : ''}overflow:hidden;pointer-events:none;`,
+        style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${mb.color}43;border-left:2px solid ${mb.color};${showJL && jl.outType === 'l_cut' && jl.hang > 0.02 ? 'border-right:2px dashed #FFB020;' : ''}${showJL && jl.inType === 'j_cut' && jl.lead > 0.02 ? 'box-shadow:inset 3px 0 0 #6E8BFF;' : ''}overflow:hidden;pointer-events:none;`,
         labelStyle: `position:absolute;top:50%;transform:translateY(-50%);left:4px;font-size:9px;font-weight:700;color:${mb.color};font-family:'JetBrains Mono';white-space:nowrap;letter-spacing:.03em;pointer-events:none;` };
     }) : [];
     // top lane: lyrical sections take it over once they exist / while sectioning
@@ -10305,7 +10305,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // overlap with the NEXT section (decay tail) — drawn as a striped tail, never trimmed
       const nx = _lgSrc[i+1];
       const ovl = nx && nx.start < g.end - 0.01 ? (g.end - nx.start) : 0;
-      const tailStyle = ovl > 0 ? `position:absolute;top:0;bottom:0;right:0;width:${Math.min(100, ovl/(g.end-g.start)*100)}%;background:repeating-linear-gradient(135deg,${c}66 0 3px,transparent 3px 6px);pointer-events:none;` : 'display:none;';
+      const tailStyle = ovl > 0 ? `position:absolute;top:0;bottom:0;right:0;width:${Math.min(100, ovl/(g.end-g.start)*100)}%;background:repeating-linear-gradient(135deg,${c}8F 0 3px,transparent 3px 6px);pointer-events:none;` : 'display:none;';
       // the lane uses the short lyrical-section code (LS-V1, LS-PCA…), never the macro name
       return { id: g.id, label: (g.name || g.label || ('Section ' + (i+1))) + (ovl > 0 ? '  ›› ' + fmtMs(ovl) : ''),
         tailStyle, tailTitle: ovl > 0 ? ('Decay tail — vocals run ' + fmtMs(ovl) + ' into the next section') : '',
@@ -10329,7 +10329,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           if(!mm && merged && a.locked && b.locked) continue; // solid green bar covers it
           out.push({ key, glyph: merged ? '»«' : '·',
             title: mm ? (merged ? 'Merged — click to split' : 'Touching — click to merge') : 'Merged boundary (edges move together)',
-            style: `position:absolute;top:50%;left:${a.end/dur*100}%;transform:translate(-50%,-50%);width:${mm?18:14}px;height:${mm?15:10}px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;line-height:1;cursor:${mm?'pointer':'default'};z-index:10;pointer-events:${mm?'auto':'none'};border:1px solid ${merged?LOCK_GREEN:'#75687D'};background:${merged?'rgba(31,227,154,.95)':'rgba(19,15,23,.94)'};color:${merged?'#0F0C14':'#F3EBF4'};` });
+            style: `position:absolute;top:50%;left:${a.end/dur*100}%;transform:translate(-50%,-50%);width:${mm?18:14}px;height:${mm?15:10}px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;line-height:1;cursor:${mm?'pointer':'default'};z-index:10;pointer-events:${mm?'auto':'none'};border:1px solid ${merged?LOCK_GREEN:'#8B7E93'};background:${merged?'rgba(31,227,154,.95)':'rgba(19,15,23,.94)'};color:${merged?'#0F0C14':'#F3EBF4'};` });
         }
       }
       return out;
@@ -10358,13 +10358,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         playIcon: (this.state.playing && this.state.activePlayId === mb.id) ? '❚❚' : '▶',
         copyIcon: this.state.copiedMacroId === mb.id ? '✓' : '⧉',
         lockIcon: locked ? '🔒' : '🔓',
-        lockStyle: `cursor:pointer;background:${locked?'rgba(31,227,154,.16)':'var(--panel2)'};border:1px solid ${locked?LOCK_GREEN:'var(--line)'};color:${locked?LOCK_GREEN:'var(--dim)'};border-radius:6px;width:28px;height:28px;font-size:12px;`,
+        lockStyle: `cursor:pointer;background:${locked?'rgba(31,227,154,.21)':'var(--panel2)'};border:1px solid ${locked?LOCK_GREEN:'var(--line)'};color:${locked?LOCK_GREEN:'var(--dim)'};border-radius:6px;width:28px;height:28px;font-size:12px;`,
         timeStyle: `width:96px;background:${locked?'var(--panel)':'var(--panel2)'};border:1px solid var(--line);color:${locked?'var(--dim)':'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;`,
         labelStyle: `flex:1;min-width:120px;background:${locked?'var(--panel)':'var(--panel2)'};border:1px solid var(--line);color:${locked?'var(--dim)':'var(--txt)'};font-weight:600;border-radius:6px;padding:5px 8px;font-size:13px;outline:none;` };
     });
     // auto-slice guide chips
     const guideChips = (p.sliceGuides || []).map(g => { const d = MUSICAL_DIV_MAP[g.div] || {}, gc = d.color || g.color || '#E2A6FF'; return { len: (g.div != null ? g.div : String(g.len)), label: (d.label || (g.len + 's')) + ' · ' + fmtMs(g.len),
-      style: `cursor:pointer;background:${gc}22;border:1px solid ${gc};color:${gc};border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;font-family:'JetBrains Mono';`, miniLabel: (d.label || (g.len + 's')), miniStyle: `cursor:pointer;flex:none;box-sizing:border-box;height:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:${gc}22;border:1px solid ${gc};color:${gc};box-shadow:0 0 6px ${gc}66;border-radius:6px;padding:2px 5px;font-size:9px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;` }; });;
+      style: `cursor:pointer;background:${gc}30;border:1px solid ${gc};color:${gc};border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;font-family:'JetBrains Mono';`, miniLabel: (d.label || (g.len + 's')), miniStyle: `cursor:pointer;flex:none;box-sizing:border-box;height:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:${gc}30;border:1px solid ${gc};color:${gc};box-shadow:0 0 6px ${gc}8F;border-radius:6px;padding:2px 5px;font-size:9px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;` }; });;
 
     // section cards — pending (just-created) float to the top until Applied, rest chronological
     const _wIdx = this._wordIndex();
@@ -10435,7 +10435,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         drift: this._cardDrift(s, _wIdx) > 0.25,
         driftLabel: '⚠ off its lyrics',
         lyricsBoxStyle: `width:100%;box-sizing:border-box;margin-top:10px;background:var(--panel2);border:1px solid ${this._cardDrift(s, _wIdx) > 0.25 ? '#FFB020' : 'var(--line)'};color:${this._cardDrift(s, _wIdx) > 0.25 ? '#FFC24D' : 'var(--soft)'};border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.5;outline:none;`,
-        rowStyle: `position:relative;background-color:${this._cardDrift(s, _wIdx) > 0.25?'rgba(255,176,32,.08)':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?'rgba(255,244,247,.22)':'var(--panel)')};border:1px solid ${this._cardDrift(s, _wIdx) > 0.25?'#FFB020':(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'#FF3366':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?acc:'var(--line)')};${this._stripeCss(s, meta.color)}border-radius:12px;padding:14px 16px;transition:background .3s,border-color .3s;${(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'animation:mvpblinkred 1.1s infinite;':''}`,
+        rowStyle: `position:relative;background-color:${this._cardDrift(s, _wIdx) > 0.25?'rgba(255,176,32,.1)':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?'rgba(255,244,247,.22)':'var(--panel)')};border:1px solid ${this._cardDrift(s, _wIdx) > 0.25?'#FFB020':(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'#FF3366':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?acc:'var(--line)')};${this._stripeCss(s, meta.color)}border-radius:12px;padding:14px 16px;transition:background .3s,border-color .3s;${(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'animation:mvpblinkred 1.1s infinite;':''}`,
         hasMergeBar: !!runInfo[s.id],
         mergeBarStyle: runInfo[s.id] ? `position:absolute;right:4px;width:5px;background:${LOCK_GREEN};top:${runInfo[s.id]==='start'?'8px':'-12px'};bottom:${runInfo[s.id]==='end'?'8px':'-12px'};border-radius:${runInfo[s.id]==='start'?'4px 4px 0 0':(runInfo[s.id]==='end'?'0 0 4px 4px':'0')};pointer-events:none;z-index:2;` : '',
         hasPlusAfter: !!plusNext[s.id], nextId: plusNext[s.id] || '',
@@ -10461,7 +10461,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===s.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
         copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===s.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
         lockLabel: s.locked ? '🔒 Locked' : (lockDisabled ? 'Too long' : 'Lock'), lockDisabled,
-        lockStyle: `cursor:${lockDisabled?'not-allowed':'pointer'};background:${s.locked?'rgba(31,227,154,.16)':'var(--panel2)'};border:1px solid ${s.locked?LOCK_GREEN:'var(--line)'};color:${s.locked?LOCK_GREEN:(lockDisabled?'var(--dim)':'var(--txt)')};border-radius:7px;padding:6px 11px;font-size:12px;font-weight:700;opacity:${lockDisabled?0.55:1};`,
+        lockStyle: `cursor:${lockDisabled?'not-allowed':'pointer'};background:${s.locked?'rgba(31,227,154,.21)':'var(--panel2)'};border:1px solid ${s.locked?LOCK_GREEN:'var(--line)'};color:${s.locked?LOCK_GREEN:(lockDisabled?'var(--dim)':'var(--txt)')};border-radius:7px;padding:6px 11px;font-size:12px;font-weight:700;opacity:${lockDisabled?0.55:1};`,
         lockTitle: lockDisabled ? ('This section is '+fmtDur(s.end-s.start)+' — over the '+maxLock+'s lock limit. Slice it smaller first.') : (s.locked ? 'Click to unlock' : 'Lock to complete this section'),
         lyrics: s.lyrics || '', shotCount: this.shotsForSection(s.id).length,
       };
@@ -10523,10 +10523,10 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           caret: gpOpen[it.gp] ? '\u25be' : '\u25b8', title: (par.title || '').trim() || (par.kind === 'Lyrical' ? 'Lip sync' : (par.kind || 'Card')),
           times: fmtClock(par.start) + ' \u2192 ' + fmtClock(par.end) + ' \u00b7 ' + fmtMs(par.end - par.start),
           badge: done ? '\u2713 ' + kids.length + ' cards locked' : 'Sliced into ' + kids.length + (model ? ' for ' + model : ''),
-          badgeStyle: `flex:none;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:${done ? 'rgba(31,227,154,.16)' : col + '22'};border:1px solid ${done ? LOCK_GREEN : col + '88'};color:${done ? LOCK_GREEN : col};`,
+          badgeStyle: `flex:none;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:${done ? 'rgba(31,227,154,.21)' : col + '30'};border:1px solid ${done ? LOCK_GREEN : col + 'BE'};color:${done ? LOCK_GREEN : col};`,
           lyrics: (par.lyrics || '').trim() || 'No lyrics on the original card.',
           ids: kids.map(x => x.id).join(','), chk: kids.length > 0 && kids.every(x => chkd[x.id]),
-          wrapStyle: `display:flex;flex-direction:column;gap:8px;border:1px solid ${rail}${done ? '' : '66'};border-left:5px solid ${rail};border-radius:10px;padding:8px 8px 8px 10px;background:${col}0d;`,
+          wrapStyle: `display:flex;flex-direction:column;gap:8px;border:1px solid ${rail}${done ? '' : '66'};border-left:5px solid ${rail};border-radius:10px;padding:8px 8px 8px 10px;background:${col}12;`,
           headStyle: 'padding:2px 2px 0;',
           kidsStyle: 'display:flex;flex-direction:column;gap:10px;margin-left:22px;' };
       });
@@ -10642,7 +10642,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         densityTitle: dens != null ? ('Density '+dens+'/10 · '+dm.band(dens)+' — '+dm.pacing(dens)+' · '+dm.physics(dens)) : '',
         empty: shotsV.length === 0, shots: shotsV, lyricLines: lines,
         aiLabel: busy ? 'Thinking…' : '✦ AI shots',
-        aiStyle: `cursor:${busy?'wait':'pointer'};background:${busy?'#2A2132':'rgba(255,244,247,.12)'};border:1px solid ${acc}55;color:${acc};border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;${busy?'animation:mvppulse 1s infinite;':''}`,
+        aiStyle: `cursor:${busy?'wait':'pointer'};background:${busy?'#2A2132':'rgba(255,244,247,.12)'};border:1px solid ${acc}77;color:${acc};border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;${busy?'animation:mvppulse 1s infinite;':''}`,
       };
     };
     const shotGroups = sections.map(groupFor);
@@ -10757,11 +10757,11 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               : 'Tick the micro sections to copy, choose which shot list they go to, and optionally divide each into shorter shots. Cards already in that list adapt around them.'),
           sendPickCount: n + ' of ' + items.length + ' selected',
           sendPickGoLabel: n ? (verb + ' ' + n + (isGap ? ' gap' + (n === 1 ? '' : 's') + ' →' : ' to shot cards →')) : 'Nothing selected',
-          sendPickGoStyle: `cursor:${n ? 'pointer' : 'not-allowed'};background:${n ? 'var(--accent,#FF4FA3)' : '#211A28'};color:${n ? '#130F17' : '#93859A'};border:1px solid ${n ? 'var(--accent,#FF4FA3)' : '#33293C'};border-radius:8px;padding:9px 16px;font-size:13px;font-weight:700;`,
+          sendPickGoStyle: `cursor:${n ? 'pointer' : 'not-allowed'};background:${n ? 'var(--accent,#FF4FA3)' : '#211A28'};color:${n ? '#130F17' : '#AA9DB0'};border:1px solid ${n ? 'var(--accent,#FF4FA3)' : '#3D314A'};border-radius:8px;padding:9px 16px;font-size:13px;font-weight:700;`,
           sendPickDest: sp.dest || main || '',
           sendPickDests: [...tabs.map((t, i) => ({ v: t.id, label: (t.name || ('Tab ' + t.letter)) + ' · ' + this._cardsOfTab(t).length + ' card' + (this._cardsOfTab(t).length === 1 ? '' : 's') + (t.id === main ? ' · current' : '') })), { v: 'new', label: '＋ New shot list' }],
           sendPickBeatLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat',
-          sendPickBeatStyle: `cursor:pointer;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;background:${S.snapBeats ? 'rgba(61,255,176,.16)' : '#211A28'};border:1px solid ${S.snapBeats ? '#3DFFB0' : '#33293C'};color:${S.snapBeats ? '#8FFFD4' : '#BFB0C4'};`,
+          sendPickBeatStyle: `cursor:pointer;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;background:${S.snapBeats ? 'rgba(61,255,176,.21)' : '#211A28'};border:1px solid ${S.snapBeats ? '#3DFFB0' : '#3D314A'};color:${S.snapBeats ? '#8FFFD4' : '#D3C6D8'};`,
           sendPickRows: items.map((it, i) => {
             const opts = this._sendOptsFor(kind, it), cur = sp.split[it.key] || '';
             const chosen = this._pickSize(opts, cur);
@@ -10781,7 +10781,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       ...(() => {
         if((this.state.wfStep || 1) !== 4) return { t4PanelJL: false, t4PanelGap: false, t4Panel4: false };
         const cur = ((this.state.subStepT||{})[4]) || 1, S = this._t4(), fps = this._fps();
-        const chip = (on) => `cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:${on ? 'rgba(255,79,163,.16)' : 'transparent'};border:1px solid ${on ? 'var(--accent,#FF4FA3)' : 'var(--line)'};color:${on ? 'var(--accent,#FF4FA3)' : 'var(--dim)'};`;
+        const chip = (on) => `cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:${on ? 'rgba(255,79,163,.21)' : 'transparent'};border:1px solid ${on ? 'var(--accent,#FF4FA3)' : 'var(--line)'};color:${on ? 'var(--accent,#FF4FA3)' : 'var(--dim)'};`;
         const vals = { t4PanelJL: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
           t4EnergyLabel: (S.energyScaled ? '✓ ' : '') + 'Energy sets shot length', t4EnergyStyle: chip(S.energyScaled),
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
@@ -10817,7 +10817,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               times: fmtClock(x.start) + ' → ' + fmtClock(x.end), dur: dF + ' f',
               playLabel: (this.state.playing && this.state.activePlayId === x.id) ? '❚❚' : '▶',
               lockLabel: x.locked ? '🔒 Locked' : 'Lock',
-              lockStyle: `cursor:pointer;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;flex:none;background:${x.locked ? 'rgba(31,227,154,.16)' : 'var(--panel2)'};border:1px solid ${x.locked ? '#1FE39A' : 'var(--line)'};color:${x.locked ? '#1FE39A' : 'var(--txt)'};`,
+              lockStyle: `cursor:pointer;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;flex:none;background:${x.locked ? 'rgba(31,227,154,.21)' : 'var(--panel2)'};border:1px solid ${x.locked ? '#1FE39A' : 'var(--line)'};color:${x.locked ? '#1FE39A' : 'var(--txt)'};`,
               rowStyle: `display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:8px;background:var(--panel2);border-left:3px solid ${x.locked ? '#1FE39A' : 'transparent'};` }; });
         }
         if(cur === 4){
@@ -10830,7 +10830,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           vals.t4Summary = pf.secs.length + ' cards · ' + (pf.errors.length ? pf.errors.length + ' error' + (pf.errors.length === 1 ? '' : 's') : 'no errors') + ' · ' + pf.warnings.length + ' warning' + (pf.warnings.length === 1 ? '' : 's') + ' · ' + fps + ' fps';
           vals.t4SummaryStyle = `font-size:13px;font-weight:700;color:${pf.errors.length ? '#FF4FA3' : '#3DFFB0'};`;
           const issue = (lvl) => (x) => ({ id: x.id, has: !!x.id, ref: x.id ? '#' + x.num : 'Song', msg: x.msg,
-            style: `display:flex;align-items:baseline;gap:9px;padding:6px 9px;border-radius:7px;font-size:12px;line-height:1.4;cursor:${x.id ? 'pointer' : 'default'};background:${lvl === 'e' ? 'rgba(255,51,102,.08)' : 'transparent'};`,
+            style: `display:flex;align-items:baseline;gap:9px;padding:6px 9px;border-radius:7px;font-size:12px;line-height:1.4;cursor:${x.id ? 'pointer' : 'default'};background:${lvl === 'e' ? 'rgba(255,51,102,.1)' : 'transparent'};`,
             tagStyle: `flex:none;font-family:'JetBrains Mono';font-size:10.5px;font-weight:700;color:${lvl === 'e' ? '#FF4FA3' : '#FFC24D'};min-width:44px;` });
           vals.t4Issues = [...pf.errors.map(issue('e')), ...pf.warnings.map(issue('w'))].slice(0, 200);
           vals.t4HasIssues = vals.t4Issues.length > 0; vals.t4Clean = !vals.t4Issues.length;
@@ -10895,11 +10895,11 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             playIcon: (this.state.playing && this.state.activePlayId === 'lb'+i) ? '❚❚ Stop' : '▶ Play',
             copyLabel: this.state.lbCopied === g.id ? '✓ copied' : '⧉ copy',
             lockIcon: lk ? '🔒' : '🔓',
-            lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.16)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
+            lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
             timeStyle: `width:96px;background:${lk ? 'var(--panel)' : 'var(--panel2)'};border:1px solid var(--line);color:${lk ? 'var(--dim)' : 'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;flex:none;`,
             copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
             copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
-            cardStyle: `background:${fl ? 'rgba(255,176,32,.18)' : 'var(--panel2)'};border:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-left:4px solid ${fl ? '#FFB020' : c};border-radius:10px;padding:11px 13px;`,
+            cardStyle: `background:${fl ? 'rgba(255,176,32,.23)' : 'var(--panel2)'};border:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-left:4px solid ${fl ? '#FFB020' : c};border-radius:10px;padding:11px 13px;`,
           };}),
         };
       })(),
@@ -10933,10 +10933,10 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             title: (side === 'start' ? 'Drag the first-word edge' : 'Drag the last-word edge') + ' · ' + fmtClock(side === 'start' ? g.start : g.end),
             style: `position:absolute;top:20px;bottom:0;left:${pct(side === 'start' ? g.start : g.end)}%;width:11px;transform:translateX(-5.5px);cursor:ew-resize;z-index:17;background:linear-gradient(90deg,transparent 4px,${side==='start'?'#6E8BFF':'#FFF4F7'} 4px,${side==='start'?'#6E8BFF':'#FFF4F7'} 7px,transparent 7px);` }))),
           lbBars: groups.map((g,i) => ({ label: g.label, title: g.label + ' · ' + fmtClock(g.start) + ' → ' + fmtClock(g.end),
-            style: `position:absolute;top:2px;bottom:2px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.28);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;`,
+            style: `position:absolute;top:2px;bottom:2px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.36);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;`,
             labelStyle: 'position:absolute;left:4px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;color:#B3C1FF;white-space:nowrap;' })),
           lbTitleBars: groups.map((g,i) => ({ label: g.label, title: g.label + ' · ' + fmtClock(g.start) + ' → ' + fmtClock(g.end),
-            style: `position:absolute;top:170px;height:19px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.5);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;z-index:13;`,
+            style: `position:absolute;top:170px;height:19px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.65);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;z-index:13;`,
             labelStyle: 'position:absolute;left:5px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;color:#12142A;white-space:nowrap;' })),
           lbGroups: groups.map((g,i) => ({ i, num: String(i+1).padStart(2,'0'), label: g.label,
             timeLabel: fmtClock(g.start) + ' → ' + fmtClock(g.end), durLabel: fmtDur(g.end - g.start),
@@ -11005,9 +11005,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
-      prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.16);border:1.5px solid #B77DFF;color:#E0C8FF;',
+      prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.21);border:1.5px solid #B77DFF;color:#E0C8FF;',
       alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
-      alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.14)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,
+      alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.18)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,
       ...(() => {
         const withLyr = (p.sections||[]).filter(s => (s.lyrics||'').trim());
         const macs = sanitizeMacro(p.macro||[]);
@@ -11070,8 +11070,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onAutoLyricSections: this.onAutoLyricSections,
       autoTranscribeLabel: this.state.txBusy ? '◌ Transcribing…' : '✴ Auto transcribe',
       autoLbLabel: this.state.autoLsBusy ? '◌ Detecting…' : '✦ Auto boundaries',
-      autoLbStyle: 'cursor:' + (this.state.autoLsBusy ? 'progress' : 'pointer') + ';background:rgba(110,139,255,.16);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;',
-      autoLsStyle: 'cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;',
+      autoLbStyle: 'cursor:' + (this.state.autoLsBusy ? 'progress' : 'pointer') + ';background:rgba(110,139,255,.21);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;',
+      autoLsStyle: 'cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;',
       onGoCarveLyrics: this.onGoCarveLyrics, onRealignCarves: this.onRealignCarves,
       mapShowSpecial: !this.state.mapLyricOnly && !this.state.mapCheckOnly,
       mapCheckOnly: !!this.state.mapCheckOnly,
@@ -11213,7 +11213,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onMeasureSections: this.onMeasureSections,
       onLyraSectionMap: this.onLyraSectionMap,
       lyraBtnLabel: this.state.lyraBusy ? '◌ Mapping…' : 'AUTO MACROS →',
-      lyraBtnStyle: `cursor:${this.state.lyraBusy?'progress':'pointer'};background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;`, onDismissMeasureWarn: this.onDismissMeasureWarn, measureWarn: this.state.measureWarn || '', hasMeasureWarn: !!this.state.measureWarn,
+      lyraBtnStyle: `cursor:${this.state.lyraBusy?'progress':'pointer'};background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;`, onDismissMeasureWarn: this.onDismissMeasureWarn, measureWarn: this.state.measureWarn || '', hasMeasureWarn: !!this.state.measureWarn,
       onStartSetMacro: this.onStartSetMacro, onSaveSetMacro: this.onSaveSetMacro, onCancelSetMacro: this.onCancelSetMacro, onCopyTime: this.onCopyTime, onDurDraft: this.onDurDraft, onCardDurCommit: this.onCardDurCommit, onLbDurCommit: this.onLbDurCommit, onZoomMax: this.onZoomMax,
       onSlicesToMacros: this.onSlicesToMacros, onSaveMacros: this.onSaveMacros, onEditMacros: this.onEditMacros, onCompleteMacros: this.onCompleteMacros, onToggleLyrics: this.onToggleLyrics,
       alwaysTrue: true,
@@ -11237,20 +11237,20 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         ];
         const cols = [acc, '#6E8BFF', '#FFC24D', '#1FE39A'];
         const ghost = 'flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;';
-        const ready = (on, c) => ghost + `background:${on ? c + '26' : 'var(--panel2)'};border:1px solid ${on ? c : 'var(--line)'};color:${on ? c : 'var(--soft)'};`;
+        const ready = (on, c) => ghost + `background:${on ? c + '35' : 'var(--panel2)'};border:1px solid ${on ? c : 'var(--line)'};color:${on ? c : 'var(--soft)'};`;
         const waiting = !!this.state.b1Waiting || !!this.state.armBeat1;
         const sub = {
           subStep: su, onSubStep: this.onSubStep,
           su1: su === 1, su2: su === 2, su3: su === 3, su4: su === 4,
           subSteps: defs.map(([label, stat, title], i) => { const n = i+1, on = n === su, c = cols[i], dn = done[i], fx = fl === n;
             return { n, label, stat, title, mark: dn ? '✓' : String(n),
-              style: `flex:1 1 0;min-width:0;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '2E' : (on ? 'var(--panel)' : 'transparent')};border:1px solid ${fx ? c : (on ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
+              style: `flex:1 1 0;min-width:0;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '40' : (on ? 'var(--panel)' : 'transparent')};border:1px solid ${fx ? c : (on ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
               numStyle: `flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:10px;font-weight:800;background:${dn ? '#1FE39A' : (on||fx ? c : 'var(--panel2)')};color:${dn||on||fx ? '#130F17' : 'var(--dim)'};font-family:'JetBrains Mono';`,
               statStyle: `flex:none;display:block;font-family:'JetBrains Mono';font-size:10px;color:${on||fx ? c : 'var(--dim)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;` }; }),
           ...(() => {
             const tab = this.state.wfStep || 1;
             const railStyle = (n, on, c, dn, fx, empty) => ({
-              style: `flex:1 1 0;min-width:0;cursor:${empty ? 'default' : 'pointer'};text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '2E' : (on && !empty ? 'var(--panel)' : 'transparent')};border:1px ${empty ? 'dashed' : 'solid'} ${fx ? c : (on && !empty ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;min-height:44px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on && !empty ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
+              style: `flex:1 1 0;min-width:0;cursor:${empty ? 'default' : 'pointer'};text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '40' : (on && !empty ? 'var(--panel)' : 'transparent')};border:1px ${empty ? 'dashed' : 'solid'} ${fx ? c : (on && !empty ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;min-height:44px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on && !empty ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
               numStyle: `flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:10px;font-weight:800;background:${dn ? '#1FE39A' : (on && !empty ? c : 'var(--panel2)')};color:${dn||(on && !empty) ? '#130F17' : 'var(--dim)'};font-family:'JetBrains Mono';`,
               statStyle: `flex:none;display:block;font-family:'JetBrains Mono';font-size:10px;color:${on ? c : 'var(--dim)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;` });
             if(tab === 1) return {};
@@ -11299,10 +11299,10 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               t2Micro: tab === 2 && cur === 1, t2Align: tab === 2 && cur === 1, t2AlignMacro: tab === 2 && cur === 2, t2Mac: tab === 2 && cur === 2, t2Copy: tab === 2 && cur === 3, t4s1: tab === 4 && cur === 1, t4s2: tab === 4 && cur === 2, t4s3: tab === 4 && cur === 3, t4s4: tab === 4 && cur === 4,
               t3Create: false, t3Carve: tab === 3 && cur === 1, t3Mouth: tab === 3 && cur === 2, t3Vocal: tab === 3 && cur === 3, t3Special: tab === 3 && cur === 4 };
           })(),
-          dropStyle: ghost + `display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:1.5px dashed ${acc}66;background:rgba(255,244,247,.06);color:var(--soft);padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;`,
+          dropStyle: ghost + `display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:1.5px dashed ${acc}8F;background:rgba(255,244,247,.06);color:var(--soft);padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;`,
           audioDropLabel: hasAud ? ('Replace audio — ' + (p.audioName || 'track loaded')) : 'Upload audio',
           lyricDropLabel: hasLyr ? 'Replace lyric file' : 'Import lyric file',
-          pasteBtnStyle: ghost + 'display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:rgba(183,125,255,.10);border:1.5px dashed #B77DFF88;color:#E0C8FF;padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;',
+          pasteBtnStyle: ghost + 'display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:rgba(183,125,255,.13);border:1.5px dashed #B77DFF88;color:#E0C8FF;padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;',
           onImportLyricFile: this.onImportLyricFile, onStartBeat1: this.onStartBeat1,
           setB1Label: waiting ? '● Waiting for your downbeat' : (b1 ? '⚑ Re-set Beat 1' : '⚑ Set Beat 1'),
           setB1Style: ghost + (waiting ? 'background:#FF3366;color:#130F17;border:none;padding:8px 14px;font-size:12px;' : 'background:#FFC24D;color:#130F17;border:none;padding:8px 14px;font-size:12px;'),
@@ -11355,7 +11355,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           wfBpmChip: p.bpm ? (Math.round(p.bpm*1000)/1000 + ' BPM · ' + (p.timeSig || '4/4')) : 'BPM —',
           conformChip: cf ? ('⟂ ' + cf.frC + 'f · A ' + cf.bpmA.toFixed(3) + ' · B ×' + cf.C.toFixed(6)) : '⟂ conform —',
           conformTitle: cf ? ('Zero-drift conform · ' + cf.measures + ' measures = ' + cf.frT.toFixed(2) + ' frames → ' + cf.frC + ' (' + cf.drift.toFixed(2) + 'f drift prevented)\nMethod A: set DAW tempo to ' + cf.bpmA.toFixed(5) + ' BPM at speed 1.0\nMethod B: keep ' + p.bpm + ' BPM, scale video speed by C = ' + cf.C.toFixed(6)) : 'Set BPM and load audio to compute the frame conform',
-          jlToggleStyle: `flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:${this.state.showJL?'rgba(110,139,255,.18)':'var(--panel2)'};border:1px solid ${this.state.showJL?'#6E8BFF':'var(--line)'};color:${this.state.showJL?'#B3C1FF':'var(--soft)'};`,
+          jlToggleStyle: `flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:${this.state.showJL?'rgba(110,139,255,.23)':'var(--panel2)'};border:1px solid ${this.state.showJL?'#6E8BFF':'var(--line)'};color:${this.state.showJL?'#B3C1FF':'var(--soft)'};`,
           onToggleJL: this.onToggleJL, onLockLyrical: this.onLockLyrical, onLockSpecial: this.onLockSpecial, onLockAllWf: this.onLockAllWf,
           onSnapSpecial: this.onSnapSpecial, onGoCarveSpecial: this.onGoCarveSpecial, onAutoSliceASL: this.onAutoSliceASL, onAdvancePhase2: this.onAdvancePhase2,
           aslSliceLabel: aslF ? ('⚡ Auto-Slice by ASL: ' + fmtMs(aslF / fps)) : '⚡ Auto-Slice by ASL',
@@ -11460,7 +11460,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           mergeOutRows: r.cards.map((c,i) => ({ n: String(i+1).padStart(2,'0'),
             label: (c.title ? c.title + ' · ' : '') + c.kind, times: fmtClock(c.start) + ' → ' + fmtClock(c.end),
             dur: fmtMs(c._dur), from: c._side === 'a' ? (tA?tA.letter:'A') : (tB?tB.letter:'B'),
-            style: `display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:6px;font-size:11px;background:${c._amber?'rgba(255,210,61,.10)':'transparent'};color:${c._amber?'#FFD23D':'var(--soft)'};` })),
+            style: `display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:6px;font-size:11px;background:${c._amber?'rgba(255,210,61,.13)':'transparent'};color:${c._amber?'#FFD23D':'var(--soft)'};` })),
           onCloseMerge: this.onCloseMerge, onMergePick: this.onMergePick, onMergeCheck: this.onMergeCheck,
           onMergeCheckAll: this.onMergeCheckAll, onMergeDecide: this.onMergeDecide, onMergeStep: this.onMergeStep,
           onConfirmMerge: this.onConfirmMerge, onMergeDropRed: this.onMergeDropRed,
@@ -11505,7 +11505,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       completeMacroStyle: `cursor:pointer;width:100%;margin-top:11px;border:none;border-radius:9px;padding:10px 14px;font-size:13px;font-weight:800;${(p.macro||[]).length && p.macro.every(m=>m.locked) ? 'background:#3DFFB0;color:#0F0C14;' : 'background:var(--panel2);color:var(--dim);border:1px solid var(--line);'}`,
       setMacroActive: !!this.state.setMacroActive,
       setMacroBtnLabel: this.state.setMacroActive ? '● Setting…' : '♫♪ Set macro-sections',
-      setMacroBtnStyle: `cursor:pointer;background:${this.state.setMacroActive?'rgba(110,139,255,.28)':'rgba(110,139,255,.14)'};border:1px solid #6E8BFF${this.state.setMacroActive?'':'66'};color:#B3C1FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;`,
+      setMacroBtnStyle: `cursor:pointer;background:${this.state.setMacroActive?'rgba(110,139,255,.36)':'rgba(110,139,255,.18)'};border:1px solid #6E8BFF${this.state.setMacroActive?'':'66'};color:#B3C1FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;`,
       ...(() => { const st = this.state; if(!st.setMacroActive) return { setMacroHint: '' };
         const names = st.setMacroNames||[], idx = (st.setMacroBounds||[0]).length - 1;
         const cur = names[idx];
@@ -11513,7 +11513,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           ? ('Press ▶ play, then double-click a measure marker at the END of “' + cur + '” (' + (idx+1) + ' of ' + names.length + '). Placed: ' + idx + '.')
           : ('All ' + names.length + ' sections placed — Save sections to create the brackets.') }; })(),
       autopilotLabel: this.state.autopilotBusy ? 'Carving…' : '✦ Carve lyric cards',
-      autopilotStyle: `cursor:${this.state.autopilotBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}55;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;${this.state.autopilotBusy?'animation:mvppulse 1s infinite;':''}`,
+      autopilotStyle: `cursor:${this.state.autopilotBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}77;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;${this.state.autopilotBusy?'animation:mvppulse 1s infinite;':''}`,
       lyricStructure, hasLyricStructure: lyricStructure.length>0, lyricStructureCount: lyricStructure.length,
       // "Detected" is internal — the panel reads "Designated" once every bracket is locked
       lyricStructureTitle: ((p.macro||[]).length > 0 && p.macro.every(m => m.locked)) ? 'Designated' : 'Detected',
@@ -11529,7 +11529,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // treatment
       onAiTreatment: this.onAiTreatment,
       aiTreatmentLabel: this.state.aiTreatmentBusy ? 'Writing…' : '✦ AI draft',
-      aiTreatmentStyle: `cursor:${this.state.aiTreatmentBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}55;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;${this.state.aiTreatmentBusy?'animation:mvppulse 1s infinite;':''}`,
+      aiTreatmentStyle: `cursor:${this.state.aiTreatmentBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}77;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;${this.state.aiTreatmentBusy?'animation:mvppulse 1s infinite;':''}`,
       // ---------- Phase 2 rows ----------
       p2Count: sections.length,
       analyzeAllLabel: this.state.densAllBusy ? 'Analyzing…' : '⚡ Analyze density (all)',
@@ -11573,7 +11573,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           fxBlocks: sh.map((s, i) => { const meta = KIND_META[s.kind] || KIND_META['Lyrical'], on = s.id === selId, th = ((this._p3thumbs || {})[s.id] || []).filter(Boolean)[0], has = !!(this._clipUrls || {})[s.id], f = this._fxOf(s);
             const marks = (f.tr !== 'cut' ? '⇄' : '') + (f.light !== 'none' ? '☀' : '') + (f.motion !== 'none' ? '↗' : '');
             return { id: s.id, n: i + 1, marks,  title: 'Shot ' + (i + 1) + ' · ' + (s.title ? s.title + ' · ' : '') + (s.kind === 'Lyrical' ? 'Lip sync' : s.kind) + ' · ' + fmtClock(s.start) + ' → ' + fmtClock(s.end) + (has ? '' : ' · no video yet'),
-              style: 'position:absolute;top:3px;bottom:3px;left:' + (s.start / durT * 100) + '%;width:calc(' + ((s.end - s.start) / durT * 100) + '% - 2px);box-sizing:border-box;border-radius:6px;overflow:hidden;cursor:pointer;border:2px solid ' + (on ? 'var(--accent,#FF4FA3)' : meta.color + '88') + ';background:' + (th ? '#000' : (has ? '#1A1520' : 'repeating-linear-gradient(45deg,#17121C,#17121C 6px,#1F1826 6px,#1F1826 12px)')) + ';' + (on ? 'outline:2px solid var(--accent,#FF4FA3);outline-offset:-1px;z-index:2;' : ''),
+              style: 'position:absolute;top:3px;bottom:3px;left:' + (s.start / durT * 100) + '%;width:calc(' + ((s.end - s.start) / durT * 100) + '% - 2px);box-sizing:border-box;border-radius:6px;overflow:hidden;cursor:pointer;border:2px solid ' + (on ? 'var(--accent,#FF4FA3)' : meta.color + 'BE') + ';background:' + (th ? '#000' : (has ? '#1A1520' : 'repeating-linear-gradient(45deg,#17121C,#17121C 6px,#1F1826 6px,#1F1826 12px)')) + ';' + (on ? 'outline:2px solid var(--accent,#FF4FA3);outline-offset:-1px;z-index:2;' : ''),
               numStyle: 'position:absolute;left:3px;top:2px;font-family:\'JetBrains Mono\';font-size:10px;font-weight:800;color:#fff;background:' + meta.color + ';color:#130F17;border-radius:4px;padding:0 4px;line-height:15px;' }; }),
           fxHasSel: !!sel, fxNoSel: !sel && sh.length > 0,
           fxSelTitle: sel ? 'Shot ' + selN + ' · ' + (sel.title ? sel.title + ' · ' : '') + (sel.kind === 'Lyrical' ? 'Lip sync' : sel.kind) : '',
@@ -11685,7 +11685,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             shotRunLabel: '0s / ' + fmtMs(shotDur),
             songDurLabel: fmtClock(s.start) + ' / ' + fmtClock(this.state.project.duration || 0),
             fcOn: !!(q.fill.length && !q.blank && !q.over), fcBusy: !!merging,
-            fcStyle: 'flex:none;cursor:pointer;width:46px;height:46px;border-radius:10px;font-size:22px;font-weight:900;padding:0;' + ((q.fill.length && !q.blank && !q.over) ? 'background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;box-shadow:0 0 14px rgba(61,255,176,.5);' : 'background:var(--panel2);border:1px solid var(--line);color:var(--dim);'),
+            fcStyle: 'flex:none;cursor:pointer;width:46px;height:46px;border-radius:10px;font-size:22px;font-weight:900;padding:0;' + ((q.fill.length && !q.blank && !q.over) ? 'background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;box-shadow:0 0 14px rgba(61,255,176,.65);' : 'background:var(--panel2);border:1px solid var(--line);color:var(--dim);'),
             fcTitle: (q.fill.length && !q.blank && !q.over) ? 'The checked clips fill the Shot Duration exactly — make a final cut from them' : 'Fill the Shot Duration exactly with checked clips first',
             finals: (s.p3finals || []).map(f => { const on = (s.p3finalSel || ((s.p3finals || [])[(s.p3finals || []).length - 1] || {}).id) === f.id; return { id: f.id, url: (this._finalUrls || {})[f.id] || '', label: 'Final cut ' + f.n + ' · ' + fmtMs(f.dur), from: 'from clips ' + (f.from || []).join(', '), on, pickLabel: on ? (s.p3done && s.p3finalSel === f.id ? '✓ Saved' : '● Chosen') : 'Choose', style: 'flex:none;width:220px;border-radius:10px;padding:8px;background:var(--panel2);border:2px solid ' + (on ? '#3DFFB0' : 'var(--line)') + ';display:flex;flex-direction:column;gap:6px;' }; }),
             hasFinals: !!(s.p3finals || []).length,
@@ -11730,7 +11730,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             frameBtnStyle: (this.state.p3fflash || {})[s.id]
               ? 'cursor:pointer;background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:800;box-shadow:0 0 14px rgba(61,255,176,.7);'
               : (frame || pend)
-              ? 'cursor:pointer;background:rgba(110,139,255,.25);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:700;'
+              ? 'cursor:pointer;background:rgba(110,139,255,.33);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:700;'
               : 'cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:5px 10px;font-size:12px;',
             thumbs,
             thumbStyles: thumbs.map((t, ti) => ({ k: s.id + '|' + ti, style: 'flex:1;min-width:0;height:100%;background-color:#000;background-size:cover;background-position:center;pointer-events:none;' })),
@@ -11740,9 +11740,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             videoDurLabel: sel != null && segsRaw[sel] ? fmtMs(segsRaw[sel].end - segsRaw[sel].start) : (dur ? fmtMs(dur) : '…'),
             selNote: sel != null && segsRaw[sel] ? ' (section ' + (sel+1) + ')' : '',
             used: dur ? segsRaw.filter((sg, k) => !sg.full && k !== sel && sg.end > v0 + 0.001 && sg.start < v1 - 0.001).map(sg => { const a = Math.max(sg.start, v0), b = Math.min(sg.end, v1); return `position:absolute;top:0;height:54px;left:${vpc(a)};width:${(b - a) / VL * 100}%;background:rgba(14,11,18,.62);border-left:1px solid #3DFFB088;border-right:1px solid #3DFFB088;pointer-events:none;z-index:4;`; }) : [],
-            pendStyle: pend && dur ? `position:absolute;top:0;height:54px;left:${vpc(pend.a)};width:${(pend.b-pend.a)/VL*100}%;background:${pend.chop?'rgba(255,51,102,.3)':'rgba(255,255,255,.28)'};border:1px solid ${pend.chop?'#FF3366':'#fff'};z-index:6;` : '',
+            pendStyle: pend && dur ? `position:absolute;top:0;height:54px;left:${vpc(pend.a)};width:${(pend.b-pend.a)/VL*100}%;background:${pend.chop?'rgba(255,51,102,.39)':'rgba(255,255,255,.28)'};border:1px solid ${pend.chop?'#FF3366':'#fff'};z-index:6;` : '',
             frameOn: !!frame,
-            frameStyle: frame && dur ? `position:absolute;top:0;height:54px;left:${vpc(frame.start)};width:${(frame.dur||0)/VL*100}%;background:rgba(110,139,255,.22);border:2px solid #6E8BFF;cursor:grab;z-index:7;touch-action:none;` : '',
+            frameStyle: frame && dur ? `position:absolute;top:0;height:54px;left:${vpc(frame.start)};width:${(frame.dur||0)/VL*100}%;background:rgba(110,139,255,.29);border:2px solid #6E8BFF;cursor:grab;z-index:7;touch-action:none;` : '',
             stripW: ([1,2.5,6,12][(((this.state.p3zoom||{})[s.id] || 1)) - 1] * 100) + '%',
             // marks per zoom level: 1×=100ms · 2×=50ms · 3×=20ms · 4×=10ms
             rulerStyle: dur ? (() => { const mi = [0.1,0.05,0.02,0.01][(((this.state.p3zoom||{})[s.id] || 1)) - 1]; return `position:relative;height:18px;border-top:1px solid var(--line);background-image:linear-gradient(to right,rgba(255,255,255,.45) 1px,transparent 1px);background-size:${mi/VL*100}% 6px;background-repeat:repeat-x;background-position:${(-(v0 % mi)) / VL * 100}% 0;`; })() : '',
@@ -11770,13 +11770,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
                 seqNote: q.blank ? '' : q.over ? 'over by ' + fmtMs(q.over) + ' — the end of the last clip hangs off and won’t play' : '✓ the clips fill the Shot Duration exactly — press the big ✓',
                 seqNoteStyle: 'font-weight:700;color:' + (q.blank ? '#FFB020' : q.over ? '#FF5C7A' : '#3DFFB0') + ';',
                 seqHint: q.blank ? (q.fill.length ? 'click the black block to put its length in the Frame box · drag a clip’s white edge into it to slow that clip down · drag the block (or ‹ ›) to move it' : 'click the black block to put the Shot Duration in the Frame box, then take clips — or check clips in the list above') : q.over ? 'drag any clip’s white edge into itself to speed it up until the row fits — or uncheck a clip' : '',
-                seqEndStyle: q.over ? 'position:absolute;top:0;bottom:0;left:' + pc(q.shotDur) + ';right:0;background:repeating-linear-gradient(45deg,rgba(255,51,102,.35),rgba(255,51,102,.35) 5px,rgba(14,11,18,.6) 5px,rgba(14,11,18,.6) 10px);border-left:2px solid #FF3366;pointer-events:none;z-index:3;' : 'display:none;',
+                seqEndStyle: q.over ? 'position:absolute;top:0;bottom:0;left:' + pc(q.shotDur) + ';right:0;background:repeating-linear-gradient(45deg,rgba(255,51,102,.45),rgba(255,51,102,.45) 5px,rgba(14,11,18,.6) 5px,rgba(14,11,18,.6) 10px);border-left:2px solid #FF3366;pointer-events:none;z-index:3;' : 'display:none;',
                 seqItems: q.items.map((it, k) => { const prev = q.items[k - 1], next = q.items[k + 1], isC = it.type === 'clip';
                   const base = 'position:absolute;top:2px;bottom:2px;box-sizing:border-box;left:' + pc(it.a) + ';width:' + pc(it.d) + ';border-radius:5px;overflow:hidden;';
                   return isC ? { isClip: true, isBlank: false, i: it.i, key: 'c' + it.i,
                       thKey: s.id + '|' + (thumbs.length && dur ? Math.min(thumbs.length - 1, Math.floor(it.sg.start / dur * thumbs.length)) : -1),
                       label: (it.i + 1) + ' · ' + fmtMs(it.d) + (Math.abs((it.sg.speed || 1) - 1) > 0.005 ? ' · ' + (it.sg.speed || 1).toFixed(2) + '×' : ''),
-                      style: base + 'cursor:pointer;background:#000;border:2px solid ' + (sel === it.i ? '#3DFFB0' : '#3DFFB055') + ';' + (sel === it.i ? 'box-shadow:inset 0 0 0 100px rgba(61,255,176,.38);' : ''),
+                      style: base + 'cursor:pointer;background:#000;border:2px solid ' + (sel === it.i ? '#3DFFB0' : '#3DFFB055') + ';' + (sel === it.i ? 'box-shadow:inset 0 0 0 100px rgba(61,255,176,.49);' : ''),
                       lHandle: !!(q.over || (q.blank && prev && prev.type === 'blank')), rHandle: !!(q.over || (q.blank && next && next.type === 'blank')),
                       lStyle: HND + 'left:0;border-radius:3px 0 0 3px;', rStyle: HND + 'right:0;border-radius:0 3px 3px 0;' }
                     : { isClip: false, isBlank: true, i: -1, key: 'blank', label: 'blank · ' + fmtMs(it.d), canL: q.bi > 0, canR: q.bi < q.fill.length,
@@ -11812,14 +11812,14 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           analyzed: !!res, analyzeLabel: busy ? 'Analyzing…' : (res ? '↻ Re-analyze' : '⚡ Analyze'),
           rms: res ? res.rms : '', zcr: res ? res.zcr : '', cent: res ? res.cent : '', shotType: res ? this._shotType(res.cent, res.rms, res.zcr) : '',
           densRating: res ? res.rating : '', densBand: res ? res.band : '', recs: res ? res.recs : [],
-          densStyle: res ? `flex:none;display:inline-flex;align-items:center;gap:4px;background:${dc}22;border:1px solid ${dc}66;color:${dc};border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;` : '',
+          densStyle: res ? `flex:none;display:inline-flex;align-items:center;gap:4px;background:${dc}30;border:1px solid ${dc}8F;color:${dc};border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;` : '',
           autoPromptLabel: autoBusy ? '✦ Generating…' : (prompt ? '↻ Regenerate prompt' : '✦ Auto-prompt'),
           p2title: ((this.state.p2mode||{})[s.id] === 'auto') ? 'Auto-Prompt' : 'Build Prompt Manually',
           p2titleColor: ((this.state.p2mode||{})[s.id] === 'auto') ? '#B77DFF' : 'var(--dim)',
           isManual: (this.state.p2mode||{})[s.id] !== 'auto', isAuto: (this.state.p2mode||{})[s.id] === 'auto',
           vfLabel: autoBusy ? '👁 Analyzing…' : '👁 Visual fill',
           manBtnStyle: `cursor:pointer;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;${(this.state.p2mode||{})[s.id] !== 'auto' ? 'background:linear-gradient(180deg,#FFFFFF,var(--accent,#FF4FA3) 55%,color-mix(in srgb,var(--accent,#FF4FA3) 80%,#000));color:#130F17;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.22),0 3px 10px rgba(0,0,0,.55),0 0 16px rgba(255,244,247,.22);border:1px solid var(--accent,#FF4FA3);' : 'background:var(--panel2);color:var(--soft);border:1px solid var(--line);'}`,
-          autoBtnStyle: `cursor:pointer;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;${(this.state.p2mode||{})[s.id] === 'auto' ? 'background:#B77DFF;color:#130F17;border:1px solid #B77DFF;' : 'background:rgba(183,125,255,.14);color:#B77DFF;border:1px solid #B77DFF66;'}`,
+          autoBtnStyle: `cursor:pointer;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;${(this.state.p2mode||{})[s.id] === 'auto' ? 'background:#B77DFF;color:#130F17;border:1px solid #B77DFF;' : 'background:rgba(183,125,255,.18);color:#B77DFF;border:1px solid #B77DFF66;'}`,
           pGenre: s.pGenre || '', pMood: s.pMood || '', pCriteria: s.pCriteria || '',
           fill1Label: (this.state.p2fill || {})[s.id + ':1'] ? '◌ Filling…' : ((s.refs || []).length ? '✦ Auto subject & style from the still' : '✦ Auto subject & style'),
           fill2Label: (this.state.p2fill || {})[s.id + ':2'] ? '◌ Filling…' : '✦ Auto-fill song details',

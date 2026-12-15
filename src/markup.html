@@ -289,7 +289,7 @@ html, body { margin: 0; padding: 0; }
 body { background: #130F17; }
 ::selection { background: var(--accent,#FF4FA3); color: #130F17; }
 input, button, select, textarea { font-family: inherit; }
-input::placeholder, textarea::placeholder { color: #75687D; }
+input::placeholder, textarea::placeholder { color: #8B7E93; }
 textarea { resize: vertical; }
 a { color: var(--accent,#FF4FA3); text-decoration: none; }
 a:hover { color: #ffffff; }
@@ -297,8 +297,11 @@ a:hover { color: #ffffff; }
 ::-webkit-scrollbar-track { background: #0E0B12; }
 ::-webkit-scrollbar-thumb { background: #40344A; border-radius: 6px; }
 ::-webkit-scrollbar-thumb:hover { background: #40344A; }
+/* Neon boost (Denae 2026-12-15): lifts saturation and contrast across the whole app, canvases included. On the root element a filter keeps position:fixed popups on the viewport. Print stays true-colour. */
+html{filter:saturate(1.22) contrast(1.06) brightness(1.03);}
+@media print{html{filter:none;}}
 @keyframes mvpblinkwave { 0%,100% { box-shadow:0 0 0 0 rgba(255,244,247,0); filter:brightness(1); } 50% { box-shadow:0 0 0 2px rgba(255,244,247,.9); filter:brightness(1.8); } }
-@keyframes mvpblinkred { 0%,100% { background: transparent; } 50% { background: rgba(255,51,102,.16); } }
+@keyframes mvpblinkred { 0%,100% { background: transparent; } 50% { background: rgba(255,51,102,.21); } }
 @keyframes mvpspin { to { transform: rotate(360deg); } }
 @keyframes mvppulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
 input[type=range]{ -webkit-appearance:none; appearance:none; height:4px; border-radius:4px; background:#40344A; cursor:pointer; }
@@ -312,7 +315,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
 </style>
 </helmet>
 
-<div class="app-screen" style="--bg: #130F17; --panel: #1A1520; --panel2: #211A28; --line: #33293C; --soft: #BFB0C4; --dim: #93859A; --txt: #F3EBF4; --accent: {{ accent }}; --coral: #FFB020; min-height: 100vh; background: var(--bg); color: var(--txt); font-family: 'Space Grotesk',sans-serif; -webkit-font-smoothing: antialiased; width: 100%; zoom: 1.1;">
+<div class="app-screen" style="--bg: #130F17; --panel: #1A1520; --panel2: #211A28; --line: #3D314A; --soft: #D3C6D8; --dim: #AA9DB0; --txt: #F3EBF4; --accent: {{ accent }}; --coral: #FFB020; min-height: 100vh; background: var(--bg); color: var(--txt); font-family: 'Space Grotesk',sans-serif; -webkit-font-smoothing: antialiased; width: 100%; zoom: 1.1;">
 
   
 
@@ -405,7 +408,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                       </sc-raw-select>
                     </sc-if>
                     <sc-if value="{{ r.mouthAsk }}" hint-placeholder-val="{{ false }}">
-                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
+                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
                         <button data-id="{{ r.id }}" data-v="vocal" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:#3DFFB0;color:#130F17;border:none;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:800;">Yes</button>
                         <button data-id="{{ r.id }}" data-v="lip" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:5px;padding:2px 7px;font-size:11px;font-weight:700;">No</button>
                       </span>
@@ -458,7 +461,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                     <input type="file" accept="image/*" data-id="{{ r.id }}" sc-camel-on-change="{{ onRefPick }}" style="display:none;">
                   </label>
                 </sc-if>
-                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSubjectStyle }}" title="Fill subject and style with Claude — read from the reference still above, or from this shot’s lyrics and section when there is no still" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill1Label }}</button>
+                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSubjectStyle }}" title="Fill subject and style with Claude — read from the reference still above, or from this shot’s lyrics and section when there is no still" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill1Label }}</button>
                 <input data-id="{{ r.id }}" data-field="pSubject" sc-camel-on-change="{{ onCamField }}" value="{{ r.pSubject }}" placeholder="subject" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
                 <input data-id="{{ r.id }}" data-field="pStyle" sc-camel-on-change="{{ onCamField }}" value="{{ r.pStyle }}" placeholder="style / aesthetic" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
               </div>
@@ -475,7 +478,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                 <div style="display:flex;align-items:center;gap:8px;">
                   <div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);">Whole song</div>
                   <div style="flex:1;"></div>
-                  <button data-id="{{ r.id }}" sc-camel-on-click="{{ onReanalyzeSong }}" title="Re-analyze the whole song — refresh or tighten the genre / mood / context read" style="cursor:pointer;background:rgba(255,176,32,.12);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;">{{ songReanalyzeLabel }}</button>
+                  <button data-id="{{ r.id }}" sc-camel-on-click="{{ onReanalyzeSong }}" title="Re-analyze the whole song — refresh or tighten the genre / mood / context read" style="cursor:pointer;background:rgba(255,176,32,.16);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;">{{ songReanalyzeLabel }}</button>
                 </div>
                 <textarea data-field="songQualText" sc-camel-on-change="{{ onMeta }}" value="{{ songQualLine }}" placeholder="Analyzing the whole song…" rows="3" style="width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;outline:none;resize:vertical;"></textarea>
                 <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);margin-top:2px;">Step 3 · density</div>
@@ -486,7 +489,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                       <span style="{{ r.densStyle }}">{{ r.densRating }}/10 · {{ r.densBand }}</span>
                     </sc-if>
                     <div style="flex:1;"></div>
-                    <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAnalyzeDensity }}" title="Re-analyze — tightens toward a more accurate rating each run" style="cursor:pointer;background:rgba(255,176,32,.12);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;">{{ r.analyzeLabel }}</button>
+                    <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAnalyzeDensity }}" title="Re-analyze — tightens toward a more accurate rating each run" style="cursor:pointer;background:rgba(255,176,32,.16);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;">{{ r.analyzeLabel }}</button>
                   </div>
                   <sc-if value="{{ r.analyzed }}" hint-placeholder-val="{{ false }}">
                     <div style="font-family:'JetBrains Mono';font-size:10px;color:var(--dim);margin-top:6px;">RMS {{ r.rms }} · ZCR {{ r.zcr }} · {{ r.cent }}Hz · shot: {{ r.shotType }}{{ r.refineNote }}</div>
@@ -501,7 +504,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                 <button data-id="{{ r.id }}" sc-camel-on-click="{{ onGetPrompt }}" style="cursor:pointer;background:linear-gradient(180deg,#FFFFFF,var(--accent,#FF4FA3) 55%,color-mix(in srgb,var(--accent,#FF4FA3) 80%,#000));color:#130F17;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.22),0 3px 10px rgba(0,0,0,.55),0 0 16px rgba(255,244,247,.22);font-weight:700;border:none;border-radius:8px;padding:8px 12px;font-size:12px;">✦ Get prompt →</button>
               </sc-if>
               <sc-if value="{{ r.isManual }}" hint-placeholder-val="{{ true }}">
-                <div style="display:flex;align-items:center;gap:8px;"><div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);flex:1;">Song details</div><button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSongDetails }}" title="Fill genre / instrumentation / BPM / time signature and context / mood — from the song’s tempo, this shot’s measured energy, its lyrics and the reference still" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill2Label }}</button></div>
+                <div style="display:flex;align-items:center;gap:8px;"><div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);flex:1;">Song details</div><button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSongDetails }}" title="Fill genre / instrumentation / BPM / time signature and context / mood — from the song’s tempo, this shot’s measured energy, its lyrics and the reference still" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill2Label }}</button></div>
                 <input data-id="{{ r.id }}" data-field="pGenre" sc-camel-on-change="{{ onCamField }}" value="{{ r.pGenre }}" placeholder="genre / instrumentation / bpm / time signature" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
                 <input data-id="{{ r.id }}" data-field="pMood" sc-camel-on-change="{{ onCamField }}" value="{{ r.pMood }}" placeholder="context / mood" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
                 <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);margin-top:2px;">Step 3 · footage criteria</div>
@@ -536,7 +539,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                   <button data-id="{{ r.id }}" sc-camel-on-click="{{ onClipDownload }}" title="Download this clip to run through an upscaler" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;padding:2px 8px;font-size:11px;">⬇</button>
                   <button data-id="{{ r.id }}" sc-camel-on-click="{{ onClearClip }}" title="Remove this video" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:2px 8px;font-size:11px;">✕ clear</button>
                 </div>
-                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onToggleEnhance }}" title="Upscale / restore this clip to high resolution with a dedicated engine, then re-upload the result" style="cursor:pointer;background:rgba(110,139,255,.14);border:1px solid #6E8BFF55;color:#B3C1FF;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;">✧ Enhance quality (4K)</button>
+                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onToggleEnhance }}" title="Upscale / restore this clip to high resolution with a dedicated engine, then re-upload the result" style="cursor:pointer;background:rgba(110,139,255,.18);border:1px solid #6E8BFF55;color:#B3C1FF;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;">✧ Enhance quality (4K)</button>
                 <sc-if value="{{ r.enhanceOpen }}" hint-placeholder-val="{{ false }}">
                   <div style="background:var(--panel2);border:1px solid #6E8BFF44;border-radius:9px;padding:11px 12px;display:flex;flex-direction:column;gap:8px;">
                     <div style="font-size:11px;color:var(--soft);line-height:1.5;">True AI upscaling runs in a dedicated engine, not in the browser. <b style="color:var(--txt);">1.</b> Download this clip (⬇ above). <b style="color:var(--txt);">2.</b> Run it through an upscaler below. <b style="color:var(--txt);">3.</b> Drag the 4K result back onto this slot (✕ clear first).</div>
@@ -688,13 +691,13 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <!-- group 2 · tempo -->
               <div style="display:flex;align-items:center;gap:clamp(2px,0.20vw,4px);flex:none;background:#0E0B12;border:1px solid #2A2132;border-radius:12px;padding:clamp(3px,0.24vw,5px) clamp(4px,0.35vw,7px);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);">
                 <span title="BPM" style="{{ podLabelStyle }}">BPM</span>
-                <input type="number" value="{{ bpmInput }}" sc-camel-on-change="{{ onBpm }}" style="width:clamp(56px,3.6vw,72px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;background:#1A1520;border:1px solid #33293C;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);border-radius:8px;padding:0 clamp(3px,0.35vw,7px);outline:none;">
+                <input type="number" value="{{ bpmInput }}" sc-camel-on-change="{{ onBpm }}" style="width:clamp(56px,3.6vw,72px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;background:#1A1520;border:1px solid #3D314A;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);border-radius:8px;padding:0 clamp(3px,0.35vw,7px);outline:none;">
                 <button sc-camel-on-click="{{ onTap }}" style="cursor:pointer;background:transparent;border:1px solid transparent;color:var(--txt);border-radius:8px;height:clamp(18px,1.67vw,34px);padding:0 clamp(5px,0.54vw,11px);font-size:clamp(10px,0.64vw,13px);font-weight:600;" style-hover="background:#2A2132;border-color:#40344A;">Tap {{ tapHint }}</button>
               </div>
               <!-- group 3 · meter -->
               <div style="display:flex;align-items:center;gap:clamp(2px,0.20vw,4px);flex:none;background:#0E0B12;border:1px solid #2A2132;border-radius:12px;padding:clamp(3px,0.24vw,5px) clamp(4px,0.35vw,7px);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);">
                 <span title="Time" style="{{ podLabelStyle }}">Time</span>
-                <sc-raw-select value="{{ timeSigVal }}" sc-camel-on-change="{{ onTimeSig }}" title="{{ timeSigTitle }}" style="width:clamp(60px,5.2vw,96px);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;border-radius:8px;padding:0 clamp(2px,0.30vw,6px);outline:none;background:#1A1520;border:1px solid #33293C;">
+                <sc-raw-select value="{{ timeSigVal }}" sc-camel-on-change="{{ onTimeSig }}" title="{{ timeSigTitle }}" style="width:clamp(60px,5.2vw,96px);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;border-radius:8px;padding:0 clamp(2px,0.30vw,6px);outline:none;background:#1A1520;border:1px solid #3D314A;">
                   <sc-for list="{{ timeSigOptions }}" as="ts"><option value="{{ ts }}">{{ ts }}</option></sc-for>
                 </sc-raw-select>
               </div>
@@ -737,7 +740,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
         
 
         <sc-if value="{{ needsReupload }}" hint-placeholder-val="{{ false }}">
-          <div style="display:flex;align-items:center;gap:10px;background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.35);color:#FFE2A6;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;">
+          <div style="display:flex;align-items:center;gap:10px;background:rgba(255,176,32,.13);border:1px solid rgba(255,176,32,.45);color:#FFE2A6;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;">
             <span>Waveform restored from your last session. Re-upload the audio file to enable playback.</span>
             <label style="cursor:pointer;color:var(--coral);font-weight:600;text-decoration:underline;">Re-upload<input type="file" accept="audio/*" sc-camel-on-change="{{ onUpload }}" style="display:none;"></label>
           </div>
@@ -794,7 +797,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           </sc-if>
           <sc-if value="{{ wfIs2 }}" hint-placeholder-val="{{ false }}">
             <sc-if value="{{ t2Micro }}" hint-placeholder-val="{{ true }}">
-              <sc-if value="{{ hasAlignment }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAutoMicroPending }}" title="Builds one micro section per lyric section from the word timing: first word start → last word end" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(110,139,255,.10);border:1px dashed #6E8BFF;color:#B3C1FF;">✦ Auto create micro sections</button></sc-if>
+              <sc-if value="{{ hasAlignment }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAutoMicroPending }}" title="Builds one micro section per lyric section from the word timing: first word start → last word end" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(110,139,255,.13);border:1px dashed #6E8BFF;color:#B3C1FF;">✦ Auto create micro sections</button></sc-if>
               <button sc-camel-on-click="{{ onGoLyricBounds }}" title="Span each lyric group on the waveform by hand" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#6E8BFF;color:#130F17;border:none;">{{ lbGoLabel }}</button>
               <sc-if value="{{ lbMode }}" hint-placeholder-val="{{ false }}">
                 <button sc-camel-on-click="{{ onDoneLyricBounds }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#0F0C14;border:none;">✓ Done</button>
@@ -835,27 +838,27 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
           </sc-if>
           <sc-if value="{{ wfIs3 }}" hint-placeholder-val="{{ false }}"><sc-if value="{{ t3Special }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onBeatAlign }}" title="Move every unlocked lip sync and special card's edges to the nearest beat that isn't inside a sung word (checked cards only, if any are checked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;">♪ Put cards on the beat</button>
+              <button sc-camel-on-click="{{ onBeatAlign }}" title="Move every unlocked lip sync and special card's edges to the nearest beat that isn't inside a sung word (checked cards only, if any are checked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;">♪ Put cards on the beat</button>
               <button data-kind="Lyrical" sc-camel-on-click="{{ onLockKind }}" title="Lock every lip sync shot card" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:none;color:#130F17;background:#6E8BFF;">🔒 Lock all Lip Sync shot cards</button>
               <button data-kind="Special" sc-camel-on-click="{{ onLockKind }}" title="Lock every special shot card" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:none;color:#130F17;background:#FFB020;">🔒 Lock all Special shot cards</button>
           </sc-if></sc-if>
           <sc-if value="{{ wfIs4 }}" hint-placeholder-val="{{ false }}">
             <sc-if value="{{ t4s1 }}" hint-placeholder-val="{{ true }}">
-              <button sc-camel-on-click="{{ onT4Fill }}" title="Every uncovered stretch becomes a Gap card, titled with what it sounds like" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✦ Fill gaps</button>
-              <button sc-camel-on-click="{{ onT4Slice }}" title="Choose how to slice each unlocked gap card — three sizes built around your average shot length (and on the beat if that box is ticked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✂ Slice gaps to ASL</button>
+              <button sc-camel-on-click="{{ onT4Fill }}" title="Every uncovered stretch becomes a Gap card, titled with what it sounds like" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✦ Fill gaps</button>
+              <button sc-camel-on-click="{{ onT4Slice }}" title="Choose how to slice each unlocked gap card — three sizes built around your average shot length (and on the beat if that box is ticked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✂ Slice gaps to ASL</button>
               <button data-k="snapBeats" sc-camel-on-click="{{ onT4Toggle }}" title="Move each cut onto the nearest beat of your Beat 1 grid" style="{{ t4BeatsStyle }}">{{ t4BeatsLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s2 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onT4CheckJL }}" title="Flag every card edge that sits just off a section line" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
+              <button sc-camel-on-click="{{ onT4CheckJL }}" title="Flag every card edge that sits just off a section line" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
               <button sc-camel-on-click="{{ onT4Handle }}" title="Extra seconds before and after every card in generation audio and the export (click to change: off, 0.5, 1, 1.5, 2 s). Phase 3 trims them away again." style="{{ t4HandleStyle }}">{{ t4HandleLabel }}</button>
               <button data-k="leadIn" sc-camel-on-click="{{ onT4Toggle }}" title="Lip sync audio starts one full beat before the first sung word, so the mouth opens naturally" style="{{ t4LeadStyle }}">{{ t4LeadLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s3 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onT4LockGaps }}" title="Lock every gap slice once you have checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">🔒 Lock all gap slices</button>
+              <button sc-camel-on-click="{{ onT4LockGaps }}" title="Lock every gap slice once you have checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">🔒 Lock all gap slices</button>
             </sc-if>
             <sc-if value="{{ t4s4 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onExport }}" title="Export the shot list as a PDF" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:800;letter-spacing:.02em;white-space:nowrap;background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;">⬇ Export PDF</button>
-              <button sc-camel-on-click="{{ onT4Export }}" title="Save the shot list with exact times and frames (shot_cards.json)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⭳ Export shot list</button>
+              <button sc-camel-on-click="{{ onT4Export }}" title="Save the shot list with exact times and frames (shot_cards.json)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⭳ Export shot list</button>
               <button sc-camel-on-click="{{ onT4Copy }}" title="Copy the same JSON to the clipboard" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">⧉ Copy JSON</button>
             </sc-if>
           </sc-if>
@@ -1065,7 +1068,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <button sc-camel-on-click="{{ onGo }}" style="cursor:pointer;width:100%;background:linear-gradient(180deg,#FFFFFF,var(--accent,#FF4FA3) 55%,color-mix(in srgb,var(--accent,#FF4FA3) 80%,#000));color:#130F17;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.22),0 3px 10px rgba(0,0,0,.55),0 0 16px rgba(255,244,247,.22);font-weight:800;border:none;border-radius:10px;padding:14px;font-size:16px;letter-spacing:.06em;">GO →</button>
               <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;">
                 <sc-if value="{{ hasAlignment }}" hint-placeholder-val="{{ false }}">
-                  <button sc-camel-on-click="{{ onAutoFillLyrics }}" title="Fill every shot card's lyrics from the aligned word timings (skips locked cards)" style="cursor:pointer;background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#B77DFF;border-radius:8px;padding:8px 13px;font-size:12px;font-weight:700;">✴ Auto-fill card lyrics</button>
+                  <button sc-camel-on-click="{{ onAutoFillLyrics }}" title="Fill every shot card's lyrics from the aligned word timings (skips locked cards)" style="cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#B77DFF;border-radius:8px;padding:8px 13px;font-size:12px;font-weight:700;">✴ Auto-fill card lyrics</button>
                 </sc-if>
               </div>
             </div>
@@ -1169,7 +1172,7 @@ Hook line here
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onToggleLbLock }}" title="Lock this lyrical section" style="{{ lc.lockStyle }}">{{ lc.lockIcon }}</button>
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;">✕</button>
                   </div>
-                  <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.14);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button></div>
+                  <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button></div>
                   <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px;">
                     <input data-tmask="1" data-id="{{ lc.id }}" data-field="start" sc-camel-on-change="{{ onLbDraft }}" sc-camel-on-blur="{{ onLbTime }}" sc-camel-on-key-down="{{ onLbTimeKey }}" data-sync="1" data-v="{{ lc.start }}" sc-camel-default-value="{{ lc.start }}" disabled="{{ lc.locked }}" style="{{ lc.timeStyle }}">
                     <button data-t="{{ lc.startSec }}" data-k="{{ lc.id }}s" sc-camel-on-click="{{ onCopyTime }}" title="Copy start time" style="{{ lc.copyStartStyle }}">⧉</button>
@@ -1215,7 +1218,7 @@ Hook line here
           <div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:10px;">Macro-Sections <span style="color:var(--dim);font-weight:500;text-transform:none;letter-spacing:0;">{{ macroCountLabel }}</span></div>
           <sc-if value="{{ alwaysTrue }}" hint-placeholder-val="{{ true }}">
           <sc-if value="{{ setMacroActive }}" hint-placeholder-val="{{ false }}">
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:rgba(110,139,255,.1);border:1px solid #6E8BFF66;border-radius:9px;padding:10px 13px;margin-bottom:11px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:rgba(110,139,255,.13);border:1px solid #6E8BFF66;border-radius:9px;padding:10px 13px;margin-bottom:11px;">
               <span style="font-size:12.5px;color:#B3C1FF;line-height:1.45;flex:1;min-width:200px;">{{ setMacroHint }}</span>
               <button sc-camel-on-click="{{ onSaveSetMacro }}" style="cursor:pointer;background:#3DFFB0;color:#0F0C14;font-weight:800;border:none;border-radius:7px;padding:6px 13px;font-size:12px;">Save sections</button>
               <button sc-camel-on-click="{{ onResetSetMacro }}" title="Clear all placed boundaries and start over" style="cursor:pointer;background:transparent;border:1px solid #FFB02066;color:#FFE2A6;border-radius:7px;padding:6px 11px;font-size:12px;">↺ Reset</button>
@@ -1251,7 +1254,7 @@ Hook line here
                 <span style="color:var(--line);">|</span>
                 <input data-id="{{ mb.id }}" sc-camel-on-input="{{ onBrSliceLen }}" sc-camel-on-key-down="{{ onBrSliceKey }}" placeholder="4" sc-camel-max-length="1" style="width:44px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:4px 6px;font-size:11px;outline:none;">
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onSliceBracket }}" title="Unlocked macro-section: splits it into sub-sections. Locked: spawns blank pink cards in the card sequence" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;">✂ Slice</button>
-                <button data-kind="macro" data-id="{{ mb.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this macro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.14);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button>
+                <button data-kind="macro" data-id="{{ mb.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this macro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button>
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onDeleteMacro }}" title="Delete this macro section" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:28px;height:28px;font-size:12px;">✕</button>
               </div>
             </sc-for>
@@ -1368,10 +1371,10 @@ Hook line here
                     <button data-id="{{ s.id }}" sc-camel-on-click="{{ onJumpToWave }}" title="Show this card on the waveform" style="flex:none;width:10px;height:10px;border-radius:50%;background:{{ s.color }};border:none;cursor:pointer;padding:0;"></button>
                     <span title="Card number" style="flex:none;min-width:22px;height:22px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;background:{{ s.color }}22;border:1px solid {{ s.color }}66;color:{{ s.color }};border-radius:6px;font-family:'JetBrains Mono';font-size:12px;font-weight:700;">{{ s.num }}</span>
                     <sc-if value="{{ s.undated }}" hint-placeholder-val="{{ false }}">
-                      <span title="Created by length — type a start and stop, then press Apply. It stays here and off the waveform until then." style="flex:none;background:rgba(255,210,61,.16);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.undatedNote }}</span>
+                      <span title="Created by length — type a start and stop, then press Apply. It stays here and off the waveform until then." style="flex:none;background:rgba(255,210,61,.21);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.undatedNote }}</span>
                     </sc-if>
                     <sc-if value="{{ s.drift }}" hint-placeholder-val="{{ false }}">
-                      <span title="This card's words no longer sit where the card does. Unlock it and it re-times itself to its lyrics." style="flex:none;background:rgba(255,176,32,.16);border:1px solid #FFB020;color:#FFC24D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.driftLabel }}</span>
+                      <span title="This card's words no longer sit where the card does. Unlock it and it re-times itself to its lyrics." style="flex:none;background:rgba(255,176,32,.21);border:1px solid #FFB020;color:#FFC24D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.driftLabel }}</span>
                     </sc-if>
                     <sc-raw-select value="{{ s.kind }}" data-id="{{ s.id }}" data-field="kind" sc-camel-on-change="{{ onSectionField }}" style="flex:none;background:var(--panel2);border:1px solid var(--line);color:{{ s.color }};font-weight:700;border-radius:8px;padding:6px 9px;font-size:13px;outline:none;">
                       <sc-for list="{{ s.kindOptions }}" as="t"><option value="{{ t.v }}">{{ t.label }}</option></sc-for>
@@ -1394,7 +1397,7 @@ Hook line here
                       </span>
                     </sc-if>
                     <sc-if value="{{ s.mouthAsk }}" hint-placeholder-val="{{ false }}">
-                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
+                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
                         <button data-id="{{ s.id }}" data-v="vocal" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:#3DFFB0;color:#130F17;border:none;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:800;">Yes</button>
                         <button data-id="{{ s.id }}" data-v="lip" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:5px;padding:2px 7px;font-size:11px;font-weight:700;">No</button>
                       </span>
@@ -1515,7 +1518,7 @@ Hook line here
                   <input type="file" accept="image/*" data-id="{{ cv.id }}" sc-camel-on-change="{{ onCoverPick }}" style="display:none;">
                 </label>
               </sc-if>
-              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSubject }}" title="Fill subject and style with Claude — from the reference image, or from the song when there is none" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill1 }}</button>
+              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSubject }}" title="Fill subject and style with Claude — from the reference image, or from the song when there is none" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill1 }}</button>
               <input data-id="{{ cv.id }}" data-f="subject" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.subject }}" placeholder="subject" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
               <input data-id="{{ cv.id }}" data-f="style" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.style }}" placeholder="style / aesthetic" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
             </div>
@@ -1523,7 +1526,7 @@ Hook line here
             <div style="padding:16px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:9px;">
               <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);">Step 2 · format &amp; song details</div>
               <div style="display:flex;flex-wrap:wrap;gap:6px;"><sc-for list="{{ cv.fmts }}" as="f"><button data-id="{{ cv.id }}" data-v="{{ f.v }}" sc-camel-on-click="{{ onCoverFormat }}" style="{{ f.style }}">{{ f.label }}</button></sc-for></div>
-              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSong }}" title="Fill genre / instrumentation / BPM / time signature and context / mood for the whole song" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill2 }}</button>
+              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSong }}" title="Fill genre / instrumentation / BPM / time signature and context / mood for the whole song" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill2 }}</button>
               <input data-id="{{ cv.id }}" data-f="genre" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.genre }}" placeholder="genre / instrumentation / bpm / time signature" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
               <input data-id="{{ cv.id }}" data-f="mood" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.mood }}" placeholder="context / mood" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
               <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);margin-top:4px;">Step 3 · cover criteria</div>
@@ -1689,7 +1692,7 @@ Hook line here
       <button sc-camel-on-click="{{ onP3Tips }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;">💡 Phase 3 tips</button>
     </div>
     <sc-if value="{{ p3tipsOn }}" hint-placeholder-val="{{ false }}">
-      <div style="background:rgba(255,79,163,.08);border:1px solid var(--accent,#FF4FA3);border-radius:12px;padding:14px 18px;margin-bottom:16px;font-size:12.5px;line-height:1.65;color:var(--txt);">
+      <div style="background:rgba(255,79,163,.1);border:1px solid var(--accent,#FF4FA3);border-radius:12px;padding:14px 18px;margin-bottom:16px;font-size:12.5px;line-height:1.65;color:var(--txt);">
         <div style="font-weight:800;font-size:13.5px;">Filling The Shot Duration with clips</div>
         <div style="color:var(--soft);"><b>The Shot Duration</b> is the length of the shot card’s slice of the song. Every card says first whether its video is <b style="color:#FFB020;">too short</b>, <b style="color:#FF5C7A;">too long</b> or <b style="color:#3DFFB0;">matches</b> — pick the steps for that case below.</div>
         <div style="font-weight:800;margin:10px 0 4px;color:#3DFFB0;">Video matches</div>
@@ -1773,7 +1776,7 @@ Hook line here
                 <sc-if value="{{ c.noPendInfo }}" hint-placeholder-val="{{ true }}"><span title="Song time" style="display:flex;align-items:center;gap:5px;"><span style="font-size:8.5px;font-weight:800;letter-spacing:.08em;color:var(--dim);">SONG</span><span data-p3song="{{ c.id }}" style="font-family:'JetBrains Mono';font-size:12px;color:#3DFFB0;white-space:nowrap;">{{ c.songDurLabel }}</span></span></sc-if>
                 <sc-if value="{{ c.hasPendInfo }}" hint-placeholder-val="{{ false }}"><span style="font-family:'JetBrains Mono';font-size:12px;color:#fff;font-weight:700;">{{ c.pendInfo }}</span></sc-if>
                 <div style="flex:1;"></div>
-                <sc-if value="{{ c.markOn }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3MarkClear }}" title="Remove the playback marker" style="cursor:pointer;background:rgba(255,210,61,.12);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:10.5px;">{{ c.markLabel }} ✕</button></sc-if>
+                <sc-if value="{{ c.markOn }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3MarkClear }}" title="Remove the playback marker" style="cursor:pointer;background:rgba(255,210,61,.16);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:10.5px;">{{ c.markLabel }} ✕</button></sc-if>
                 <span style="font-size:10px;color:var(--dim);">double-click to drop a playback marker</span>
               </div>
               <div style="display:flex;align-items:center;gap:10px;">
@@ -1865,7 +1868,7 @@ Hook line here
                 </sc-for>
               </div>
               <!-- 5 · the Shot Duration fill bar (same scale as the video timeline) + big ✓ -->
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim);"><sc-if value="{{ c.hasLeft }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3LeftToFrame }}" title="Put this time in the Frame box" style="cursor:pointer;background:rgba(255,176,32,.12);border:1px solid #FFB020;color:#FFB020;border-radius:6px;padding:3px 9px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;">{{ c.leftLabel }}</button></sc-if><span style="{{ c.seqNoteStyle }}">{{ c.seqNote }}</span><span style="color:var(--soft);">{{ c.selInfo }}</span></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim);"><sc-if value="{{ c.hasLeft }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3LeftToFrame }}" title="Put this time in the Frame box" style="cursor:pointer;background:rgba(255,176,32,.16);border:1px solid #FFB020;color:#FFB020;border-radius:6px;padding:3px 9px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;">{{ c.leftLabel }}</button></sc-if><span style="{{ c.seqNoteStyle }}">{{ c.seqNote }}</span><span style="color:var(--soft);">{{ c.selInfo }}</span></div>
               <div style="display:flex;align-items:center;gap:10px;">
                 <div style="flex:1;min-width:0;overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:#0E0B12;padding:4px 0;">
                   <div style="{{ c.fillWrapStyle }}">
@@ -2003,17 +2006,17 @@ Hook line here
 
   <!-- ============ SEND SECTIONS → SHOT CARDS (pick which) ============ -->
   <sc-if value="{{ sendPickOpen }}" hint-placeholder-val="{{ false }}">
-    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
-      <div style="background:#1A1520;border:1px solid #33293C;border-radius:16px;padding:20px;max-width:820px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
+    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+      <div style="background:#1A1520;border:1px solid #3D314A;border-radius:16px;padding:20px;max-width:820px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
           <div style="font-size:17px;font-weight:700;">{{ sendPickTitle }}</div>
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onSendPickCancel }}" title="Close without sending" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#93859A;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
+          <button sc-camel-on-click="{{ onSendPickCancel }}" title="Close without sending" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#AA9DB0;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
         </div>
-        <div style="font-size:12px;color:#93859A;line-height:1.5;margin-bottom:12px;">{{ sendPickNote }}</div>
+        <div style="font-size:12px;color:#AA9DB0;line-height:1.5;margin-bottom:12px;">{{ sendPickNote }}</div>
         <sc-if value="{{ sendPickIsCopy }}" hint-placeholder-val="{{ true }}">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-            <span style="font-size:11.5px;color:#BFB0C4;font-weight:700;white-space:nowrap;">Send to</span>
+            <span style="font-size:11.5px;color:#D3C6D8;font-weight:700;white-space:nowrap;">Send to</span>
             <sc-raw-select value="{{ sendPickDest }}" sc-camel-on-change="{{ onSendPickDest }}" style="flex:1;min-width:0;background:#211A28;border:1px solid #3DFFB088;color:#F3EBF4;border-radius:7px;padding:6px 8px;font-size:12.5px;font-weight:700;outline:none;">
               <sc-for list="{{ sendPickDests }}" as="d"><option value="{{ d.v }}">{{ d.label }}</option></sc-for>
             </sc-raw-select>
@@ -2025,28 +2028,28 @@ Hook line here
           </div>
         </sc-if>
         <div style="display:flex;align-items:center;gap:7px;margin-bottom:8px;">
-          <span style="font-size:11.5px;color:#BFB0C4;flex:1;">{{ sendPickCount }}</span>
-          <span style="font-size:11px;color:#93859A;">Set all:</span>
-          <button data-s="" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">As is</button>
-          <button data-s="L" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Large</button>
-          <button data-s="M" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Medium</button>
-          <button data-s="S" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Small</button>
+          <span style="font-size:11.5px;color:#D3C6D8;flex:1;">{{ sendPickCount }}</span>
+          <span style="font-size:11px;color:#AA9DB0;">Set all:</span>
+          <button data-s="" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">As is</button>
+          <button data-s="L" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">Large</button>
+          <button data-s="M" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">Medium</button>
+          <button data-s="S" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">Small</button>
           <button data-s="P" sc-camel-on-click="{{ onSendPickSize }}" title="Cut lengths follow the song: verses every 2–4 bars, pre-chorus speeding up, chorus every bar — needs BPM, Beat 1 and macro sections" style="cursor:pointer;background:#211A28;border:1px solid #B77DFF;color:#E0C8FF;border-radius:6px;padding:4px 9px;font-size:11px;">Song pace</button>
-          <span style="color:#33293C;">|</span>
-          <button data-on="1" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 10px;font-size:11px;">All</button>
-          <button data-on="0" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 10px;font-size:11px;">None</button>
+          <span style="color:#3D314A;">|</span>
+          <button data-on="1" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 10px;font-size:11px;">All</button>
+          <button data-on="0" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 10px;font-size:11px;">None</button>
         </div>
-        <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:6px;">
+        <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:6px;">
           <sc-for list="{{ sendPickRows }}" as="pr" hint-placeholder-count="0">
             <label style="{{ pr.rowStyle }}">
               <input type="checkbox" data-key="{{ pr.key }}" checked="{{ pr.on }}" sc-camel-on-change="{{ onSendPickToggle }}" style="width:15px;height:15px;flex:none;cursor:pointer;accent-color:#FFF4F7;margin:0;">
               <span style="{{ pr.dotStyle }}"></span>
               <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
                 <span style="font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ pr.label }}</span>
-                <span style="font-size:11.5px;color:#93859A;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ pr.lyric }}</span>
+                <span style="font-size:11.5px;color:#AA9DB0;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ pr.lyric }}</span>
               </span>
-              <span style="font-family:'JetBrains Mono';font-size:11px;color:#BFB0C4;white-space:nowrap;flex:none;">{{ pr.times }}</span>
-              <sc-raw-select value="{{ pr.splitVal }}" data-key="{{ pr.key }}" sc-camel-on-change="{{ onSendPickSplit }}" style="flex:none;max-width:215px;background:#211A28;border:1px solid #33293C;color:#F3EBF4;border-radius:6px;padding:4px 6px;font-size:11px;outline:none;">
+              <span style="font-family:'JetBrains Mono';font-size:11px;color:#D3C6D8;white-space:nowrap;flex:none;">{{ pr.times }}</span>
+              <sc-raw-select value="{{ pr.splitVal }}" data-key="{{ pr.key }}" sc-camel-on-change="{{ onSendPickSplit }}" style="flex:none;max-width:215px;background:#211A28;border:1px solid #3D314A;color:#F3EBF4;border-radius:6px;padding:4px 6px;font-size:11px;outline:none;">
                 <sc-for list="{{ pr.splitOpts }}" as="so"><option value="{{ so.v }}">{{ so.label }}</option></sc-for>
               </sc-raw-select>
             </label>
@@ -2054,7 +2057,7 @@ Hook line here
         </div>
         <div style="display:flex;align-items:center;gap:8px;margin-top:14px;">
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onSendPickCancel }}" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:13px;">Cancel</button>
+          <button sc-camel-on-click="{{ onSendPickCancel }}" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:13px;">Cancel</button>
           <button sc-camel-on-click="{{ onSendPickGo }}" style="{{ sendPickGoStyle }}">{{ sendPickGoLabel }}</button>
         </div>
       </div>
@@ -2158,85 +2161,85 @@ Hook line here
         <div style="font-size:12.5px;color:var(--dim);margin-bottom:14px;line-height:1.5;">Pick what you are using ShotCaller MV for — each one opens the tools to use, in order.</div>
         <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:24px;">
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">1</span>Plan a music video shoot (director, artist, crew)</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">1</span>Plan a music video shoot (director, artist, crew)</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: upload the song, paste the lyric sheet with headers like [Verse 1], check the BPM, drop Beat 1.</li><li style="margin:3px 0;">Tab 3: make the lip sync shots — <b>Create from Lyrics</b>, or <b>✦ Auto create Lip Sync Shots</b> with your target ASL in the box.</li><li style="margin:3px 0;">Add the B-roll / performance moments with <b>BEGIN MANUAL SPECIAL/OTHER SHOT CARDS</b> (Ctrl/⌘-click on the waveform, then click to close the shot).</li><li style="margin:3px 0;">Tab 4: <b>✦ Fill gaps</b>, then <b>✂ Slice gaps to ASL</b>. Give each card a title (the shot idea) and lock it.</li><li style="margin:3px 0;"><b>Export PDF</b> for the crew’s shot list. <b>💾 Save file</b> keeps the whole project to reopen later.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">2</span>Make an AI-generated music video</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">2</span>Make an AI-generated music video</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Build and lock your shot cards (Tabs 1–4 above, or type them in directly — no sectioning needed).</li><li style="margin:3px 0;">Set your models’ max shot lengths in <b>⚙ Generation rules</b> — cards too long for the model slice themselves on the beat when you lock them.</li><li style="margin:3px 0;"><b>Export PDF</b> and generate each shot in your video tool.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">3</span>Lip sync / performance video (singing to camera)</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">3</span>Lip sync / performance video (singing to camera)</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Paste the lyric sheet with its headers. For exact word times, turn on <b>⚙ Auto prep</b> (Tab 1, step 2).</li><li style="margin:3px 0;">Tab 3 → #1 Lip Sync Shots: <b>✦ Auto create Lip Sync Shots</b> (one shot per lyric line, sized by your ASL) or <b>Create from Lyrics</b>.</li><li style="margin:3px 0;">Check each card holds the right lines, then <b>🔒 Lock all Lip Sync shot cards</b>.</li><li style="margin:3px 0;"><b>⬇ mp3</b> / <b>⬇ wav</b> on a card gives the singer exactly that slice of audio to perform to.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">4</span>Edit footage you already shot to the song</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">4</span>Edit footage you already shot to the song</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Make shot cards any way you like — type them in the list (e.g. 00:13:250 - 00:25:600 Piano shot ↵), split, slice or use beat markers. No micro or macro sectioning needed.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">5</span>Short-form clip for TikTok, Reels or Shorts</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">5</span>Short-form clip for TikTok, Reels or Shorts</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Type just the hook as a card (e.g. 00:45:000 - 01:00:000 Hook ↵), or split a longer card around it.</li><li style="margin:3px 0;"><b>↗ Share</b> opens your phone’s share sheet so you can send it straight to the app.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">6</span>Dance and choreography counts</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">6</span>Dance and choreography counts</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: set BPM and time signature, drop Beat 1, then add beat markers <b>By measures</b> (Bar, 2 Bars, Phrase 8).</li><li style="margin:3px 0;"><b>Create Shot Cards from Beat Markers</b> makes a card for every stretch between markers — one per 8-count, for example.</li><li style="margin:3px 0;">Title each card with the move or formation.</li><li style="margin:3px 0;"><b>Export PDF</b> as a count sheet, and <b>⬇ mp3</b> any card to drill that section on repeat.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">7</span>Beat-synced edit or visualizer</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">7</span>Beat-synced edit or visualizer</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Add markers <b>By measures</b> (Beat, Bar or 2 Bars) and press <b>Create Shot Cards from Beat Markers</b> — every cut lands on the beat.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">8</span>Lyric video or karaoke timing</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">8</span>Lyric video or karaoke timing</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Paste the lyric sheet, then <b>Create from Lyrics</b> so each card is a line with its start and stop time.</li><li style="margin:3px 0;">For word-accurate times, turn on ⚙ Auto prep (Tab 1, step 2); nudge any card in the list (the time boxes fill their own colons).</li><li style="margin:3px 0;"><b>⭳ Export shot list</b> (JSON) or <b>Export PDF</b> to carry the line timings into your lyric-video software.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">9</span>Map a song’s structure (songwriting, production, teaching)</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">9</span>Map a song’s structure (songwriting, production, teaching)</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 2: <b>✦ Auto create micro sections</b> for the sung parts, then <b>✦ Auto create macro sections</b> (Verse, Chorus, Bridge…).</li><li style="margin:3px 0;">Arm macro sectioning to drag each line onto a measure line until its count isn’t red; pick a colour for each and lock.</li><li style="margin:3px 0;">Read off lengths and bar counts, and <b>Export PDF</b> as an arrangement map.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">10</span>Cut the song into audio pieces (samples, stems, rehearsal tracks)</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">10</span>Cut the song into audio pieces (samples, stems, rehearsal tracks)</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Make a card for each piece — <b>Split</b>, <b>Slice</b> or <b>Advanced Split or Slice</b> for exact times and equal lengths.</li><li style="margin:3px 0;"><b>⬇ mp3</b> / <b>⬇ wav</b> on any card, or tick several and use the list’s <b>⬇</b> button to download them together as a zip.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">11</span>Ad, promo or trailer timed to music</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">11</span>Ad, promo or trailer timed to music</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Type the exact spots as cards (00:00:000 - 00:15:000 Spot ↵), or <b>Advanced slice</b> e.g. 00:05:000 × 6 cards.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">12</span>Live show visuals or a VJ cue sheet</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">12</span>Live show visuals or a VJ cue sheet</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Macro sections give the song’s parts; shot cards become your cues — title each one with the visual to fire.</li><li style="margin:3px 0;"><b>Export PDF</b> for the cue sheet, or <b>⭳ Export shot list</b> for exact frame times.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">13</span>Try different versions of the edit</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">13</span>Try different versions of the edit</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Use shot lists: <b>+</b> beside the list tabs starts a new list; tick cards, <b>⧉ copy selected cards</b>, then <b>📋</b> paste them into another list.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">14</span>Hand the project to an editor or collaborator</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">14</span>Hand the project to an editor or collaborator</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;"><b>💾 Save file</b> — it carries the audio inside, so <b>Open saved project</b> restores everything on another computer.</li></ol>
           </details>
         </div>
         <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:10px;">Good to know</div>
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:24px;">
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.10);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.13);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">★</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Shot cards can be made without any micro or macro sectioning.</b> Type start – stop times into the card list (<i>00:13:250 - 00:25:600 Piano shot</i> ↵), use the + between cards, split, slice, merge, or build them from lyrics or beat markers. You never have to section on the waveform.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.10);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.13);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">ℹ</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Micro and macro sections are aids, not requirements.</b> They are guides you create to help you build shot cards faster and line them up with the song’s structure — skip them whenever you like.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.10);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.13);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">🔒</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Micro and macro sections can only be created or edited on the waveform while their sectioning is armed.</b> In tab 2, press <b>MANUAL CREATE MICRO SECTIONS →</b> in the Micro sections step, or <b>MANUAL EDIT OR CREATE MACRO SECTIONS →</b> in the Macro sections step. Press ✓ Done to disarm. Their times can still be typed in the lists below at any time.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.10);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.13);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">▦</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Reading the waveform.</b> While micro sectioning, each micro section is shaded in its own colour. Lightest pink = the plain song · medium pink = inside a finished macro section · darkest pink = under a shot card (locked or not). Locked shot cards show as a solid green bar in the card lane at the bottom.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.10);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.13);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">⌨</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Time boxes fill in their own colons.</b> Type digits only — <i>0015500</i> becomes 00:15:500 (mm:ss:mmm). A colon jumps to the next part; <i>1.5</i> and <i>3s 250ms</i> still work.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,92,122,.08);border:1px solid rgba(255,92,122,.5);border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,92,122,.1);border:1px solid rgba(255,92,122,.65);border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">⟲</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Start Over</b> (right end of the dock in the Lip Sync, Special and Gap steps) wipes only that step’s cards so they can be rebuilt. Every other card stays, and Undo brings them back.</div>
         </div>
@@ -2424,7 +2427,7 @@ Hook line here
 
   <!-- ============ VIEW LYRICS MODAL ============ -->
   <sc-if value="{{ showLyricsModal }}" hint-placeholder-val="{{ false }}">
-    <div sc-camel-on-click="{{ onCloseLyricsModal }}" style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;--accent:{{ accent }};--coral:#FFB020;position:fixed;inset:0;z-index:200;background:rgba(14,11,18,.72);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+    <div sc-camel-on-click="{{ onCloseLyricsModal }}" style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;--accent:{{ accent }};--coral:#FFB020;position:fixed;inset:0;z-index:200;background:rgba(14,11,18,.72);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
       <div sc-camel-on-click="{{ onStopProp }}" style="background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:880px;width:100%;height:86vh;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
           <sc-if value="{{ lyrPage1 }}" hint-placeholder-val="{{ false }}">
@@ -2521,30 +2524,30 @@ First line…
 
   <!-- ============ IMPORT PREVIEW ============ -->
   <sc-if value="{{ importOpen }}" hint-placeholder-val="{{ false }}">
-    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
-      <div style="background:#1A1520;border:1px solid #33293C;border-radius:16px;padding:20px;max-width:640px;width:100%;height:78vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
+    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+      <div style="background:#1A1520;border:1px solid #3D314A;border-radius:16px;padding:20px;max-width:640px;width:100%;height:78vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:4px;">
           <div style="font-size:17px;font-weight:700;">Import shot cards</div>
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#93859A;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
+          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#AA9DB0;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
         </div>
-        <div style="font-size:12px;color:#93859A;margin-bottom:12px;">{{ importNote }}</div>
+        <div style="font-size:12px;color:#AA9DB0;margin-bottom:12px;">{{ importNote }}</div>
         <sc-if value="{{ importUndesignated }}" hint-placeholder-val="{{ false }}">
-          <div style="font-size:11.5px;color:#B3C1FF;background:rgba(110,139,255,.10);border:1px solid #6E8BFF44;border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.5;">Times-only import — these arrive as Undesignated cards, with lyrics filled in from whichever lyrical section each one lands in.</div>
+          <div style="font-size:11.5px;color:#B3C1FF;background:rgba(110,139,255,.13);border:1px solid #6E8BFF44;border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.5;">Times-only import — these arrive as Undesignated cards, with lyrics filled in from whichever lyrical section each one lands in.</div>
         </sc-if>
         <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">
           <sc-for list="{{ importRows }}" as="ir" hint-placeholder-count="0">
             <div style="display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:6px;background:#211A28;font-size:11.5px;">
-              <span style="font-family:'JetBrains Mono';color:#93859A;">{{ ir.n }}</span>
+              <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ ir.n }}</span>
               <span style="font-family:'JetBrains Mono';color:#F3EBF4;">{{ ir.times }}</span>
-              <span style="font-family:'JetBrains Mono';color:#93859A;">{{ ir.dur }}</span>
-              <span style="flex:1;min-width:0;color:#BFB0C4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ ir.title }}</span>
+              <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ ir.dur }}</span>
+              <span style="flex:1;min-width:0;color:#D3C6D8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ ir.title }}</span>
             </div>
           </sc-for>
-          <div style="font-size:11px;color:#93859A;padding:4px 8px;">{{ importMore }}</div>
+          <div style="font-size:11px;color:#AA9DB0;padding:4px 8px;">{{ importMore }}</div>
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
-          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">Cancel</button>
+          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">Cancel</button>
           <button sc-camel-on-click="{{ onConfirmImport }}" style="cursor:pointer;background:#FFF4F7;border:none;color:#130F17;border-radius:8px;padding:9px 16px;font-size:12px;font-weight:800;">Create new tab</button>
         </div>
       </div>
@@ -2553,8 +2556,8 @@ First line…
 
   <!-- ============ MERGE LISTS ============ -->
   <sc-if value="{{ mergeOpen }}" hint-placeholder-val="{{ false }}">
-    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
-      <div style="background:#1A1520;border:1px solid #33293C;border-radius:16px;padding:20px;max-width:980px;width:100%;height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
+    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+      <div style="background:#1A1520;border:1px solid #3D314A;border-radius:16px;padding:20px;max-width:980px;width:100%;height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
           <div style="font-size:17px;font-weight:700;">Merge shot lists</div>
           <div style="width:10px;"></div>
@@ -2562,20 +2565,20 @@ First line…
           <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="{{ mergeStep2Style }}">2 · Resolve</button>
           <button data-step="3" sc-camel-on-click="{{ onMergeStep }}" style="{{ mergeStep3Style }}">3 · Confirm</button>
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onCloseMerge }}" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#93859A;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
+          <button sc-camel-on-click="{{ onCloseMerge }}" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#AA9DB0;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
         </div>
 
         <sc-if value="{{ mergeIs1 }}" hint-placeholder-val="{{ true }}">
-          <div style="font-size:11.5px;color:#93859A;margin-bottom:10px;line-height:1.5;">Only checked cards enter the merge. Locked cards can’t move, so they stay behind in their own list. Both source lists survive untouched.</div>
+          <div style="font-size:11.5px;color:#AA9DB0;margin-bottom:10px;line-height:1.5;">Only checked cards enter the merge. Locked cards can’t move, so they stay behind in their own list. Both source lists survive untouched.</div>
           <div style="flex:1 1 auto;min-height:0;display:flex;gap:12px;">
-            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:10px;">
-              <sc-raw-select data-side="a" value="{{ mergeA }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #33293C;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:10px;">
+              <sc-raw-select data-side="a" value="{{ mergeA }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #3D314A;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
                 <sc-for list="{{ mergeTabOpts }}" as="o"><option value="{{ o.id }}">{{ o.name }}</option></sc-for>
               </sc-raw-select>
               <div style="display:flex;align-items:center;gap:7px;margin-bottom:7px;">
-                <span style="font-size:11px;color:#93859A;flex:1;">{{ mergeACount }}</span>
-                <button data-side="a" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
-                <button data-side="a" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
+                <span style="font-size:11px;color:#AA9DB0;flex:1;">{{ mergeACount }}</span>
+                <button data-side="a" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
+                <button data-side="a" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
               </div>
               <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;">
                 <sc-for list="{{ mergeARows }}" as="mr" hint-placeholder-count="0">
@@ -2588,19 +2591,19 @@ First line…
                     </sc-if>
                     <span style="{{ mr.dotStyle }}"></span>
                     <span style="flex:1;min-width:0;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ mr.label }}</span>
-                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#93859A;">{{ mr.times }}</span>
+                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#AA9DB0;">{{ mr.times }}</span>
                   </div>
                 </sc-for>
               </div>
             </div>
-            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:10px;">
-              <sc-raw-select data-side="b" value="{{ mergeB }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #33293C;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:10px;">
+              <sc-raw-select data-side="b" value="{{ mergeB }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #3D314A;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
                 <sc-for list="{{ mergeTabOpts }}" as="o"><option value="{{ o.id }}">{{ o.name }}</option></sc-for>
               </sc-raw-select>
               <div style="display:flex;align-items:center;gap:7px;margin-bottom:7px;">
-                <span style="font-size:11px;color:#93859A;flex:1;">{{ mergeBCount }}</span>
-                <button data-side="b" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
-                <button data-side="b" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
+                <span style="font-size:11px;color:#AA9DB0;flex:1;">{{ mergeBCount }}</span>
+                <button data-side="b" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
+                <button data-side="b" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
               </div>
               <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;">
                 <sc-for list="{{ mergeBRows }}" as="mr" hint-placeholder-count="0">
@@ -2613,14 +2616,14 @@ First line…
                     </sc-if>
                     <span style="{{ mr.dotStyle }}"></span>
                     <span style="flex:1;min-width:0;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ mr.label }}</span>
-                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#93859A;">{{ mr.times }}</span>
+                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#AA9DB0;">{{ mr.times }}</span>
                   </div>
                 </sc-for>
               </div>
             </div>
           </div>
           <sc-if value="{{ mergeDeep }}" hint-placeholder-val="{{ false }}">
-            <div style="margin-top:10px;font-size:11.5px;color:#FFC24D;background:rgba(255,176,32,.10);border:1px solid #FFB02066;border-radius:8px;padding:8px 10px;">{{ mergeDeepNote }}</div>
+            <div style="margin-top:10px;font-size:11.5px;color:#FFC24D;background:rgba(255,176,32,.13);border:1px solid #FFB02066;border-radius:8px;padding:8px 10px;">{{ mergeDeepNote }}</div>
           </sc-if>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
             <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#FFF4F7;border:none;color:#130F17;border-radius:8px;padding:9px 16px;font-size:12px;font-weight:800;">Next → Resolve</button>
@@ -2631,17 +2634,17 @@ First line…
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
             <span style="{{ mergeStatusStyle }}">{{ mergeStatus }}</span>
             <div style="flex:1;"></div>
-            <span style="font-size:10.5px;color:#93859A;">{{ mergeFloorNote }}</span>
+            <span style="font-size:10.5px;color:#AA9DB0;">{{ mergeFloorNote }}</span>
           </div>
           <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
             <sc-if value="{{ mergeNoCollisions }}" hint-placeholder-val="{{ false }}">
-              <div style="font-size:12.5px;color:#9CFFD6;background:rgba(31,227,154,.10);border:1px solid #1FE39A55;border-radius:9px;padding:12px 14px;">No overlaps — every checked card has its own stretch of the song. Go straight to Confirm.</div>
+              <div style="font-size:12.5px;color:#9CFFD6;background:rgba(31,227,154,.13);border:1px solid #1FE39A55;border-radius:9px;padding:12px 14px;">No overlaps — every checked card has its own stretch of the song. Go straight to Confirm.</div>
             </sc-if>
             <sc-for list="{{ mergeCollisions }}" as="mc" hint-placeholder-count="0">
               <div style="{{ mc.rowStyle }}">
                 <div style="display:flex;align-items:baseline;gap:9px;">
                   <span style="font-family:'JetBrains Mono';font-size:12px;font-weight:700;color:#FFC24D;">{{ mc.span }}</span>
-                  <span style="font-size:11px;color:#93859A;">{{ mc.kindNote }}</span>
+                  <span style="font-size:11px;color:#AA9DB0;">{{ mc.kindNote }}</span>
                 </div>
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                   <button data-key="{{ mc.key }}" data-val="a" sc-camel-on-click="{{ onMergeDecide }}" style="{{ mc.aStyle }}">{{ mc.aLabel }}</button>
@@ -2653,7 +2656,7 @@ First line…
               </div>
             </sc-for>
             <sc-if value="{{ mergeHasReds }}" hint-placeholder-val="{{ false }}">
-              <div style="border:1px solid #FFB020;background:rgba(255,176,32,.10);border-radius:9px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
+              <div style="border:1px solid #FFB020;background:rgba(255,176,32,.13);border-radius:9px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
                 <div style="font-size:11.5px;font-weight:700;color:#FFC24D;">Under the floor — delete these or give the winner the whole span</div>
                 <sc-for list="{{ mergeReds }}" as="mrd" hint-placeholder-count="0">
                   <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;">
@@ -2665,28 +2668,28 @@ First line…
             </sc-if>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-            <button data-step="1" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
+            <button data-step="1" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
             <button data-step="3" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#FFF4F7;border:none;color:#130F17;border-radius:8px;padding:9px 16px;font-size:12px;font-weight:800;">Next → Confirm</button>
           </div>
         </sc-if>
 
         <sc-if value="{{ mergeIs3 }}" hint-placeholder-val="{{ false }}">
           <div style="font-size:12.5px;color:#F3EBF4;font-weight:600;margin-bottom:3px;">{{ mergeSummary }}</div>
-          <div style="font-size:11.5px;color:#93859A;margin-bottom:10px;">Creates {{ mergeOutName }}. Both source lists stay exactly as they are.</div>
+          <div style="font-size:11.5px;color:#AA9DB0;margin-bottom:10px;">Creates {{ mergeOutName }}. Both source lists stay exactly as they are.</div>
           <div style="font-size:11.5px;color:#FFD23D;margin-bottom:10px;">{{ mergeAmberNote }}</div>
-          <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:8px;">
+          <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:8px;">
             <sc-for list="{{ mergeOutRows }}" as="mo" hint-placeholder-count="0">
               <div style="{{ mo.style }}">
-                <span style="font-family:'JetBrains Mono';color:#93859A;">{{ mo.n }}</span>
+                <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ mo.n }}</span>
                 <span style="font-family:'JetBrains Mono';">{{ mo.times }}</span>
-                <span style="font-family:'JetBrains Mono';color:#93859A;">{{ mo.dur }}</span>
+                <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ mo.dur }}</span>
                 <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ mo.label }}</span>
-                <span style="font-size:9px;font-weight:800;color:#93859A;">{{ mo.from }}</span>
+                <span style="font-size:9px;font-weight:800;color:#AA9DB0;">{{ mo.from }}</span>
               </div>
             </sc-for>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-            <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
+            <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
             <button sc-camel-on-click="{{ onConfirmMerge }}" style="cursor:pointer;background:#3DFFB0;border:none;color:#0F0C14;border-radius:8px;padding:9px 18px;font-size:12px;font-weight:800;">✓ Create {{ mergeOutName }}</button>
           </div>
         </sc-if>
