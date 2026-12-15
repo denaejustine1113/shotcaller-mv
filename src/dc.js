@@ -1494,7 +1494,7 @@ class Component extends DCLogic {
       this.updateProject(p => ({
         ...p, duration: buf.duration, audioName: file.name,
         peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, stemNames: [], stemView: { lanes: [], off: {}, solo: null },
-        ...(meter0 ? { timeSig: meter0.sig, bpm: meter0.bpm, timeSigAuto: meter0.sig } : {}),
+        ...(meter0 ? { timeSig: meter0.sig, bpm: meter0.bpm, timeSigAuto: meter0.sig } : {}), b1Conf: this._lastB1Conf || 0,
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
         this._autoPrep(); });
@@ -2101,7 +2101,8 @@ class Component extends DCLogic {
     const per = 60 / bpm, start = this._musicStart(buf);
     const k0 = Math.max(0, Math.ceil((start - phase - per * 0.35) / per));
     const bar = n > 1 ? n : 1;
-    const { p } = bar > 1 ? this._downbeatPhase(buf, bpm, phase, bar) : { p: 0 };
+    const { p, conf } = bar > 1 ? this._downbeatPhase(buf, bpm, phase, bar) : { p: 0, conf: 0 };
+    this._lastB1Conf = conf;
     let k = k0; while(((k - p) % bar + bar) % bar !== 0) k++;
     return round3(phase + k * per);
   }
@@ -2649,10 +2650,33 @@ class Component extends DCLogic {
   onTimeSig = (e) => {
     const v = e.target.value, m = meterOf(v);
     const ok = (g) => g.div == null || !((g.div === '8th' && m.unit !== 'q') || (g.div === 'backbeat' && !m.backbeat) || (g.div === 'macro' && !m.groups) || (m.noPhrase && /^(8bar|16bar|24bar)$/.test(g.div)));
-    if((this.state.project.macro||[]).length) alert('Time signature changed to ' + v + ' — macro section bar counts will recalculate.');
-    this.updateProject(p => ({ ...p, timeSig: v, timeSigAuto: null, sliceGuides: (p.sliceGuides||[]).filter(ok) }), () => { this._realignPeaks && this._realignPeaks(); this._draw(); });
+    if((this.state.project.macro||[]).length) this.setState({ measureWarn: 'Time signature changed to ' + v + ' — macro section bar counts will recalculate.' });
+    this.updateProject(p => ({ ...p, timeSig: v, timeSigAuto: null, sliceGuides: (p.sliceGuides||[]).filter(ok) }), () => { this._realignPeaks && this._realignPeaks(); this._draw(); this._replaceBeat1('meter'); });
     const allowed = this._divsForMeter ? null : null;
     if(!['16th','beat','bar','2bar','4bar'].includes(this.state.sliceTrackLen)) this.setState({ sliceTrackLen: 'bar' });
+  }
+  // Time signature hint / tempo fix → Beat 1 moves to the first downbeat of the new grid,
+  // unless you placed Beat 1 by hand.
+  _replaceBeat1(why){
+    const p = this.state.project, buf = this._dlBuf;
+    if(p.beat1Manual || !buf || !p.bpm) return;
+    const off = this._autoBeat1(buf, p.bpm, p.beatOffset || 0, this._beatsPerBar());
+    if(Math.abs(off - (p.beatOffset || 0)) < 0.002) return;
+    this.updateProject(q => ({ ...q, beatOffset: off, b1Conf: this._lastB1Conf || 0 }), () => { this._realignPeaks && this._realignPeaks(); this._draw();
+      this.setState({ measureWarn: 'Beat 1 moved to ' + fmtMs(off) + ' (first downbeat of the ' + (why === 'meter' ? this.state.project.timeSig + ' grid' : 'new tempo') + ').' }); });
+  }
+  // One-click tempo fixes (spec §5.3): x2 / ÷2 for half- or double-time, x3/2 and x2/3 for
+  // triplet feel read as straight (or the other way round).
+  onTempoScale = (e) => {
+    const f = { x2: 2, h2: 0.5, t32: 1.5, t23: 2 / 3 }[e.currentTarget.dataset.f]; const p = this.state.project;
+    if(!f || !p.bpm) return;
+    const bpm = Math.round(p.bpm * f * 100) / 100;
+    if(bpm < 30 || bpm > 400){ this.setState({ measureWarn: '\u26a0 ' + bpm + ' BPM is out of range.' }); return; }
+    this.updateProject(q => ({ ...q, bpm }), () => { this._realignPeaks && this._realignPeaks(); this._draw(); this.setState({ measureWarn: 'Tempo ' + p.bpm + ' \u2192 ' + bpm + ' BPM.' }); this._replaceBeat1('tempo'); });
+  }
+  onRedetectBeat1 = () => {
+    if(!this._dlBuf){ this.setState({ measureWarn: '\u26a0 Re-upload the audio first.' }); return; }
+    this.updateProject(q => ({ ...q, beat1Manual: false }), () => this._replaceBeat1('meter'));
   }
   _beatsPerBar(){ return meterOf(this.state.project.timeSig || '4/4').n; }
   _meter(){ return meterOf(this.state.project.timeSig || '4/4'); }
@@ -11541,11 +11565,14 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           audioDropLabel: hasAud ? ('Replace audio — ' + (p.audioName || 'track loaded')) : 'Upload audio',
           lyricDropLabel: hasLyr ? 'Replace lyric file' : 'Import lyric file',
           pasteBtnStyle: ghost + 'display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:rgba(183,125,255,.13);border:1.5px dashed #B77DFF88;color:#E0C8FF;padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;',
-          onImportLyricFile: this.onImportLyricFile, onStartBeat1: this.onStartBeat1,
+          onImportLyricFile: this.onImportLyricFile, onStartBeat1: this.onStartBeat1, onTempoScale: this.onTempoScale, onRedetectBeat1: this.onRedetectBeat1,
+          fixBtnStyle: ghost + 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);',
           setB1Label: waiting ? '● Waiting for your downbeat' : (b1 ? '⚑ Re-set Beat 1' : '⚑ Set Beat 1'),
           setB1Style: ghost + (waiting ? 'background:#FF3366;color:#130F17;border:none;padding:8px 14px;font-size:12px;' : 'background:#FFC24D;color:#130F17;border:none;padding:8px 14px;font-size:12px;'),
           b1Hint: waiting ? 'Drop beat 1 on the first heavy downbeat of the song.'
-                          : (b1 ? ('Beat 1 locked at ' + fmtMs(p.beatOffset) + ' · everything before it is the Intro.') : 'The grid is on its estimated placement. Set Beat 1 to lock the true origin.'),
+                          : (b1 ? (p.beat1Manual ? ('Beat 1 set at ' + fmtMs(p.beatOffset) + ' · everything before it is the Intro.')
+                                         : ('Beat 1 found at ' + fmtMs(p.beatOffset) + ' (first downbeat' + (p.b1Conf != null && p.b1Conf < 0.25 ? ' · low confidence, play it and check' : '') + '). Wrong? Fix the tempo or time signature, or set it by hand.'))
+                                : 'The grid is on its estimated placement. Set Beat 1 to lock the true origin.'),
           b1HintStyle: `font-size:11.5px;line-height:1.45;color:${waiting ? '#FFE2A6' : 'var(--dim)'};${waiting ? 'animation:mvppulse 1.1s ease-in-out infinite;' : ''}`,
           sliceAddStyle: ghost + 'background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:6px 12px;font-size:12px;',
           audioReadyStyle: ready(hasAud, acc),

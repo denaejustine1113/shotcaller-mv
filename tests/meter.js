@@ -17,6 +17,22 @@ const cases = [ ['k44', 120, '4/4', 1.0], ['k44pick', 120, '4/4', 2.0], ['k34', 
     check(f + ': tempo ' + bpm, Math.abs(r.bpm - bpm) < 0.15, r);
     check(f + ': time signature ' + sig, r.sig === sig, r);
     check(f + ': Beat 1 on the first downbeat (' + bar1 + ' s)', Math.abs(r.off - bar1) < 0.03, r);
+    if(f === 'k44pick'){
+      await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 1, subStep: 3 })); await pg.waitForTimeout(400);
+      check('Beat 1 step shows the fix buttons', await pg.locator('[data-tempofix] button').count() === 5, null);
+      await pg.screenshot({ path: path.join(process.env.SHOT_DIR || '/tmp', 'sc-beat1-fix.png'), clip: { x: 0, y: 150, width: 1600, height: 260 } });
+      const tap = async (k) => { await pg.locator('[data-tempofix] button[data-f="' + k + '"]').click(); await pg.waitForTimeout(250); return pg.evaluate(() => __inst.state.project.bpm); };
+      check('÷2 halves the tempo', await tap('h2') === 60, null);
+      check('×2 doubles it back', await tap('x2') === 120, null);
+      check('×3/2 then ×2/3 round-trips', (await tap('t32')) === 180 && (await tap('t23')) === 120, null);
+      await pg.evaluate(() => __inst.onTimeSig({ target: { value: '3/4' } })); await pg.waitForTimeout(300);
+      await pg.evaluate(() => __inst.onTimeSig({ target: { value: '4/4' } })); await pg.waitForTimeout(300);
+      await pg.locator('[data-tempofix] button:has-text("Find Beat 1")').click(); await pg.waitForTimeout(300);
+      check('meter hint + Find Beat 1 lands back on bar 1 (2 s)', Math.abs(await pg.evaluate(() => __inst.state.project.beatOffset) - 2) < 0.03, await pg.evaluate(() => __inst.state.project.beatOffset));
+      await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, beatOffset: 2.5, beat1Manual: true }), r)));
+      await pg.evaluate(() => __inst.onTimeSig({ target: { value: '3/4' } })); await pg.waitForTimeout(300);
+      check('a hand-set Beat 1 is never moved by a hint', await pg.evaluate(() => __inst.state.project.beatOffset) === 2.5, null);
+    }
     check(f + ': no page errors', !errs.length, errs);
     await pg.close();
   }

@@ -776,6 +776,13 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             <sc-if value="{{ su3 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onStartBeat1 }}" title="Zooms to the 1/16 grid at the top of the song, then waits for your downbeat" style="{{ setB1Style }}">{{ setB1Label }}</button>
               <span style="{{ b1HintStyle }}">{{ b1Hint }}</span>
+              <span style="flex:none;display:flex;gap:4px;align-items:center;margin-left:auto;" data-tempofix="1">
+                <button data-f="x2" sc-camel-on-click="{{ onTempoScale }}" title="Double the tempo (the grid was half-time)" style="{{ fixBtnStyle }}">×2</button>
+                <button data-f="h2" sc-camel-on-click="{{ onTempoScale }}" title="Halve the tempo (the grid was double-time)" style="{{ fixBtnStyle }}">÷2</button>
+                <button data-f="t32" sc-camel-on-click="{{ onTempoScale }}" title="Triplet fix: tempo × 3/2" style="{{ fixBtnStyle }}">×3/2</button>
+                <button data-f="t23" sc-camel-on-click="{{ onTempoScale }}" title="Triplet fix: tempo × 2/3" style="{{ fixBtnStyle }}">×2/3</button>
+                <button sc-camel-on-click="{{ onRedetectBeat1 }}" title="Find the first downbeat again with the current tempo and time signature" style="{{ fixBtnStyle }}">↻ Find Beat 1</button>
+              </span>
             </sc-if>
             <sc-if value="{{ su4 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onToggleBeats }}" style="{{ beatToggleStyle }}">Beat grid</button>
