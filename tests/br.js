@@ -1,6 +1,6 @@
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 (async () => { const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1700, height: 1150 } }); const pg = await ctx.newPage();
-  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  await pg.addInitScript(p => { localStorage.setItem('sc_dev_phases','1'); if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
   const hook = () => pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
   await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500); await hook();
   await pg.evaluate(() => { __inst.updateProject(p => ({ ...p, bpm: 120, timeSig: '4/4', beatOffset: 0 })); __inst.setState({ view: 'timeline', wfStep: 3, subStepT: { 3: 1 }, activePane: 'cards' }); });

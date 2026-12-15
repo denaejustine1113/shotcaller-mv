@@ -1,7 +1,7 @@
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 (async () => { const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1100 }, acceptDownloads: true }); const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(String(e)));
-  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); }
+  await pg.addInitScript(p => { localStorage.setItem('sc_dev_phases','1'); if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); }
     window.__saves = []; window.claude = { use: async (n) => n === 'downloads' ? { save: async ({ filename, data }) => { window.__saves.push(filename + ' ' + (data.size || data.length) + ' ' + (data.type || '')); return { status: 'saved' }; } } : null };
   }, proj);
   await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500);

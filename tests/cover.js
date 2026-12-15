@@ -1,7 +1,7 @@
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 (async () => { const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1600, height: 1100 } });
   const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('dialog', d => { errs.push('NATIVE ' + d.message()); d.dismiss(); });
-  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); }
+  await pg.addInitScript(p => { localStorage.setItem('sc_dev_phases','1'); if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); }
     window.__calls = [];
     const fn = async () => ({ text: '{}' });
     fn.json = async (input, opts) => { window.__calls.push(opts && opts.images ? opts.images.length : 0); return /subject/.test(input) ? { subject: 'one woman in a red coat on an empty highway', style: 'faded 70s film, warm grain, sunset haze' } : { genre_instrumentation: 'indie pop, guitars and synth pads', context_mood: 'wistful, leaving home' }; };
