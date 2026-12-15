@@ -1894,9 +1894,14 @@ class Component extends DCLogic {
         const g = ctx.createGain(); g.gain.value = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume);
         src.connect(g); g.connect(ctx.destination);
         const lead = 0.02, rate = this.state.playRate || 1;
+        // audition pre-roll: word timing marks a word where the voice is already sounding, so
+        // a card that starts exactly where the previous one ends lost the first consonant
+        // (Denae's testing, 2026-12-15). Fresh plays start 80 ms early; the playhead and the
+        // card's own times are unchanged.
+        const pre = (from === start && !this._resumedMidClip) ? Math.min(0.08, from) : 0;
         src.playbackRate.value = rate;
-        src.start(ctx.currentTime + lead, from, Math.max(0.01, end - from));
-        this._ws = { src, gain: g, t0: ctx.currentTime + lead, from, end, id, rate };
+        src.start(ctx.currentTime + lead, from - pre, Math.max(0.01, end - from + pre));
+        this._ws = { src, gain: g, t0: ctx.currentTime + lead + pre / rate, from, end, id, rate };
         src.onended = () => { if(this._ws && this._ws.src === src) this._finishWS(); };
         this.audio.pause(); this._playUntil = null;
         this.setState({ playing: true, activePlayId: id });
