@@ -856,6 +856,7 @@ class Component extends DCLogic {
     });
   }
   componentDidUpdate(prevProps, prevState){
+    { const pp = this._aaPrev; this._aaPrev = this.state.project; if(pp && pp !== this.state.project) this._autoAdvance(pp); }
     // status toast clears itself after a few seconds
     if(this.state.measureWarn && this.state.measureWarn !== this._mwShown){
       this._mwShown = this.state.measureWarn; clearTimeout(this._mwT);
@@ -1483,6 +1484,9 @@ class Component extends DCLogic {
         const g = await wabd.guess(buf);
         if(g && g.bpm){ res.bpm = g.bpm; if(typeof g.offset === 'number') res.offset = Math.round(g.offset*1000)/1000; }
       } catch(err){ console.warn('web-audio-beat-detector unavailable, using built-in BPM', err); }
+      // Beat 1 goes on the first beat where the music actually starts — the detectors only
+      // give the grid's phase (a time inside the first beat), which left Beat 1 at 0:00.x
+      res.offset = this._autoBeat1(buf, res.bpm, res.offset || 0);
       this._novelty = res.novelty; this._noveltySr = res.noveltySr;
       try { localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: file.name, dur: Math.round(buf.duration*100)/100, sr: res.noveltySr, data: res.novelty })); } catch(e){}
       this.updateProject(p => ({
@@ -1491,7 +1495,6 @@ class Component extends DCLogic {
         ...(() => { const m = this._detectMeter(res.bpm, res.offset || 0, res.novelty, res.noveltySr); return m ? { timeSig: m.sig, bpm: m.bpm, timeSigAuto: m.sig } : {}; })(),
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
-        if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim()) this._advanceSub(3);
         this._autoPrep(); });
     } catch(err){ console.warn('decode failed', err); }
     this.setState({ analyzing: false });
@@ -1825,7 +1828,8 @@ class Component extends DCLogic {
     let list = null;
     if(st.lbMode) list = p.lyricGroups || [];
     else if(st.mbMode) list = p.macro || [];
-    else if(st.cardMode) list = p.sections || [];
+    // shot card mode plays the song straight through: once cards cover the song, stopping
+    // at each card's end made the transport look dead (Denae's testing, 2026-12-15)
     if(!list) return null;
     let best = null;
     for(const x of list){
@@ -2021,6 +2025,26 @@ class Component extends DCLogic {
   // Plain click = seek + drop a (snapped) marker. Ctrl/⌘-drag = select a region with a
   // white shade, then spawn a card on release (Part A: Waveform Control Command).
   onDismissB1Warn = () => this.setState({ b1Warn: null });
+  // First beat of the grid at (or a hair before) the point where the music starts: the
+  // first 50 ms window louder than 12% of the song's loud level (95th percentile), held
+  // for 150 ms so a click or breath doesn't count.
+  _musicStart(buf){
+    const ch = buf.getChannelData(0), sr = buf.sampleRate, win = Math.max(1, Math.round(sr * 0.05));
+    const n = Math.floor(ch.length / win); if(n < 4) return 0;
+    const rms = new Float32Array(n);
+    for(let i = 0; i < n; i++){ let e = 0; const o = i * win; for(let j = 0; j < win; j += 4){ const v = ch[o + j]; e += v * v; } rms[i] = Math.sqrt(e / (win / 4)); }
+    const sorted = Array.from(rms).sort((a, b) => a - b), loud = sorted[Math.floor(n * 0.95)] || 0;
+    if(!(loud > 0)) return 0;
+    const thr = loud * 0.12, hold = 3;
+    for(let i = 0; i + hold <= n; i++){ let ok = true; for(let k = 0; k < hold; k++) if(rms[i + k] < thr){ ok = false; break; } if(ok) return i * win / sr; }
+    return 0;
+  }
+  _autoBeat1(buf, bpm, phase){
+    if(!bpm || !buf) return phase;
+    const per = 60 / bpm, start = this._musicStart(buf);
+    const k = Math.max(0, Math.ceil((start - phase - per * 0.35) / per));
+    return round3(phase + k * per);
+  }
   onRearmB1 = () => this.setState({ b1Warn: null }, () => { if(!this.state.armBeat1) this.onArmBeat1(); });
   onWaveDown = (e) => {
     const dur = this.state.project.duration;
@@ -2685,7 +2709,8 @@ class Component extends DCLogic {
     this.setState(st => {
       const cur2 = ((st.subStepT||{})[2]) || 1;
       const pane = t === 2 ? (cur2 === 2 ? 'macro' : 'lyricbounds') : (t >= 3 ? 'cards' : st.activePane);
-      return { wfStep: t, activePane: pane };
+      const t3 = t === 3 && !((st.subStepT || {})[3]) ? { subStepT: { ...(st.subStepT || {}), 3: 3 }, waveKind: 'Special', newSectionKind: 'Special' } : {};
+      return { wfStep: t, activePane: pane, ...t3 };
     }, () => { this._readySections(); if(t === 3 && !this.state.project.genRules && !this.state.grOpen) this.onOpenGenRules(); });
   }
   // ---- Phase-1 sub-steps: each tab walks the user through its own ordered rectangles ----
@@ -2702,6 +2727,52 @@ class Component extends DCLogic {
     setTimeout(() => this.setState(s => s.flashSub === n ? { flashSub: 0 } : {}), 1700);
   }
   _advanceSub(to){ this.setState({ subStep: to }, () => this._flash(to)); }
+  // Steps move on by themselves (Denae's testing, 2026-12-15): when the step you are on
+  // becomes finished (everything locked, cards copied, gaps sliced), the next one opens
+  // and flashes. Only a step that FLIPS to done advances, so going back to a finished
+  // step to look at it never bounces you forward.
+  _stepDone(p, tab, n){
+    const all = (xs, f) => xs.length > 0 && xs.every(f);
+    const sec = (p.sections || []).filter(x => !x.undated);
+    if(tab === 1){
+      if(n === 1) return !!(p.duration && (p.meta.lyrics || '').trim());
+      if(n === 3) return !!p.beat1Manual;
+      return false;
+    }
+    if(tab === 2){
+      if(n === 1) return all(p.lyricGroups || [], g => g.locked);
+      if(n === 2) return all(p.macro || [], m => m.locked);
+      if(n === 3) return sec.length > 0;
+    }
+    if(tab === 3 && n === 2){ const v = sec.filter(x => x.kind === 'Lyrical'); return all(v, x => x.mouthAsked); }
+    if(tab === 4){
+      const gaps = sec.filter(x => x.kind === 'Gap' || x.kind === 'Undesignated');
+      if(n === 1) return gaps.some(x => x.sliceHome);
+      if(n === 3) return all(gaps, x => x.locked);
+    }
+    return false;
+  }
+  _autoAdvance(prev){
+    const st = this.state, p = st.project, tab = st.wfStep || 1;
+    if(!prev || st.view !== 'timeline' || st.lbMode || st.mbMode || st.cardMode || st.setMacroActive) return;
+    const cur = tab === 1 ? (st.subStep || 1) : (((st.subStepT || {})[tab]) || 1);
+    let was, now;
+    try { was = this._stepDone(prev, tab, cur); now = this._stepDone(p, tab, cur); } catch(err){ return; }
+    if(was || !now) return;
+    const next = tab === 1 ? (cur === 1 ? (this._localPrep() ? 2 : 3) : cur + 1)
+      : tab === 2 ? cur + 1
+      : tab === 3 ? 4
+      : cur + 1;
+    clearTimeout(this._advT);
+    this._advT = setTimeout(() => {
+      const s2 = this.state; if((s2.wfStep || 1) !== tab) return;
+      if(tab === 1){ if((s2.subStep || 1) === cur) this._advanceSub(next); return; }
+      if((((s2.subStepT || {})[tab]) || 1) !== cur) return;
+      if(tab === 2 && next === 4){ this.onWfStep({ currentTarget: { dataset: { step: '3' } } }); return; }   // cards copied → Tab 3
+      this.onSubStep({ currentTarget: { dataset: { sub: String(next) } } });
+      this._flash(next);
+    }, 700);
+  }
   onImportLyricFile = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = '';
     if(!f) return;
@@ -8857,7 +8928,7 @@ class Component extends DCLogic {
     if(!dur){ alert('Load an audio file or set a song length first.'); return; }
     const gs = this._lyricGroups();
     if(!gs.length){ alert('Set your lyrical boundaries first (Step 1) — Get Macro-sections builds from them.'); return; }
-    if((p.macro||[]).length && !await this._ask('Replace the current ' + p.macro.length + ' macro-sections with a layout built from your lyrical boundaries?')) return;
+    if((p.macro||[]).length && !await this._ask('Wipe your ' + p.macro.length + ' macro sections and make a new set?')) return;
 
     const bar = this._barSeconds();
     const snapBar = (t) => { if(!bar) return round3(t); const off = p.beatOffset || 0; return round3(Math.max(0, off + Math.round((t - off)/bar)*bar)); };
@@ -9152,9 +9223,15 @@ class Component extends DCLogic {
     const groups = spans.flatMap(s => s.parts.map((q, j) => ({ id: uid(), start: q.start, end: Math.max(q.end, round3(q.start + 0.05)), locked: false, fromWords: true, ...(j ? { extraOf: true } : {}) })));
     // neighbouring blocks may not overlap: a block ends where the next one's first word starts
     for(let i = 0; i < groups.length - 1; i++) if(groups[i].end > groups[i+1].start) groups[i].end = groups[i+1].start;
-    if(groups[0].start > 0.05) groups.unshift({ id: uid(), start: 0, end: groups[0].start, locked: false, nameOverride: 'Intro' });
+    // the Intro starts at Beat 1 and the Outro stops at the last full bar line, so they never
+    // sit on top of the Lead-in / Lead-out macro sections (Denae's testing, 2026-12-15)
+    const pj = this.state.project, b1 = (pj.beatOffset || 0) > 0.01 ? round3(pj.beatOffset) : 0, bar = this._barSeconds();
+    const introA = b1 < groups[0].start - 0.05 ? b1 : 0;
+    if(groups[0].start - introA > 0.05) groups.unshift({ id: uid(), start: introA, end: groups[0].start, locked: false, nameOverride: 'Intro' });
     const last = groups[groups.length - 1].end;
-    if(songEnd - last > 0.05) groups.push({ id: uid(), start: last, end: songEnd, locked: false, nameOverride: 'Outro' });
+    let outroB = songEnd;
+    if(bar){ const pe = round3(b1 + Math.floor((songEnd - b1) / bar + 1e-6) * bar); if(pe > last + 0.05 && songEnd - pe > 0.05) outroB = pe; }
+    if(outroB - last > 0.05) groups.push({ id: uid(), start: last, end: outroB, locked: false, nameOverride: 'Outro' });
     this.logEvent('auto_micro_from_words');
     this.updateProject(pr => ({ ...pr, lyricGroups: groups, lyricBoundsSet: true }),
       () => { this._draw(); this._reflowCardsToGroups(groups); this._syncMacroNames(); this._autoRealign(); });
@@ -9178,7 +9255,7 @@ class Component extends DCLogic {
     const pickedL = this._checkedIn(allGs);
     const gs = pickedL.length ? allGs.filter(g => pickedL.includes(g.id)) : allGs;
     if(!gs.length){ alert('Set some lyrical boundaries first.'); return; }
-    if((this.state.project.macro||[]).length && !await this._ask('Replace the existing macro-sections with your lyrical boundaries?')) return;
+    if((this.state.project.macro||[]).length && !await this._ask('Wipe your macro sections and make a new set?')) return;
     // each macro runs from its lyric section's start to the NEXT section's start, so the
     // whole track is covered with no gaps; the last one runs out to the end of the song.
     const songEnd = this.state.project.duration || (gs[gs.length-1].end);
@@ -11371,9 +11448,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               const nV = sec.filter(x => x.kind === 'Lyrical').length, nS = sec.filter(x => x.kind === 'Special').length, nFL = sec.filter(x => x.fromLyrics).length;
               const nVoc = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'vocal').length, nNo = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'none').length;
               defsT = [
-                { label: '#1 Lip Sync Shots', stat: nV ? nV + ' lip sync' : 'Manual · lyrics · auto', title: 'Make the lip sync shots — by hand on the waveform, from the lyric sheet, or automatically from the vocals', mark: '1', c: '#6E8BFF', dn: nV > 0 },
-                { label: '#2 Mouth: sync / vocalize', stat: nV ? (nVoc + ' vocalizing · ' + nNo + ' no sync') : 'No lip sync cards', title: 'Choose per card: synced to words, vocalizing (ooh / ahh), or no sync — one click can identify them for you', mark: '2', c: '#3DFFB0', dn: nV > 0 && sec.filter(x => x.kind === 'Lyrical').every(x => x.mouthAsked) },
-                { label: '#3 Special Shots', stat: nS ? nS + ' special' : 'Your own picks', title: 'Span the special shots on the waveform — these are yours to decide', mark: '3', c: '#FFB020', dn: nS > 0 },
+                { n: 3, label: '#1 Special Shots', stat: nS ? nS + ' special' : 'Your own picks', title: 'Span the special shots on the waveform — these are yours to decide', mark: '1', c: '#FFB020', dn: nS > 0 },
+                { n: 1, label: '#2 Lip Sync Shots', stat: nV ? nV + ' lip sync' : 'Manual · lyrics · auto', title: 'Make the lip sync shots — by hand on the waveform, from the lyric sheet, or automatically from the vocals', mark: '2', c: '#6E8BFF', dn: nV > 0 },
+                { n: 2, label: '#3 Mouth: sync / vocalize', stat: nV ? (nVoc + ' vocalizing · ' + nNo + ' no sync') : 'No lip sync cards', title: 'Choose per card: synced to words, vocalizing (ooh / ahh), or no sync — one click can identify them for you', mark: '3', c: '#3DFFB0', dn: nV > 0 && sec.filter(x => x.kind === 'Lyrical').every(x => x.mouthAsked) },
                 { label: 'On the beat + size', stat: sec.length ? (sec.filter(x => x.locked).length + '/' + sec.length + ' locked') : 'No cards yet', title: 'Put lip sync and special cards on the beat, then lock them. Cards longer than their model’s max shot slice themselves on the beat', mark: '4', c: '#1FE39A', dn: sec.length > 0 && sec.every(x => x.locked) },
               ];
             } else if(tab === 4){
@@ -11395,8 +11472,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             } else {
               defsT = [1,2,3,4].map(n => ({ label: '', stat: '', title: '', mark: String(n), c: 'var(--line)', dn: false, empty: true }));
             }
-            return { railSteps: defsT.map((d, i) => { const n = i + 1, on = n === cur;
-              return { n, label: d.label, stat: d.stat, title: d.title, mark: d.dn ? '✓' : d.mark, ...railStyle(n, on, d.c, d.dn, false, !!d.empty) }; }),
+            return { railSteps: defsT.map((d, i) => { const n = d.n || (i + 1), on = n === cur;
+              return { n, label: d.label, stat: d.stat, title: d.title, mark: d.dn ? '✓' : d.mark, ...railStyle(n, on, d.c, d.dn, fl === n, !!d.empty) }; }),
               t2Micro: tab === 2 && cur === 1, t2Align: tab === 2 && cur === 1, t2AlignMacro: tab === 2 && cur === 2, t2Mac: tab === 2 && cur === 2, t2Copy: tab === 2 && cur === 3, t4s1: tab === 4 && cur === 1, t4s2: tab === 4 && cur === 2, t4s3: tab === 4 && cur === 3, t4s4: tab === 4 && cur === 4,
               t3Create: false, t3Carve: tab === 3 && cur === 1, t3Mouth: tab === 3 && cur === 2, t3Vocal: tab === 3 && cur === 3, t3Special: tab === 3 && cur === 4 };
           })(),
