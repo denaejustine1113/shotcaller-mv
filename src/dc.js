@@ -580,6 +580,38 @@ function makeZip(files){
 }
 // shipping Phase 1 only (shot card designation + PDF export). Phases 2–5 stay in the code and come back for
 // development with ?phases=1 or localStorage sc_dev_phases = '1' (the tests for those phases use it).
+// Auto prep (local): stems + word timing come from tools/prep/prep.py running on the user's
+// own computer. Off by default on the hosted app, so nothing calls localhost and no
+// button needs it; the ⚙ Auto prep setup popup turns it on (localStorage sc_local_prep).
+const LP_URL = 'https://shotcallermv.com/prep/';
+const LP_STEPS = {
+  mac: [
+    ['Install Python 3.11 and ffmpeg (needs Homebrew from brew.sh)', 'brew install python@3.11 ffmpeg'],
+    ['Make a folder and download the prep script', 'mkdir -p ~/shotcaller-prep && cd ~/shotcaller-prep\ncurl -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
+    ['Create a Python environment for it', 'python3.11 -m venv venv\nsource venv/bin/activate\npip install --upgrade pip'],
+    ['Install the audio models’ libraries (a few minutes, about 1 GB)', 'pip install torch torchaudio\npip install -r requirements.txt'],
+    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+  ],
+  linux: [
+    ['Install Python and ffmpeg (Ubuntu, Pop!_OS, Debian)', 'sudo apt install python3-venv python3-dev ffmpeg'],
+    ['Make a folder and download the prep script', 'mkdir -p ~/shotcaller-prep && cd ~/shotcaller-prep\ncurl -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
+    ['Create a Python environment for it', 'python3 -m venv venv\nsource venv/bin/activate\npip install --upgrade pip'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB)', 'pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio\npip install -r requirements.txt'],
+    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+  ],
+  win: [
+    ['Install Python 3.11 and ffmpeg (PowerShell)', 'winget install Python.Python.3.11 Gyan.FFmpeg'],
+    ['Close and reopen PowerShell, then make a folder and download the prep script', 'mkdir $HOME\\shotcaller-prep; cd $HOME\\shotcaller-prep\ncurl.exe -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
+    ['Create a Python environment for it', 'py -3.11 -m venv venv\n.\\venv\\Scripts\\Activate.ps1\npython -m pip install --upgrade pip'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB)', 'pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio\npip install -r requirements.txt'],
+    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+  ],
+};
+const LP_NEXT = {
+  mac: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
+  linux: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
+  win: 'Next time: cd $HOME\\shotcaller-prep; .\\venv\\Scripts\\Activate.ps1; python prep.py serve',
+};
 const SHOW_PHASES = (() => { try { return /[?&]phases=1\b/.test(location.search) || localStorage.getItem('sc_dev_phases') === '1'; } catch(err){ return false; } })();
 function isLeadBr(m){ return !!m && (!!m.leadIn || /^lead-?\s?(in|out)$/i.test(String(m.label || '').trim())); }
 function round3(n){ return Math.round(n*1000)/1000; }
@@ -645,6 +677,7 @@ class Component extends DCLogic {
     this.marker = 0;
     this.state = {
       project: proj,
+      localPrep: (() => { try { return localStorage.getItem('sc_local_prep') === '1'; } catch(err){ return false; } })(),
       view: 'timeline',
       playing: false,
       currentTime: 0,
@@ -4241,7 +4274,7 @@ class Component extends DCLogic {
   // At audio upload: pass 1 runs on its own (stems + transcription, or alignment when a
   // lyric sheet is already pasted). Quiet when the service isn't running — the dock says so.
   _autoPrep = async () => {
-    if(this.state.txBusy) return;
+    if(this.state.txBusy || !this._localPrep()) return;
     const hadLyrics = !!(this.state.project.meta.lyrics || '').trim();
     this.setState({ txBusy: true, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
     try {
@@ -4267,7 +4300,7 @@ class Component extends DCLogic {
   // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
   // (re-using the stems from pass 1), which fills the Lyric Transcription page.
   _alignPass2 = async () => {
-    if(this.state.txBusy || !(this.state.project.meta.lyrics || '').trim()) return;
+    if(this.state.txBusy || !this._localPrep() || !(this.state.project.meta.lyrics || '').trim()) return;
     this.setState({ txBusy: true, alignPending: true });
     try {
       const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
@@ -4293,6 +4326,50 @@ class Component extends DCLogic {
   }
   // Tab 1: stems + word timing against the pasted lyrics + beat grid, in one go.
   // Cards and sections are left alone; only timing data is loaded.
+  _localPrep(){ return !!this.state.localPrep; }
+  onOpenLocalPrep = () => {
+    const ua = (navigator.userAgent || '').toLowerCase();
+    const os = this.state.lpOs || (ua.includes('windows') ? 'win' : (ua.includes('mac') ? 'mac' : 'linux'));
+    this.setState({ lpOpen: true, lpOs: os, lpTest: '' });
+  }
+  onCloseLocalPrep = () => this.setState({ lpOpen: false });
+  onLpOs = (e) => { const os = e.currentTarget.getAttribute('data-os'); if(LP_STEPS[os]) this.setState({ lpOs: os }); }
+  onLpCopy = (e) => {
+    const i = +e.currentTarget.getAttribute('data-i'); const st = (LP_STEPS[this.state.lpOs || 'linux'] || [])[i];
+    if(!st) return;
+    try { if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(st[1]).catch(() => {}); } catch(err){}
+    this.setState({ lpCopied: i }); clearTimeout(this._lpCopyT); this._lpCopyT = setTimeout(() => this.setState({ lpCopied: null }), 1400);
+  }
+  _lpPing = async () => {
+    try { const r = await fetch('http://localhost:8766/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); return !!(r.ok && d && d.ok); } catch(err){ return false; }
+  }
+  onLpTest = async () => {
+    this.setState({ lpTest: 'Checking…' });
+    const ok = await this._lpPing();
+    this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If your browser asked to reach devices on your local network, allow it, then test again.' });
+  }
+  onLpToggle = () => {
+    const on = !this.state.localPrep;
+    try { localStorage.setItem('sc_local_prep', on ? '1' : '0'); } catch(err){}
+    this.setState({ localPrep: on, dockNotes: on ? (this.state.dockNotes || []) : (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
+    if(on) this.onLpTest();
+  }
+  _lpVals(){
+    const os = this.state.lpOs || 'linux', on = this._localPrep();
+    const tab = (id, label) => ({ id, label, style: 'cursor:pointer;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;border:1px solid ' + (os === id ? 'var(--accent,#FF4FA3)' : 'var(--line)') + ';background:' + (os === id ? 'rgba(255,79,163,.14)' : 'var(--panel2)') + ';color:' + (os === id ? 'var(--txt)' : 'var(--soft)') + ';' });
+    return {
+      localPrepOn: on, localPrepOff: !on, lpOpen: !!this.state.lpOpen,
+      onOpenLocalPrep: this.onOpenLocalPrep, onCloseLocalPrep: this.onCloseLocalPrep, onLpOs: this.onLpOs, onLpCopy: this.onLpCopy, onLpTest: this.onLpTest, onLpToggle: this.onLpToggle,
+      lpTabs: [tab('mac', 'macOS'), tab('win', 'Windows'), tab('linux', 'Linux')],
+      lpSteps: (LP_STEPS[os] || []).map((st, i) => ({ i, n: i + 1, title: st[0], code: st[1], copyLabel: this.state.lpCopied === i ? '✓ Copied' : 'Copy' })),
+      lpNext: LP_NEXT[os] || '',
+      lpTest: this.state.lpTest || '', lpHasTest: !!this.state.lpTest,
+      lpToggleLabel: on ? 'Turn Auto prep off' : 'Turn Auto prep on',
+      lpToggleStyle: 'cursor:pointer;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;' + (on ? 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;'),
+      lpStatus: on ? 'ON' : 'OFF',
+      lpSetupLabel: on ? '⚙' : '⚙ Set up Auto prep',
+    };
+  }
   onRunPrep = async () => {
     if(this.state.txBusy) return;
     if(!(this.state.project.meta.lyrics || '').trim()){ return this.onTranscribeLyrics(); }
@@ -8934,7 +9011,7 @@ class Component extends DCLogic {
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Start the prep service (python tools/prep/prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.' : 'Optional: Auto prep finds word timing and stems on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections, check each fits its lyrics, then lock.', 2: 'Create macro sections, check the edges, then lock.', 3: 'Copy sections to shot cards — as they are, or split into shorter shots.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
@@ -10925,7 +11002,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      ...this._stemVals(), ...this._txVals(), ...this._grVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
+      ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
       prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.16);border:1.5px solid #B77DFF;color:#E0C8FF;',
@@ -11154,7 +11231,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const done = [hasAud && hasLyr, false, b1, nGuides > 0];
         const defs = [
           ['Upload audio & lyrics', (hasAud ? fmtClock(p.duration) : 'No track') + ' · ' + (hasLyr ? (p.meta.lyrics||'').split('\n').filter(l=>l.trim()).length + ' lines' : 'no lyrics'), 'Load the master audio file, then paste or import the lyric sheet'],
-          ['Stems + word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : 'Optional · local prep'), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
+          ['Stems + word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : (this._localPrep() ? 'Optional · Auto prep on' : 'Optional · skip it')), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
           ['Beat 1 placement', b1 ? ('Beat 1 @ ' + fmtMs(p.beatOffset)) : (p.bpm ? 'Estimated grid — set it' : 'Set the BPM first'), 'Drop the downbeat; Verse 1 starts there and everything before it is the Intro'],
           ['Beat markers', nGuides ? (nGuides + ' marker set' + (nGuides>1?'s':'')) : 'None added', 'Add marker lines by measures or by time'],
         ];

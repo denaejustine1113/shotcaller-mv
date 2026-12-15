@@ -7,3 +7,4 @@ cp dist/index.html /tmp/_index.prev.html
 python3 -I tools/repack2.py /tmp/_index.prev.html src/markup.html src/dc.js dist/index.html
 python3 -I tools/sethead.py src/head.html dist/index.html
 cp src/og.png dist/og.png
+mkdir -p dist/prep && cp tools/prep/prep.py tools/prep/requirements.txt dist/prep/
