@@ -74,7 +74,19 @@ const LANE_COLORS = { top: '#6E8BFF', bottom: '#FFB020' };
 // micro-section card kinds (Phase 2/3) — distinct from macro Autopilot brackets
 const CARD_KINDS = ['Lyrical','Special','Gap'];
 // lip sync cards: how the mouth should read on camera
-const MOUTH_OPTS = [['lip','👄 Synced to words'],['vocal','〰 Vocalizing'],['none','∅ No sync']];
+const MOUTH_OPTS = [['lip','👄 Synced to words'],['vocal','〰 Vocalizing']];   // "no sync" moved to Special (Denae, 2026-12-15)
+// card subtypes (Denae, 2026-12-15): Special and Gap cards say what the shot needs
+const SUB_OPTS = {
+  Special: [['act','🎭 Performing · no singing'], ['vocal_still','〰 Vocalizing · mouth still']],
+  Gap: [['broll','🎞 B-roll'], ['broll_vocal','〰 B-roll · vocalizing, no character']] };
+// the six shot types the ⚙ Generation rules size per model
+const GEN_TYPES = [
+  ['lip_words', 'Lip sync', 'Vocals · actual words, lip synced'],
+  ['lip_vocal', 'Lip sync', 'Vocalizing non-words · mouth moves'],
+  ['sp_vocal', 'Special', 'Vocalizing non-words · character in shot, no mouth movement'],
+  ['sp_act', 'Special', 'Character performing a special act · no singing'],
+  ['gap', 'Gap', 'B-roll'],
+  ['gap_vocal', 'Gap', 'B-roll · vocalizing non-words, no character']];
 const MOUTH_PROMPT = {
   lip: 'artist sings these lyrics on camera, mouth synced to each word',
   vocal: 'performer vocalizing open vowel sounds, relaxed mouth shapes held through sustained notes, no precise word articulation, timing follows the melody',
@@ -698,7 +710,7 @@ class Component extends DCLogic {
     if(this.scrollRef.current) this._ro.observe(this.scrollRef.current);
     this._raf = requestAnimationFrame(this._tick);
     // seed each card's boundary anchor once, so existing projects start tracking too
-    setTimeout(() => { try { this._followBoundaries(); } catch(e){} try { this._migrateTabs(); } catch(e){} try { this._cleanStoredNames(); } catch(e){} }, 400);
+    setTimeout(() => { try { this._followBoundaries(); } catch(e){} try { this._migrateTabs(); } catch(e){} try { this._cleanStoredNames(); } catch(e){} try { this._migrateNoSync(); } catch(e){} }, 400);
     this._bindVideoSrc();
     this._interval = setInterval(() => { if(this.audio && !this.audio.paused) this.setState({ currentTime: this.audio.currentTime }); }, 80);
     this._onScrollWave = () => { cancelAnimationFrame(this._waveRAF); this._waveRAF = requestAnimationFrame(this._positionWave); };
@@ -3699,6 +3711,24 @@ class Component extends DCLogic {
   onSliceKey = (e) => { if(e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); this.onSliceSection(e); } }
   onBrSliceKey = (e) => { if(e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); this.onSliceBracket(e); } }
   _mouthOf(s){ return (s && s.kind === 'Lyrical') ? (MOUTH_PROMPT[s.mouth] ? s.mouth : 'lip') : null; }
+  _migrateNoSync(){
+    if(!this.state.project.sections.some(s => s.kind === 'Lyrical' && s.mouth === 'none')) return;
+    this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.kind === 'Lyrical' && s.mouth === 'none' ? { ...s, kind: 'Special', sub: 'vocal_still', mouth: 'lip', color: KIND_META.Special.color, lane: KIND_META.Special.pos === 'bottom' ? 'bottom' : 'top' } : s) }));
+  }
+  _subOf(s){ const o = s && SUB_OPTS[s.kind === 'Instrumental Gap' ? 'Gap' : s.kind]; return o ? (o.some(x => x[0] === s.sub) ? s.sub : o[0][0]) : null; }
+  _genKey(s){
+    if(!s) return null;
+    if(s.kind === 'Lyrical') return this._mouthOf(s) === 'vocal' ? 'lip_vocal' : 'lip_words';
+    if(s.kind === 'Special') return this._subOf(s) === 'vocal_still' ? 'sp_vocal' : 'sp_act';
+    return this._subOf({ ...s, kind: 'Gap' }) === 'broll_vocal' ? 'gap_vocal' : 'gap';
+  }
+  _subVals(s){
+    const k = s.kind === 'Instrumental Gap' ? 'Gap' : s.kind, o = SUB_OPTS[k], v = this._subOf(s);
+    const col = (KIND_META[s.kind] || {}).color || '#9C90A6';
+    return { subSel: !!o, subVal: v || '', subOptions: (o || []).map(([v, label]) => ({ v, label })),
+      subTitle: k === 'Special' ? 'What the special shot needs: a character performing (no singing), or a character vocalizing non-words with the mouth still' : 'What the gap shot needs: plain B-roll, or B-roll carrying vocalized non-words (no character)',
+      subStyle: 'flex:none;background:var(--panel2);border:1px solid ' + col + '88;color:' + col + ';font-weight:700;border-radius:8px;padding:5px 7px;font-size:12px;outline:none;cursor:pointer;' };
+  }
   _mouthVals(s){
     const isLyr = s.kind === 'Lyrical', m = this._mouthOf(s) || 'lip';
     const ask = isLyr && !s.mouthAsked && m === 'lip' && isVocables(s.lyrics);
@@ -3724,7 +3754,8 @@ class Component extends DCLogic {
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => {
       if(s.kind !== 'Lyrical' || s.undated || s.locked || s.mouthAsked) return s;
       const txt = (s.lyrics || '').trim();
-      const mouth = !txt ? 'none' : (isVocables(txt) ? 'vocal' : 'lip');
+      if(!txt) return s;
+      const mouth = isVocables(txt) ? 'vocal' : 'lip';
       if(mouth === 'vocal') voc++; else if(mouth === 'none') none++; else lip++;
       return { ...s, mouth, mouthAsked: true };
     }) }), () => this.setState({ measureWarn: 'Identified: ' + voc + ' vocalizing · ' + none + ' no sync (no words) · ' + lip + ' synced to words. Locked or already-answered cards were left alone.' }));
@@ -3746,6 +3777,7 @@ class Component extends DCLogic {
       if(s.id !== id) return s;
       const ns = { ...s, [f]: v };
       if(f === 'mouth') ns.mouthAsked = true;
+      if(f === 'mouth' && v === 'none'){ ns.kind = 'Special'; ns.sub = 'vocal_still'; ns.mouth = 'lip'; const meta = KIND_META.Special; ns.color = meta.color; ns.lane = meta.pos === 'bottom' ? 'bottom' : 'top'; }
       if(f === 'type') ns.color = COLOR_BY_TYPE[v] || s.color;
       if(f === 'kind'){ const meta = KIND_META[v] || KIND_META['Lyrical']; ns.color = meta.color; ns.lane = meta.pos === 'bottom' ? 'bottom' : 'top'; }
       // editing a card's lyrics re-anchors its words, so the lyric editor shows the
@@ -7174,7 +7206,8 @@ class Component extends DCLogic {
   // with the lyric sheet instead of being shifted a block early.
   _groupBlockMap(gsSorted){
     let b = 0;
-    return gsSorted.map(g => /^(intro|outro)\b/i.test(g.nameOverride || '') ? null : b++);
+    // an extra micro section (a detached bit of the same header's vocals) shares its block
+    return gsSorted.map(g => /^(intro|outro)\b/i.test(g.nameOverride || '') ? null : (g.extraOf && b > 0 ? b - 1 : b++));
   }
   // groups → lyrics pulled from the sheet by position
   _lyricGroups(){
@@ -8540,43 +8573,45 @@ class Component extends DCLogic {
       const rest = p.sections.filter(s => s.gp !== id); rest.splice(Math.max(0, at), 0, { ...par, locked: false });
       return { ...p, sections: rest, cardParents: cp }; }, () => this._draw());
   }
-  // ---------- ⚙ Generation rules: max (and min) shot length per video model ----------
-  // project.genRules = { models: [{ id, name, max, min }], lip: id, special: id }. Lip sync
-  // cards use the lip model; special, gap and other cards use the special model.
-  // Phase 1 generates nothing: these limits only decide how cards are sized and sliced.
+  // ---------- ⚙ Generation rules: model + max shot length per shot type ----------
+  // project.genRules = { types: { lip_words: { model, max }, … } } over the six GEN_TYPES
+  // (Denae's card types). Optional: skipped or blank means no size limit. Phase 1
+  // generates nothing; the limits only decide how cards lock and slice. The real
+  // pipeline's rules come later and will replace these.
   _genRuleFor(s){
-    const g = this.state.project.genRules; if(!g || !(g.models || []).length) return null;
-    const id = s && s.kind === 'Lyrical' ? g.lip : g.special;
-    const m = g.models.find(x => x.id === id) || null;
-    return m && m.max > 0 ? m : null;
+    const g = this.state.project.genRules, t = g && g.types && g.types[this._genKey(s)];
+    if(!t || !(t.max > 0)) return null;
+    const gt = GEN_TYPES.find(x => x[0] === this._genKey(s));
+    return { name: (t.model || '').trim() || (gt ? gt[1] + ' (' + gt[2] + ')' : 'this shot type'), max: t.max };
   }
   onOpenGenRules = () => {
-    const g = this.state.project.genRules || {}, ms = (g.models || []).map(m => ({ id: m.id, name: m.name, max: String(m.max || ''), min: m.min ? String(m.min) : '' }));
-    if(!ms.length) ms.push({ id: uid(), name: '', max: '', min: '' });
-    this.setState({ grOpen: true, grRows: ms, grLip: g.lip || ms[0].id, grSpecial: g.special || ms[0].id, grErr: '' });
+    const t = ((this.state.project.genRules || {}).types) || {};
+    this.setState({ grOpen: true, grErr: '', grRows: GEN_TYPES.map(([k]) => ({ id: k, model: (t[k] && t[k].model) || '', max: t[k] && t[k].max ? String(t[k].max) : '' })) });
   }
   onGrField = (e) => { const d = e.currentTarget.dataset, v = e.target.value; this.setState(st => ({ grRows: st.grRows.map(r => r.id === d.id ? { ...r, [d.field]: v } : r), grErr: '' })); }
-  onGrAdd = () => this.setState(st => ({ grRows: [...st.grRows, { id: uid(), name: '', max: '' }] }));
-  onGrDel = (e) => { const id = e.currentTarget.dataset.id; this.setState(st => { const rows = st.grRows.filter(r => r.id !== id); const first = rows[0] ? rows[0].id : '';
-    return { grRows: rows, grLip: st.grLip === id ? first : st.grLip, grSpecial: st.grSpecial === id ? first : st.grSpecial }; }); }
-  onGrPick = (e) => { const f = e.currentTarget.dataset.field; this.setState({ [f === 'lip' ? 'grLip' : 'grSpecial']: e.target.value }); }
-  onGrSkip = () => { if(!this.state.project.genRules) this.updateProject(p => ({ ...p, genRules: { models: [], skipped: true } })); this.setState({ grOpen: false }); }
+  // copy the first filled row's model + max to every empty row
+  onGrFillDown = () => this.setState(st => { const src = st.grRows.find(r => r.model.trim() || r.max.trim()); if(!src) return {};
+    return { grRows: st.grRows.map(r => (r.model.trim() || r.max.trim()) ? r : { ...r, model: src.model, max: src.max }) }; });
+  onGrSkip = () => { if(!this.state.project.genRules) this.updateProject(p => ({ ...p, genRules: { types: {}, skipped: true } })); this.setState({ grOpen: false }); }
   onGrSave = () => {
-    const rows = (this.state.grRows || []).filter(r => (r.name || '').trim() || (r.max || '').trim());
-    const bad = rows.find(r => !(r.name || '').trim() || !(parseFloat(r.max) > 0));
-    if(bad){ this.setState({ grErr: 'Each model needs a name and a max shot length in seconds.' }); return; }
-    const models = rows.map(r => ({ id: r.id, name: r.name.trim(), max: round3(parseFloat(r.max)) }));
-    const has = (id) => models.some(m => m.id === id), d = models[0] ? models[0].id : null;
-    const genRules = { models, lip: has(this.state.grLip) ? this.state.grLip : d, special: has(this.state.grSpecial) ? this.state.grSpecial : d };
-    this.updateProject(p => ({ ...p, genRules }));
-    this.setState({ grOpen: false, measureWarn: models.length ? 'Generation rules saved · cards longer than their model’s max slice themselves on the beat when you lock them.' : 'No generation rules · cards lock at any length.' });
+    const rows = this.state.grRows || [];
+    const bad = rows.find(r => (r.model.trim() || r.max.trim()) && !(parseFloat(r.max) > 0));
+    if(bad){ const gt = GEN_TYPES.find(x => x[0] === bad.id); this.setState({ grErr: 'Add a max shot length in seconds for ' + gt[1] + ' · ' + gt[2] + ' (or clear that row).' }); return; }
+    const types = {}; rows.forEach(r => { if(parseFloat(r.max) > 0) types[r.id] = { model: r.model.trim(), max: round3(parseFloat(r.max)) }; });
+    const n = Object.keys(types).length;
+    this.updateProject(p => ({ ...p, genRules: { types } }));
+    this.setState({ grOpen: false, measureWarn: n ? 'Generation rules saved for ' + n + ' shot type' + (n === 1 ? '' : 's') + ' · cards longer than their max slice themselves on the beat when you lock them.' : 'No generation rules · cards lock at any length.' });
   }
   _grVals(){
-    const st = this.state, rows = st.grRows || [], g = st.project.genRules;
-    const opts = rows.filter(r => (r.name || '').trim()).map(r => ({ v: r.id, label: r.name.trim() + (parseFloat(r.max) > 0 ? ' · max ' + parseFloat(r.max) + 's' : '') }));
-    const summary = g && (g.models || []).length ? g.models.map(m => m.name + ' ' + m.max + 's').join(' · ') : 'none set';
-    return { grOpen: !!st.grOpen, grRows: rows.map(r => ({ ...r })), grOpts: opts, grHasOpts: opts.length > 1, grLip: st.grLip || '', grSpecial: st.grSpecial || '', grErr: st.grErr || '', grHasErr: !!st.grErr,
-      grBtnTitle: 'Generation rules: ' + summary, onOpenGenRules: this.onOpenGenRules, onGrField: this.onGrField, onGrAdd: this.onGrAdd, onGrDel: this.onGrDel, onGrPick: this.onGrPick, onGrSkip: this.onGrSkip, onGrSave: this.onGrSave };
+    const st = this.state, g = st.project.genRules, t = (g && g.types) || {};
+    const set = Object.keys(t).length;
+    let lastGrp = '';
+    return { grOpen: !!st.grOpen, grErr: st.grErr || '', grHasErr: !!st.grErr,
+      grRows: (st.grRows || []).map(r => { const gt = GEN_TYPES.find(x => x[0] === r.id) || ['', '', ''], col = (KIND_META[gt[1] === 'Lip sync' ? 'Lyrical' : gt[1]] || {}).color || '#9C90A6';
+        const head = gt[1] !== lastGrp; lastGrp = gt[1];
+        return { ...r, grp: head ? gt[1] : '', desc: gt[2], grpStyle: `font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:${col};min-height:${head ? 14 : 0}px;`, dot: `flex:none;width:8px;height:8px;border-radius:50%;background:${col};` }; }),
+      grBtnTitle: 'Generation rules: ' + (set ? set + ' shot type' + (set === 1 ? '' : 's') + ' sized' : 'none set'),
+      onOpenGenRules: this.onOpenGenRules, onGrField: this.onGrField, onGrFillDown: this.onGrFillDown, onGrSkip: this.onGrSkip, onGrSave: this.onGrSave };
   }
   // ---------- Tab 1 step 2 dock notices (click to move to the next one) ----------
   _pushDock(text, kind){ this.setState(st => ({ dockNotes: [...(st.dockNotes || []).filter(n => n.kind !== kind), { text, kind }] })); }
@@ -8922,7 +8957,12 @@ class Component extends DCLogic {
       acc += counts[i];
       const to = i === blocks.length - 1 ? ws.length : Math.min(ws.length, Math.round(acc * scale));
       const part = ws.slice(k, Math.max(k, to)); k = Math.max(k, to);
-      return part.length ? { label: b.label, start: round3(part[0].start), end: round3(part[part.length - 1].end) } : null;
+      if(!part.length) return null;
+      // a detached bit of this header's vocals (a long rest first) is its own micro section
+      const bar = this._barSeconds(), GAP = bar ? Math.max(2 * bar, 2.5) : 4, parts = [[part[0]]];
+      for(let j = 1; j < part.length; j++){ if(part[j].start - part[j-1].end >= GAP) parts.push([]); parts[parts.length - 1].push(part[j]); }
+      return { label: b.label, start: round3(part[0].start), end: round3(part[part.length - 1].end),
+        parts: parts.map(q => ({ start: round3(q[0].start), end: round3(q[q.length - 1].end) })) };
     });
   }
   _microFromWords(quiet){
@@ -8932,7 +8972,7 @@ class Component extends DCLogic {
       return false;
     }
     const songEnd = round3(this.state.project.duration || spans[spans.length - 1].end);
-    const groups = spans.map(s => ({ id: uid(), start: s.start, end: Math.max(s.end, round3(s.start + 0.05)), locked: false, fromWords: true }));
+    const groups = spans.flatMap(s => s.parts.map((q, j) => ({ id: uid(), start: q.start, end: Math.max(q.end, round3(q.start + 0.05)), locked: false, fromWords: true, ...(j ? { extraOf: true } : {}) })));
     // neighbouring blocks may not overlap: a block ends where the next one's first word starts
     for(let i = 0; i < groups.length - 1; i++) if(groups[i].end > groups[i+1].start) groups[i].end = groups[i+1].start;
     if(groups[0].start > 0.05) groups.unshift({ id: uid(), start: 0, end: groups[0].start, locked: false, nameOverride: 'Intro' });
@@ -8941,7 +8981,7 @@ class Component extends DCLogic {
     this.logEvent('auto_micro_from_words');
     this.updateProject(pr => ({ ...pr, lyricGroups: groups, lyricBoundsSet: true }),
       () => { this._draw(); this._reflowCardsToGroups(groups); this._syncMacroNames(); this._autoRealign(); });
-    this.setState({ measureWarn: spans.length + ' micro section(s) from your word timing (first word → last word of each lyric section). Check each one, then lock.' });
+    { const extra = groups.filter(g => g.extraOf).length; this.setState({ measureWarn: spans.length + ' micro section(s) from your word timing (first word → last word of each lyric section)' + (extra ? ' + ' + extra + ' detached vocal bit' + (extra === 1 ? '' : 's') + ' as extra micro section' + (extra === 1 ? '' : 's') + ' under the same header' : '') + '. Check each one, then lock.' }); }
     return true;
   }
   onAutoMicroPending = async () => {
@@ -8957,7 +8997,7 @@ class Component extends DCLogic {
     if((((st.subStepT || {})[2]) || 1) === 2 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
   }
   onMacrosFromLyricSections = async () => {
-    const allGs = this._lyricGroups();
+    const allGs = this._lyricGroups().filter(g => !g.extraOf);   // a detached bit belongs to its header's macro
     const pickedL = this._checkedIn(allGs);
     const gs = pickedL.length ? allGs.filter(g => pickedL.includes(g.id)) : allGs;
     if(!gs.length){ alert('Set some lyrical boundaries first.'); return; }
@@ -10311,7 +10351,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         })(),
         jCut: !!s.jCut, lCut: !!s.lCut,
         kindOptions: (s.kind === 'Undesignated' ? ['Undesignated', ...CARD_KINDS] : CARD_KINDS).map(k => ({ v: k, label: k === 'Lyrical' ? 'Lip sync' : k })),
-        ...this._mouthVals(s),
+        ...this._mouthVals(s), ...this._subVals(s),
         chk: !!(this.state.checked||{})[s.id],
         undated: !!s.undated,
         undatedNote: s.wantLabel ? ('Needs start / stop · ' + s.wantLabel + ' (' + fmtMs(s.wantDur || 0) + ')') : 'Needs start / stop',
@@ -10433,7 +10473,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const _pType = (k) => ({ Lyrical: ['Lip sync', '#4B6BFF'], Special: ['Special', '#FFB020'], Gap: ['Gap', '#9C90A6'], 'Instrumental Gap': ['Gap', '#9C90A6'], Undesignated: ['Blank', '#FFF4F7'] })[k] || [k || '—', '#999'];
     const _pDot = (c) => 'flex:none;width:9px;height:9px;border-radius:2px;background:' + c + ';';
     const _pBars = (a2, b2) => { const bs = this._barSeconds(); if(!bs) return ''; const n = Math.round((b2 - a2) / bs * 4) / 4; return n + (n === 1 ? ' bar' : ' bars'); };
-    const _pRow = (s2, i) => { let [t, c] = _pType(s2.kind); const _mo = this._mouthOf(s2); if(_mo === 'vocal'){ t = 'Vocalizing'; c = '#2BC98C'; } else if(_mo === 'none'){ t = 'No sync'; c = '#9C90A6'; } return {
+    const _pRow = (s2, i) => { let [t, c] = _pType(s2.kind); const _mo = this._mouthOf(s2); if(_mo === 'vocal'){ t = 'Vocalizing'; c = '#2BC98C'; } else if(_mo === 'none'){ t = 'No sync'; c = '#9C90A6'; } else if(this._subOf(s2) === 'vocal_still'){ t = 'Special · vocalizing, mouth still'; } else if(this._subOf(s2) === 'broll_vocal'){ t = 'B-roll · vocalizing'; } else if(this._subOf(s2) === 'broll'){ t = 'B-roll'; } return {
       num: String(i+1).padStart(2,'0'), inOut: fmtClock(s2.start) + ' → ' + fmtClock(s2.end), dur: fmtDur(s2.end - s2.start),
       type: t, dotStyle: _pDot(c), title: s2.title || (s2.kind === 'Undesignated' ? 'Untitled shot' : t + ' shot'),
       hasLyrics: !!(s2.lyrics||'').trim(), lyrics: (s2.lyrics||'').trim(),
