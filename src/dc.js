@@ -1486,13 +1486,15 @@ class Component extends DCLogic {
       } catch(err){ console.warn('web-audio-beat-detector unavailable, using built-in BPM', err); }
       // Beat 1 goes on the first beat where the music actually starts — the detectors only
       // give the grid's phase (a time inside the first beat), which left Beat 1 at 0:00.x
-      res.offset = this._autoBeat1(buf, res.bpm, res.offset || 0);
+      { const rf = this._refineGrid(buf, res.bpm, res.offset || 0); res.bpm = rf.bpm; res.offset = rf.phase; }
+      const meter0 = this._detectMeter(res.bpm, res.offset || 0, res.novelty, res.noveltySr);
+      res.offset = this._autoBeat1(buf, res.bpm, res.offset || 0, (meter0 && meter0.n) || 4);
       this._novelty = res.novelty; this._noveltySr = res.noveltySr;
       try { localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: file.name, dur: Math.round(buf.duration*100)/100, sr: res.noveltySr, data: res.novelty })); } catch(e){}
       this.updateProject(p => ({
         ...p, duration: buf.duration, audioName: file.name,
         peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, stemNames: [], stemView: { lanes: [], off: {}, solo: null },
-        ...(() => { const m = this._detectMeter(res.bpm, res.offset || 0, res.novelty, res.noveltySr); return m ? { timeSig: m.sig, bpm: m.bpm, timeSigAuto: m.sig } : {}; })(),
+        ...(meter0 ? { timeSig: meter0.sig, bpm: meter0.bpm, timeSigAuto: meter0.sig } : {}),
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
         this._autoPrep(); });
@@ -2044,10 +2046,63 @@ class Component extends DCLogic {
     for(let i = 0; i + hold <= n; i++){ let ok = true; for(let k = 0; k < hold; k++) if(rms[i + k] < thr){ ok = false; break; } if(ok) return i * win / sr; }
     return 0;
   }
-  _autoBeat1(buf, bpm, phase){
+  // Beat 1 = the first DOWNBEAT of the song, not its first sound (time signature spec,
+  // Denae 2026-12-15: a pickup before bar 1 must not shift the grid). The beat phase comes
+  // from the tempo detector; which beat of the bar is "1" comes from low-end (kick/bass)
+  // onsets folded over the bar; Beat 1 is the first such downbeat at or after the music
+  // starts. n = beats per bar.
+  _lowOnsets(buf){
+    if(this._lowOn && this._lowOn.buf === buf) return this._lowOn;
+    const ch = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.round(sr * 0.01), n = Math.floor(ch.length / hop);
+    const a = 1 - Math.exp(-2 * Math.PI * 150 / sr);          // one-pole low-pass at 150 Hz, twice
+    const env = new Float32Array(n); let y1 = 0, y2 = 0, prev = 0;
+    for(let i = 0; i < n; i++){
+      let e = 0; const o = i * hop;
+      for(let j = 0; j < hop; j++){ y1 += a * ((ch[o + j] || 0) - y1); y2 += a * (y1 - y2); e += y2 * y2; }
+      e = Math.sqrt(e / hop); env[i] = Math.max(0, e - prev); prev = e;
+    }
+    return (this._lowOn = { buf, env, fps: sr / hop });
+  }
+  // The tempo detector is good to ~0.1 BPM and a frame (~23 ms) of phase, which drifts
+  // ~50 ms over a song. Fit tempo (±0.6 %) and phase (±80 ms) together so the grid sits on
+  // the onsets from the first bar to the last (5 ms full-band onset curve), measured from
+  // the middle of the song so the phase holds at both ends.
+  _refineGrid(buf, bpm, phase){
+    if(!buf || !bpm) return { bpm, phase };
+    const ch = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.round(sr * 0.005), n = Math.floor(ch.length / hop);
+    const env = new Float32Array(n); let prev = 0;
+    for(let i = 0; i < n; i++){ let e = 0; const o = i * hop; for(let j = 0; j < hop; j += 2){ const v = ch[o + j] || 0; e += v * v; } e = Math.sqrt(e / (hop / 2)); env[i] = Math.max(0, e - prev); prev = e; }
+    const fps = sr / hop, per0 = 60 / bpm, dur = n / fps;
+    const kMid = Math.round((dur / 2 - phase) / per0), tMid = phase + kMid * per0;   // anchor beat mid-song
+    const score = (per, anchor) => { let sc = 0; const k0 = Math.ceil(-anchor / per);
+      for(let k = k0; anchor + k * per < dur; k++){ const i = Math.round((anchor + k * per) * fps); if(i >= 0 && i < n) sc += env[i] + 0.5 * ((env[i - 1] || 0) + (env[i + 1] || 0)); }
+      return sc; };
+    let bestS = -1, bPer = per0, bAnc = tMid;
+    for(let e = -0.006; e <= 0.00601; e += 0.0005){
+      const per = per0 * (1 + e);
+      for(let d = -0.08; d <= 0.0801; d += 0.005){ const sc = score(per, tMid + d); if(sc > bestS){ bestS = sc; bPer = per; bAnc = tMid + d; } }
+    }
+    let ph = bAnc - Math.floor(bAnc / bPer) * bPer;
+    return { bpm: Math.round(60 / bPer * 100) / 100, phase: round3(ph) };
+  }
+  _downbeatPhase(buf, bpm, phase, n){
+    if(!buf || !bpm || !(n > 1)) return { p: 0, conf: 0 };
+    const { env, fps } = this._lowOnsets(buf), per = 60 / bpm;
+    const at = (t) => { const i = Math.round(t * fps); let m = 0; for(let k = i - 2; k <= i + 2; k++) if(k >= 0 && k < env.length) m = Math.max(m, env[k]); return m; };
+    const sums = new Array(n).fill(0), cnt = new Array(n).fill(0);
+    for(let k = 0; phase + k * per < env.length / fps; k++){ const v = at(phase + k * per); sums[k % n] += v; cnt[k % n]++; }
+    const mean = sums.map((v, i) => v / (cnt[i] || 1));
+    let p = 0; mean.forEach((v, i) => { if(v > mean[p]) p = i; });
+    const rest = mean.filter((v, i) => i !== p), avg = rest.reduce((x, y) => x + y, 0) / (rest.length || 1);
+    return { p, conf: avg > 0 ? Math.min(1, (mean[p] / avg - 1)) : 0 };
+  }
+  _autoBeat1(buf, bpm, phase, n){
     if(!bpm || !buf) return phase;
     const per = 60 / bpm, start = this._musicStart(buf);
-    const k = Math.max(0, Math.ceil((start - phase - per * 0.35) / per));
+    const k0 = Math.max(0, Math.ceil((start - phase - per * 0.35) / per));
+    const bar = n > 1 ? n : 1;
+    const { p } = bar > 1 ? this._downbeatPhase(buf, bpm, phase, bar) : { p: 0 };
+    let k = k0; while(((k - p) % bar + bar) % bar !== 0) k++;
     return round3(phase + k * per);
   }
   onRearmB1 = () => this.setState({ b1Warn: null }, () => { if(!this.state.armBeat1) this.onArmBeat1(); });
@@ -2628,8 +2683,8 @@ class Component extends DCLogic {
     let tri = 0, duo = 0, cnt = 0;
     for(let t = off; t + beat < nov.length / sr; t += beat){ tri += at(t + beat/3) + at(t + 2*beat/3); duo += 2 * at(t + beat/2); cnt++; }
     const compound = cnt > 16 && tri > duo * 1.35;
-    if(compound) return { sig: n === 3 ? '9/8' : (n === 2 ? '6/8' : '12/8'), bpm: Math.round(bpm * 3 * 100) / 100 };
-    return { sig: n === 3 ? '3/4' : (n === 2 ? '2/4' : '4/4'), bpm };
+    if(compound) return { sig: n === 3 ? '9/8' : (n === 2 ? '6/8' : '12/8'), bpm: Math.round(bpm * 3 * 100) / 100, n };
+    return { sig: n === 3 ? '3/4' : (n === 2 ? '2/4' : '4/4'), bpm, n };
   }
   _divsForMeter(){
     const m = this._meter();
