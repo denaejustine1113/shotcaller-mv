@@ -2,6 +2,8 @@
 audio-separator[cpu]>=0.49
 stable-ts>=2.19
 librosa>=0.10
+# beats + downbeats + time signature (MIT; CPU is fine, the model downloads on first run)
+beat-this>=1.1
 soundfile
 audioread
 # optional, better downbeats + verse/chorus sections (heavier install):
