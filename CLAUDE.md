@@ -8,7 +8,7 @@ Music-video shot planner. Started life as a Claude artifact (published single-fi
 - `dist/index.html` — the built, self-contained page (runtime + template + logic). This is what you host.
 - `tools/repack2.py` — injects markup + dc.js into an existing bundle (`dist/index.html` is its own template). `tools/shots.js` — seed demo project for tests.
 - `tools/prep/prep.py` — Python audio prep (stems via audio-separator, Whisper word alignment via stable-ts against the pasted lyrics, librosa/allin1 beat grid). `run` writes `prep.json`; `serve` is the local service on :8766 the app calls (`_callPrep`). See tools/prep/README.md.
-- `tests/*.js` — Playwright scripts (need `npm i`, then `npx playwright install chromium`). `v4.js` currently times out (waits for a "Complete" label); the rest pass. `prep.js` covers word timing + the prep service (mocked); `pace.js` covers Song pace, word-safe cuts, handles/lead-in and Phase 3 auto-trim; `stems.js` covers stem chips, lanes, strip, playback sync (needs /tmp/stem_<id>.wav test tones).
+- `tests/*.js` — Playwright scripts (need `npm i`, then `npx playwright install chromium`). `v4.js` currently times out (waits for a "Complete" label); the rest pass. `prep.js` covers word timing + the prep service (mocked); `pace.js` covers Song pace, word-safe cuts, handles/lead-in and Phase 3 auto-trim; `stems.js` covers stem chips, lanes, strip, playback sync.
 
 ## Build
 `./build.sh` — syntax-checks dc.js, then rebuilds `dist/index.html`. Always edit `src/`, never `dist/`.

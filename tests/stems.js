@@ -1,9 +1,20 @@
 // Stem chips in the Tab 1 step 2 dock, split waveform lanes, left lane strip (✕ / speaker / S),
 // zoom across all lanes, and stems following playback. Prep service is mocked; stem audio is
-// generated test tones (STEM_DIR, default /tmp/stem_<id>.wav — see tools in this test's header).
+// test tones written to STEM_DIR (default: the OS temp folder) on first run.
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 const path = require('path'), fs = require('fs');
-const STEM_DIR = process.env.STEM_DIR || '/tmp';
+const STEM_DIR = process.env.STEM_DIR || require('os').tmpdir();
+// test tones standing in for stems (130 s, 8 kHz mono, like tests/media/song.wav)
+function writeWav(file, fn){ const sr = 8000, n = sr * 130, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for(let i = 0; i < n; i++){ const v = Math.max(-1, Math.min(1, fn(i / sr))); b.writeInt16LE(Math.round(v * 32767), 44 + i * 2); } fs.writeFileSync(file, b); }
+const tones = { drums: t => (t % 0.5 < 0.1 ? ((Math.floor(t / 0.5) % 4 === 0) ? 1 : 0.4) * Math.exp(-(t % 0.5) * 60) * Math.sin(2 * Math.PI * 90 * t) : 0),
+  bass: t => (Math.sin(2 * Math.PI * t / 2) > 0 ? 0.5 * Math.sin(2 * Math.PI * 55 * t) : 0),
+  other: t => ((t % 16) < 10 ? 0.2 * (Math.random() * 2 - 1) : 0),
+  vocals_lead: t => (t > 8 && (t % 8) < 5 ? 0.6 * Math.sin(2 * Math.PI * 440 * t) : 0),
+  vocals_backing: t => (t > 8 && (t % 4) < 1 ? 0.2 * Math.sin(2 * Math.PI * 660 * t) : 0) };
+for(const [id, fn] of Object.entries(tones)){ const f = path.join(STEM_DIR, 'stem_' + id + '.wav'); if(!fs.existsSync(f)) writeWav(f, fn); }
 const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
 (async () => { const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: Number(process.env.DSF || 1) }); const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('dialog', d => { errs.push('DIALOG ' + d.message().slice(0,60)); d.dismiss(); });
