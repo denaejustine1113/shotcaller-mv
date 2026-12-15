@@ -183,6 +183,17 @@ function fmtDurPad(t){ t = Math.max(0, t||0); const whole = Math.floor(t); const
 // ({ segments[].words }). All become { words:[{ word, start, end, conf }] }; words the
 // aligner could not time are counted in `untimed` instead of vanishing silently.
 const SHAKY_CONF = 0.5;
+// stems from tools/prep: chip symbol + colour (name shows on hover), in display order
+const STEM_DEFS = [
+  { id: 'drums',          name: 'Drums',           sym: '◉', color: '#FF6B6B' },
+  { id: 'bass',           name: 'Bass',            sym: '♩', color: '#FFC24D' },
+  { id: 'other',          name: 'Other (keys, guitars, synths)', sym: '❖', color: '#3DF2C0' },
+  { id: 'vocals',         name: 'All vocals',      sym: '♫', color: '#A97BFF' },
+  { id: 'vocals_lead',    name: 'Lead vocal',      sym: '♪', color: '#FF4FA3' },
+  { id: 'vocals_backing', name: 'Backing vocals',  sym: '♬', color: '#6E8BFF' },
+  { id: 'vocals_dry',     name: 'Dry lead vocal (no reverb)', sym: '◇', color: '#E0C8FF' },
+];
+const STEM_DEF = Object.fromEntries(STEM_DEFS.map(d => [d.id, d]));
 function normAlignment(data){
   if(!data || typeof data !== 'object') return data;
   if(!Array.isArray(data.words)){
@@ -772,6 +783,7 @@ class Component extends DCLogic {
       this.audio.playbackRate = this.state.playRate || 1;
       this.audio.addEventListener('ended', () => { this._playUntil = null; this._activeId = null; this.setState({ playing: false, activePlayId: null }); });
       this.setState({ hasAudio: true });
+      this._restoreStems();
       // decode in the background so card playback can be sample-accurate
       setTimeout(() => { this._decodedAudio().catch(() => {}); }, 300);
       // restore the onset-novelty curve (kept in a separate slot, not in the project)
@@ -1346,15 +1358,16 @@ class Component extends DCLogic {
   }
 
   _tick = () => {
+    this._syncStems();
     if(this._liveSecId && this.audio && !this.audio.paused){
       const p = this.state.project;
       const x = [...(p.lyricGroups||[]), ...(p.macro||[]), ...(p.sections||[])].find(q => q.id === this._liveSecId);
       if(x) this._playUntil = x.end; else this._liveSecId = null;
     }
-    if(this.audio){ const v = this.state.volume == null ? 1 : this.state.volume; if(this.audio.volume !== v) this.audio.volume = v; if(this.audio.muted !== !!this.state.muted) this.audio.muted = !!this.state.muted; }
+    if(this.audio){ const v = this.state.volume == null ? 1 : this.state.volume, mu = !!this.state.muted || !this._mix().master; if(this.audio.volume !== v) this.audio.volume = v; if(this.audio.muted !== mu) this.audio.muted = mu; }
     if(this._ws){
       const t = this._wsTime();
-      if(this._ws.gain){ const v = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
+      if(this._ws.gain){ const v = (this.state.muted || !this._mix().master) ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
       if(t >= this._ws.end - 0.001) this._finishWS();
       else { this._setPlayhead(t); if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t); }
     }
@@ -1560,9 +1573,11 @@ class Component extends DCLogic {
     ctx.clearRect(0,0,wCss,H);
     ctx.fillStyle = '#0E0B12'; ctx.fillRect(0,0,wCss,H);
     const dur = p.duration || 0;
+    // stem lanes: the master keeps the top lane and every stem in view shares the height evenly
+    const stemLanes = this._stems ? this._stemView().lanes : [], laneH = H / (1 + stemLanes.length);
     // lane divider
     ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(wCss, H/2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, laneH/2); ctx.lineTo(wCss, laneH/2); ctx.stroke();
     // beat grid
     if(p.beatGridOn && p.bpm && dur){
       const period = 60 / p.bpm;
@@ -1620,7 +1635,7 @@ class Component extends DCLogic {
     // waveform — grey/uncoloured by default; a region colours in only once the card
     // covering it is locked (completed).
     const peaks = p.peaks || [];
-    const mid = H/2;
+    const mid = laneH/2;
     const acc = this.accent();
     // every section's span is coloured in as soon as it exists (locking shows green on the card bar)
     // pink levels: 1 = plain song · 2 = inside a finished macro section · 3 (darkest) = under a shot card (locked or not)
@@ -1632,7 +1647,7 @@ class Component extends DCLogic {
       // every bar is scaled against the song's loudest point, which reaches 94% of the
       // lane — the wave fills the lane instead of sitting in a thin band
       let pk = 0; for(let i=0;i<peaks.length;i++){ if(peaks[i] > pk) pk = peaks[i]; }
-      const norm = pk > 0 ? (H * 0.94) / pk : H * 0.80;
+      const norm = pk > 0 ? (laneH * 0.94) / pk : laneH * 0.80;
       for(let i=0;i<peaks.length;i++){
         const x = i * bw;
         const h = Math.max(1, peaks[i] * norm);
@@ -1643,6 +1658,20 @@ class Component extends DCLogic {
       }
       ctx.globalAlpha = 1;
     }
+    // stem lanes under the master, each in its chip colour, scaled to its own loudest point
+    stemLanes.forEach((id, k) => {
+      const y0 = laneH * (k + 1), st = this._stems[id], def = STEM_DEF[id] || { color: '#BFB0C4' };
+      ctx.fillStyle = '#0B0910'; ctx.fillRect(0, y0, wCss, laneH);
+      ctx.strokeStyle = def.color + '66'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(wCss, y0 + 0.5); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(0, y0 + laneH/2); ctx.lineTo(wCss, y0 + laneH/2); ctx.stroke();
+      const sp = (st && st.peaks) || []; if(!sp.length || !dur) return;
+      let pk = 0; for(let i = 0; i < sp.length; i++) if(sp[i] > pk) pk = sp[i];
+      const norm = pk > 0 ? (laneH * 0.9) / pk : 0, bw = wCss / sp.length, m = y0 + laneH/2;
+      const quiet = !this._mix()[id];
+      ctx.fillStyle = def.color; ctx.globalAlpha = quiet ? 0.3 : 0.85;
+      for(let i = 0; i < sp.length; i++){ const h = Math.max(1, sp[i] * norm); ctx.fillRect(i * bw, m - h/2, Math.max(0.6, bw*0.8), h); }
+      ctx.globalAlpha = 1;
+    });
     // auto-slice guides — hierarchy: taller + bolder = higher structural level.
     // beat = short/thin (micro-grid), bar = mid, 8/16-bar phrase = full-height/boldest.
     if(dur){
@@ -4158,7 +4187,13 @@ class Component extends DCLogic {
     this.setState({ txBusy: true });
     try {
       const data = await this._callPrep();
-      if(data) await this._acceptAlignment(data);
+      if(data){
+        await this._acceptAlignment(data);
+        const n = await this._loadStemsFromPrep(data);
+        // review the transcribed lyrics first; the stems notice follows once that's done
+        this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
+        this.setState({ flashLyrics: true });
+      }
     } finally { this.setState({ txBusy: false }); }
   }
   // Tab 1: stems + word timing against the pasted lyrics + beat grid, in one go.
@@ -4169,7 +4204,10 @@ class Component extends DCLogic {
     this.setState({ txBusy: true });
     try {
       const data = await this._callPrep();
-      if(data) await this._loadAlignmentData(data, 'prep');
+      if(data){
+        await this._loadAlignmentData(data, 'prep');
+        if(await this._loadStemsFromPrep(data)) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+      }
     } finally { this.setState({ txBusy: false }); }
   }
   // keep alignment data in memory + IndexedDB and refresh every label that shows it
@@ -4246,7 +4284,7 @@ class Component extends DCLogic {
       (hasWords ? ' Auto Section Map now cross-checks against word timing (Method C), and “Fill lyrics from alignment” can populate every card. ' + this._alignmentReport(data) : '') });
   }
   onAutoFillLyrics = () => {
-    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ◔ Stems + word timing in Tab 1).'); return; }
+    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ✦ Prep in Tab 1 step 2).'); return; }
     let filled = 0;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => {
       if(s.locked) return s;
@@ -8125,6 +8163,127 @@ class Component extends DCLogic {
       alert('✴ LYRA could not run: ' + ((err && err.message) || err));
     } finally { this.setState({ lyraBusy: false }); }
   }
+  // ---------- stems (from tools/prep) ----------
+  // Stem audio lives in IndexedDB (stem_<id>); the project keeps the list of ids and the
+  // lane view: stemView = { lanes: [ids shown under the master], off: { id|master: true },
+  // solo: id|'master'|null }. Each stem is an <audio> element kept in step with whatever
+  // is playing (the master <audio> or the sample-exact Web Audio path) in _syncStems.
+  async _loadStemsFromPrep(data){
+    const urls = data && data.stem_urls; if(!urls) return 0;
+    let n = 0;
+    for(const d of STEM_DEFS){
+      const u = urls[d.id]; if(!u) continue;
+      try { const r = await fetch(u); if(!r.ok) continue; const blob = await r.blob(); await idbPut('stem_' + d.id, blob); await this._initStem(d.id, blob); n++; } catch(err){}
+    }
+    if(n) await this._setStemNames(Object.keys(this._stems || {}));
+    return n;
+  }
+  async _setStemNames(ids){
+    const order = STEM_DEFS.map(d => d.id).filter(id => ids.includes(id));
+    await new Promise(r => this.updateProject(p => ({ ...p, stemNames: order, stemView: { lanes: [], off: {}, solo: null, ...(p.stemView || {}) } }), r));
+  }
+  async _initStem(id, blob){
+    this._stems = this._stems || {};
+    const old = this._stems[id]; if(old){ try { old.audio.pause(); URL.revokeObjectURL(old.url); } catch(e){} }
+    const url = URL.createObjectURL(blob), audio = new Audio(url);
+    audio.preload = 'auto';
+    const st = { url, audio, peaks: null }; this._stems[id] = st;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = this._stemCtx || (this._stemCtx = new AC());
+      const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+      const N = (this.state.project.peaks || []).length || 2600, dur = this.state.project.duration || buf.duration;
+      // same bins as the master waveform: bin i covers [i/N, (i+1)/N] of the song
+      const ch = buf.getChannelData(0), ch2 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null, sr = buf.sampleRate, peaks = new Array(N).fill(0);
+      for(let i = 0; i < N; i++){
+        const a = Math.floor(i / N * dur * sr), b = Math.min(ch.length, Math.floor((i + 1) / N * dur * sr)); let m = 0;
+        for(let j = a; j < b; j += 2){ const v = Math.abs(ch[j]) + (ch2 ? Math.abs(ch2[j]) : 0); if(v > m) m = v; }
+        peaks[i] = ch2 ? m / 2 : m;
+      }
+      st.peaks = peaks;
+    } catch(err){ st.peaks = []; }
+    this._draw();
+  }
+  async _restoreStems(){
+    const ids = this.state.project.stemNames || [];
+    for(const id of ids){ if(this._stems && this._stems[id]) continue; try { const b = await idbGet('stem_' + id); if(b) await this._initStem(id, b); } catch(err){} }
+  }
+  // offline route: pick the stem .wav files from ~/shotcaller-prep/<song>/stems
+  onLoadStemFiles = async (e) => {
+    const files = [...((e.target && e.target.files) || [])]; if(e.target) e.target.value = '';
+    let n = 0;
+    for(const f of files){
+      const base = f.name.toLowerCase().replace(/\.[a-z0-9]+$/, '');
+      const d = [...STEM_DEFS].sort((x, y) => y.id.length - x.id.length).find(x => base === x.id || base.endsWith('_' + x.id) || base.includes('(' + x.id + ')') || base.includes(x.id));
+      if(!d) continue;
+      await idbPut('stem_' + d.id, f); await this._initStem(d.id, f); n++;
+    }
+    if(!n){ this._notice('No stems found in those files — pick drums.wav, bass.wav, other.wav, vocals*.wav from the prep folder.'); return; }
+    await this._setStemNames(Object.keys(this._stems || {}));
+    this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+  }
+  _stemView(){ const v = this.state.project.stemView || {}; return { lanes: (v.lanes || []).filter(id => this._stems && this._stems[id]), off: v.off || {}, solo: v.solo || null }; }
+  _setStemView(fn){ this.updateProject(p => { const v = { lanes: [], off: {}, solo: null, ...(p.stemView || {}) }; return { ...p, stemView: fn(v) }; }, () => this._measure()); }
+  // who is audible: master + the stems in view; solo wins; a lane's speaker can switch it off
+  _mix(){ const v = this._stemView(), r = {}; ['master', ...v.lanes].forEach(id => { r[id] = v.solo ? v.solo === id : !v.off[id]; }); return r; }
+  _syncStems(){
+    const st = this._stems; if(!st) return;
+    let playing = false, t = 0, rate = 1;
+    if(this._ws && this._wsCtx){ playing = true; t = this._wsTime(); rate = this._ws.rate || 1; }
+    else if(this.audio && !this.audio.paused){ playing = true; t = this.audio.currentTime; rate = this.audio.playbackRate || 1; }
+    const mix = this._mix(), vol = this.state.volume == null ? 1 : this.state.volume, mute = !!this.state.muted;
+    for(const id in st){
+      const a = st[id].audio; if(!a) continue;
+      if(!(playing && mix[id])){ if(!a.paused) a.pause(); continue; }
+      if(a.volume !== vol) a.volume = vol; if(a.muted !== mute) a.muted = mute;
+      if(a.playbackRate !== rate) a.playbackRate = rate;
+      if(Math.abs(a.currentTime - t) > 0.06) a.currentTime = t;
+      if(a.paused) a.play().catch(() => {});
+    }
+    if(this.audio){ const mu = mute || !mix.master; if(this.audio.muted !== mu) this.audio.muted = mu; }
+    if(this._ws && this._ws.gain){ const g = (mute || !mix.master) ? 0 : vol; if(this._ws.gain.gain.value !== g) this._ws.gain.gain.value = g; }
+  }
+  onStemChip = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => v.lanes.includes(id) ? { ...v, lanes: v.lanes.filter(x => x !== id), solo: v.solo === id ? null : v.solo } : { ...v, lanes: [...v.lanes, id] }); }
+  onLaneClose = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, lanes: v.lanes.filter(x => x !== id), solo: v.solo === id ? null : v.solo })); }
+  onLaneSpeaker = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, off: { ...v.off, [id]: !v.off[id] } })); }
+  onLaneSolo = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, solo: v.solo === id ? null : id })); }
+  _stemVals(){
+    const ids = (this.state.project.stemNames || []).filter(id => STEM_DEF[id]), v = this._stemView(), mix = this._mix();
+    const notes = this.state.dockNotes || [], note = notes[0] || null;
+    const chip = (c, on) => `cursor:pointer;flex:none;box-sizing:border-box;height:28px;min-width:28px;display:flex;align-items:center;justify-content:center;background:${on ? c + '55' : c + '22'};border:1px solid ${c};color:${on ? '#130F17' : c};box-shadow:0 0 ${on ? 10 : 6}px ${c}66;border-radius:6px;padding:2px 6px;font-size:13px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;line-height:1;` + (on ? `background:${c};` : '');
+    const n = v.lanes.length, rowH = 176 / (n + 1);
+    const mini = (c, on) => `cursor:pointer;width:18px;height:${Math.max(12, Math.min(18, rowH - 6))}px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid ${c};background:${on ? c : c + '1A'};color:${on ? '#130F17' : c};font-size:9px;font-weight:800;line-height:1;padding:0;`;
+    const row = (id, c, name) => ({ id, name, closable: id !== 'master',
+      rowStyle: `height:${rowH}px;flex:none;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:2px;padding:0 3px;border-top:${id === 'master' ? 'none' : '1px solid ' + c + '66'};`,
+      xStyle: mini(c, false), spkStyle: mini(c, !!mix[id] && !(v.off[id])), soloStyle: mini(c, v.solo === id),
+      spk: (mix[id] ? '🔊' : '🔇'), spkTitle: (mix[id] ? 'Playing — click to turn ' : 'Silent — click to turn ') + name + (mix[id] ? ' off' : ' on'), soloTitle: (v.solo === id ? 'Un-solo ' : 'Solo ') + name });
+    return {
+      hasStems: ids.length > 0,
+      stemChips: ids.map(id => { const d = STEM_DEF[id]; return { id, sym: d.sym, name: d.name + (v.lanes.includes(id) ? ' — in view (click to hide)' : ' — click to show under the waveform'), style: chip(d.color, v.lanes.includes(id)) }; }),
+      hasStemStrip: n > 0,
+      stemRows: n ? [row('master', '#F06CB5', 'Master'), ...v.lanes.map(id => row(id, STEM_DEF[id].color, STEM_DEF[id].name))] : [],
+      dockNote: note ? note.text : '', hasDockNote: !!note, dockNoteIsStems: !!(note && note.kind === 'stems'),
+      dockNoteTitle: note ? (note.kind === 'lyrics' ? 'Open the lyric sheet to review the transcription' : 'Click to dismiss') + (notes.length > 1 ? ' (' + (notes.length - 1) + ' more)' : '') : '',
+      dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.16);border-color:#B77DFF;color:#E0C8FF;' : ''),
+      lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : '',
+      prepBtnShort: this.state.txBusy ? '◌ Working…' : '✦ Prep',
+    };
+  }
+  // ---------- Tab 1 step 2 dock notices (click to move to the next one) ----------
+  _pushDock(text, kind){ this.setState(st => ({ dockNotes: [...(st.dockNotes || []).filter(n => n.kind !== kind), { text, kind }] })); }
+  onDockNotice = () => this.setState(st => {
+    const q = [...(st.dockNotes || [])], cur = q.shift();
+    // the lyrics notice can't be clicked away: it clears when the lyric sheet is reviewed
+    if(cur && cur.kind === 'lyrics'){ return { showLyricsModal: true }; }
+    return { dockNotes: q };
+  });
+  // closing the lyric sheet after a transcription = reviewed → show the stems notice
+  _afterLyricReview(){
+    if(!this.state.flashLyrics) return;
+    this.setState(st => ({ flashLyrics: false, dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'lyrics') }), () => {
+      if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+    });
+  }
   // ✴ LYRA — load word timing: prep.json / words.json from tools/prep, or a WhisperX /
   // stable-ts JSON. Feeds Method C of the section detector and auto-populates card
   // lyrics with the split-word dash rule; a prep.json also carries the beat grid.
@@ -8143,7 +8302,7 @@ class Component extends DCLogic {
   }
   // populate every shot card's lyrics from the loaded alignment (dash rule on split words)
   onFillLyricsFromAlignment = () => {
-    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ◔ Stems + word timing in Tab 1).'); return; }
+    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ✦ Prep in Tab 1 step 2).'); return; }
     const tl = this._timeline;
     this.logEvent('lyra_fill_lyrics');
     let filled = 0, split = 0;
@@ -8431,7 +8590,7 @@ class Component extends DCLogic {
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Start the prep service (python tools/prep/prep.py serve), then press ◔ Stems + word timing.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Start the prep service (python tools/prep/prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections, check each fits its lyrics, then lock.', 2: 'Create macro sections, check the edges, then lock.', 3: 'Copy sections to shot cards — as they are, or split into shorter shots.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Check durations, then lock all.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
@@ -8669,6 +8828,7 @@ class Component extends DCLogic {
   }
   onOpenLyricsModal = () => this.setState({ showLyricsModal: true });
   onCloseLyricsModal = () => this.setState({ showLyricsModal: false }, () => {
+    this._afterLyricReview();
     if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim() && this.state.project.duration) this._advanceSub(3);
   });
   onToggleLbLock = (e) => {
@@ -10318,11 +10478,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       laneTopColor: KIND_META['Lyrical'].color, laneBottomColor: KIND_META['Special'].color,
       onJumpToCarved: this.onJumpToCarved,
       onLoadAlignment: this.onLoadAlignment, onAutoFillLyrics: this.onAutoFillLyrics, onRunPrep: this.onRunPrep,
+      onStemChip: this.onStemChip, onLaneClose: this.onLaneClose, onLaneSpeaker: this.onLaneSpeaker, onLaneSolo: this.onLaneSolo, onDockNotice: this.onDockNotice, onLoadStemFiles: this.onLoadStemFiles,
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
+      ...this._stemVals(),
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
-      prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '◔ Stems + word timing',
+      prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
       prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.16);border:1.5px solid #B77DFF;color:#E0C8FF;',
       alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.14)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,

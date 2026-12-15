@@ -715,7 +715,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                 <button sc-camel-on-click="{{ onZoom8 }}" title="1/8 view — sized from the BPM so every 1/8 is easy to see" style="{{ zoom8Style }}">1/8</button><button sc-camel-on-click="{{ onZoom16 }}" title="1/16 view — sized from the BPM so every 1/16 is easy to see" style="{{ zoom16Style }}">1/16</button>
               </div>
               <!-- group 6 · undo + lyric sheet -->
-              <div style="display:flex;align-items:center;gap:clamp(3px,0.3vw,6px);flex:none;"><button sc-camel-on-click="{{ onUndo }}" title="Undo — undoes your last action (Ctrl+Z)" style="cursor:pointer;width:clamp(20px,1.67vw,34px);height:clamp(20px,1.67vw,34px);border-radius:8px;padding:0;background:#F4EEF6;color:#130F17;border:1px solid #F4EEF6;font-size:clamp(11px,0.8vw,15px);font-weight:800;line-height:1;flex:none;">↶</button><button sc-camel-on-click="{{ onOpenLyricsModal }}" title="Lyric sheet — view or edit the full lyrics" style="cursor:pointer;width:clamp(20px,1.67vw,34px);height:clamp(20px,1.67vw,34px);border-radius:8px;padding:0;background:#B77DFF;color:#130F17;border:1px solid #B77DFF;font-size:clamp(11px,0.8vw,15px);font-weight:800;line-height:1;flex:none;">☷</button></div>
+              <div style="display:flex;align-items:center;gap:clamp(3px,0.3vw,6px);flex:none;"><button sc-camel-on-click="{{ onUndo }}" title="Undo — undoes your last action (Ctrl+Z)" style="cursor:pointer;width:clamp(20px,1.67vw,34px);height:clamp(20px,1.67vw,34px);border-radius:8px;padding:0;background:#F4EEF6;color:#130F17;border:1px solid #F4EEF6;font-size:clamp(11px,0.8vw,15px);font-weight:800;line-height:1;flex:none;">↶</button><button sc-camel-on-click="{{ onOpenLyricsModal }}" title="Lyric sheet — view or edit the full lyrics" style="cursor:pointer;width:clamp(20px,1.67vw,34px);height:clamp(20px,1.67vw,34px);border-radius:8px;padding:0;background:#B77DFF;color:#130F17;border:1px solid #B77DFF;font-size:clamp(11px,0.8vw,15px);font-weight:800;line-height:1;flex:none;{{ lyricsBtnFlash }}">☷</button></div>
             </div>
           </div>
         </sc-if>
@@ -755,8 +755,16 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <label title="Load word timing: prep.json or words.json from tools/prep (WhisperX / stable-ts JSON also works) — lip sync cuts then land on real word times" style="{{ pasteBtnStyle }}"><span>{{ alignLabel }}</span><input type="file" accept=".json,application/json" sc-camel-on-change="{{ onLoadAlignment }}" style="display:none;"></label>
             </sc-if>
             <sc-if value="{{ su2 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): splits stems, aligns your lyric sheet word by word on the dry lead vocal, and detects the beat grid" style="{{ prepStyle }}">{{ prepLabel }}</button>
-              <span style="font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">Drums / bass / other / dry lead vocal · words timed against your lyric sheet · BPM + Beat 1. Needs tools/prep running on this computer.</span>
+              <button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): stems, word timing against your lyric sheet (or a transcription when there is none), and the beat grid" style="{{ prepStyle }}">{{ prepBtnShort }}</button>
+              <label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label>
+              <sc-if value="{{ hasDockNote }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onDockNotice }}" title="{{ dockNoteTitle }}" style="{{ dockNoteStyle }}">{{ dockNote }}</button></sc-if>
+              <sc-if value="{{ hasStems }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-wrap:nowrap;align-items:center;gap:3px;">
+                  <sc-for list="{{ stemChips }}" as="sc" hint-placeholder-count="0">
+                    <button data-id="{{ sc.id }}" sc-camel-on-click="{{ onStemChip }}" title="{{ sc.name }}" style="{{ sc.style }}">{{ sc.sym }}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
             </sc-if>
             <sc-if value="{{ su3 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onStartBeat1 }}" title="Zooms to the 1/16 grid at the top of the song, then waits for your downbeat" style="{{ setB1Style }}">{{ setB1Label }}</button>
@@ -854,7 +862,20 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           
           
           
-        </div><div style="box-sizing: border-box; display: flex; gap: 2px; justify-content: flex-end; align-items: normal; position: static"></div><div ref="{{ scrollRef }}" style="overflow-x:auto;overflow-y:hidden;border:1px solid var(--line);border-radius:12px;background:#0E0B12;position:relative;">
+        </div><div style="box-sizing: border-box; display: flex; gap: 2px; justify-content: flex-end; align-items: normal; position: static"></div><div style="display:flex;align-items:stretch;gap:0;">
+        <sc-if value="{{ hasStemStrip }}" hint-placeholder-val="{{ false }}">
+          <div style="flex:none;width:64px;margin-right:4px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px 0 0 12px;background:#0E0B12;">
+            <div style="height:21px;flex:none;"></div>
+            <sc-for list="{{ stemRows }}" as="sr" hint-placeholder-count="0">
+              <div style="{{ sr.rowStyle }}">
+                <sc-if value="{{ sr.closable }}" hint-placeholder-val="{{ true }}"><button data-id="{{ sr.id }}" sc-camel-on-click="{{ onLaneClose }}" title="Remove from view" style="{{ sr.xStyle }}">✕</button></sc-if>
+                <button data-id="{{ sr.id }}" sc-camel-on-click="{{ onLaneSpeaker }}" title="{{ sr.spkTitle }}" style="{{ sr.spkStyle }}">{{ sr.spk }}</button>
+                <button data-id="{{ sr.id }}" sc-camel-on-click="{{ onLaneSolo }}" title="{{ sr.soloTitle }}" style="{{ sr.soloStyle }}">S</button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+        <div style="flex:1 1 auto;min-width:0;"><div ref="{{ scrollRef }}" style="overflow-x:auto;overflow-y:hidden;border:1px solid var(--line);border-radius:12px;background:#0E0B12;position:relative;">
           <div style="position:relative;width:{{ timelineWidthPx }};min-width:100%;">
             <div sc-camel-on-pointer-down="{{ onLaneSeek }}" style="position:relative;height:20px;border-bottom:1px solid #231C2A;background:#0E0B12;cursor:pointer;">
               <sc-for list="{{ lyricLaneBlocks }}" as="lg" hint-placeholder-count="0">
@@ -891,7 +912,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               </sc-for>
             </div>
           </div>
-        </div>
+        </div></div></div>
         
 
         <!-- ============ TAB 4 · step 3 — J/L cuts + editing pattern per section ============ -->

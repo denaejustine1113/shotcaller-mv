@@ -44,7 +44,7 @@ source ~/.venvs/shotcaller-prep/bin/activate
 python tools/prep/prep.py serve
 ```
 
-Then in the app: Tab 1, step 2, **◔ Stems + word timing**. It sends the song and your
+Then in the app: Tab 1, step 2, **✦ Prep**. It sends the song and your
 lyric sheet, waits, then loads word timing and offers the beat grid. With no lyrics
 pasted, **✴ Transcribe lyrics** uses the same service. Works when the app is opened as
 a local file or on Chrome/Firefox from a hosted page; Safari blocks calls to localhost

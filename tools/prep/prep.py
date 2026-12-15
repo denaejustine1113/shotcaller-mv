@@ -331,8 +331,27 @@ def serve(port=8766, **opts):
             self.end_headers()
 
         def do_GET(self):
-            if self.path.rstrip('/') in ('/pro/health', '/health'):
+            from urllib.parse import urlparse, parse_qs
+            u = urlparse(self.path)
+            if u.path.rstrip('/') in ('/pro/health', '/health'):
                 return self._json(200, {'ok': True, 'service': 'shotcaller-prep'})
+            if u.path.rstrip('/') == '/pro/stem':
+                # stem audio for the app's stem lanes; only files inside DEFAULT_OUT/<job>/stems
+                q = parse_qs(u.query)
+                job, name = (q.get('job') or [''])[0], (q.get('name') or [''])[0]
+                if not re.fullmatch(r'[\w\-]+', job or '') or not re.fullmatch(r'[\w]+', name or ''):
+                    return self._json(400, {'error': 'bad job or stem name'})
+                f = (DEFAULT_OUT / job / 'stems' / (name + '.wav')).resolve()
+                if DEFAULT_OUT.resolve() not in f.parents or not f.is_file():
+                    return self._json(404, {'error': 'no such stem'})
+                data = f.read_bytes()
+                self.send_response(200)
+                self._cors()
+                self.send_header('Content-Type', 'audio/wav')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             self._json(404, {'error': 'not found'})
 
         def do_POST(self):
@@ -355,6 +374,8 @@ def serve(port=8766, **opts):
                 bundle = run(src, fields.get('lyrics', ''), out=out, **o)
                 bundle['song'] = fname
                 bundle['out_dir'] = str(out)
+                bundle['stem_urls'] = {k: 'http://localhost:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
+                                       for k in bundle.get('stems', {})}
                 self._json(200, bundle)
             except Exception as e:  # report to the app instead of dropping the connection
                 log('error:', repr(e))
