@@ -791,7 +791,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           </sc-if>
           <sc-if value="{{ wfIs2 }}" hint-placeholder-val="{{ false }}">
             <sc-if value="{{ t2Micro }}" hint-placeholder-val="{{ true }}">
-              <button sc-camel-on-click="{{ onAutoMicroPending }}" title="Auto-create the micro sections — how this works is still being determined" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(110,139,255,.10);border:1px dashed #6E8BFF;color:#B3C1FF;">✦ Auto create micro sections</button>
+              <button sc-camel-on-click="{{ onAutoMicroPending }}" title="Builds one micro section per lyric section from the word timing: first word start → last word end" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(110,139,255,.10);border:1px dashed #6E8BFF;color:#B3C1FF;">✦ Auto create micro sections</button>
               <button sc-camel-on-click="{{ onGoLyricBounds }}" title="Span each lyric group on the waveform by hand" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#6E8BFF;color:#130F17;border:none;">{{ lbGoLabel }}</button>
               <sc-if value="{{ lbMode }}" hint-placeholder-val="{{ false }}">
                 <button sc-camel-on-click="{{ onDoneLyricBounds }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#0F0C14;border:none;">✓ Done</button>

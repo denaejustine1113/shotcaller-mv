@@ -2628,7 +2628,7 @@ class Component extends DCLogic {
       const cur2 = ((st.subStepT||{})[2]) || 1;
       const pane = t === 2 ? (cur2 === 2 ? 'macro' : 'lyricbounds') : (t >= 3 ? 'cards' : st.activePane);
       return { wfStep: t, activePane: pane };
-    });
+    }, () => this._readySections());
   }
   // ---- Phase-1 sub-steps: each tab walks the user through its own ordered rectangles ----
   onSubStep = (e) => {
@@ -2636,7 +2636,7 @@ class Component extends DCLogic {
     if(t === 1) this.setState({ subStep: n });
     else this.setState(st => ({ subStepT: { ...(st.subStepT||{}), [t]: n }, ...(t === 2 ? { activePane: n === 2 ? 'macro' : 'lyricbounds' } : ((t === 3 || t === 4) ? { activePane: 'cards' } : {})),
       ...(t === 3 && (n === 1 || n === 2) ? { waveKind: 'Lyrical', newSectionKind: 'Lyrical', ...(st.cardMode ? { cardMode: 'Lyrical' } : {}) } : {}),
-      ...(t === 3 && n === 3 ? { waveKind: 'Special', newSectionKind: 'Special', ...(st.cardMode ? { cardMode: 'Special' } : {}) } : {}) }));
+      ...(t === 3 && n === 3 ? { waveKind: 'Special', newSectionKind: 'Special', ...(st.cardMode ? { cardMode: 'Special' } : {}) } : {}) }), () => { if(t === 2) this._readySections(); });
     if(t === 4 && n === 3) this._showMaster('Gap');
   }
   _flash(n){
@@ -8725,7 +8725,57 @@ class Component extends DCLogic {
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
     })[tab] || {})[c] || KEYS;
   }
-  onAutoMicroPending = () => alert('Auto create micro sections is still being built. For now use Manual create micro sections.');
+  // ✦ Auto micro sections from word timing: one micro section per header block of the
+  // saved lyric sheet, first sung word's start → last sung word's end. Words are handed
+  // to blocks in sheet order by word count (the alignment is of these very lines).
+  // Before the first word = Intro, after the last = Outro (word-less, named so).
+  _wordBlockSpans(){
+    const ws = (this._alignment && this._alignment.words) || [];
+    const blocks = this.parseLyrics(this.state.project.meta.lyrics || '').filter(b => b.lines.length);
+    if(!ws.length || !blocks.length) return null;
+    const counts = blocks.map(b => b.lines.reduce((t, l) => t + l.split(/\s+/).filter(Boolean).length, 0));
+    const total = counts.reduce((a, b) => a + b, 0) || 1;
+    // a few extra/missing tokens (contractions, hyphens) are spread proportionally
+    const scale = ws.length / total;
+    let k = 0, acc = 0;
+    return blocks.map((b, i) => {
+      acc += counts[i];
+      const to = i === blocks.length - 1 ? ws.length : Math.min(ws.length, Math.round(acc * scale));
+      const part = ws.slice(k, Math.max(k, to)); k = Math.max(k, to);
+      return part.length ? { label: b.label, start: round3(part[0].start), end: round3(part[part.length - 1].end) } : null;
+    });
+  }
+  _microFromWords(quiet){
+    const spans = this._wordBlockSpans();
+    if(!spans || spans.some(s => !s)){
+      if(!quiet) this._notice(spans ? 'Some lyric sections have no timed words yet. Check the Lyric Transcription page, or use Manual create micro sections.' : 'Micro sections need word timing: upload the audio with the prep service running, save the lyric sheet, then try again.');
+      return false;
+    }
+    const songEnd = round3(this.state.project.duration || spans[spans.length - 1].end);
+    const groups = spans.map(s => ({ id: uid(), start: s.start, end: Math.max(s.end, round3(s.start + 0.05)), locked: false, fromWords: true }));
+    // neighbouring blocks may not overlap: a block ends where the next one's first word starts
+    for(let i = 0; i < groups.length - 1; i++) if(groups[i].end > groups[i+1].start) groups[i].end = groups[i+1].start;
+    if(groups[0].start > 0.05) groups.unshift({ id: uid(), start: 0, end: groups[0].start, locked: false, nameOverride: 'Intro' });
+    const last = groups[groups.length - 1].end;
+    if(songEnd - last > 0.05) groups.push({ id: uid(), start: last, end: songEnd, locked: false, nameOverride: 'Outro' });
+    this.logEvent('auto_micro_from_words');
+    this.updateProject(pr => ({ ...pr, lyricGroups: groups, lyricBoundsSet: true }),
+      () => { this._draw(); this._reflowCardsToGroups(groups); this._syncMacroNames(); this._autoRealign(); });
+    this.setState({ measureWarn: spans.length + ' micro section(s) from your word timing (first word → last word of each lyric section). Check each one, then lock.' });
+    return true;
+  }
+  onAutoMicroPending = async () => {
+    if((this.state.project.lyricGroups || []).length && !await this._ask('Replace the existing micro sections with ones built from the word timing?')) return;
+    this._microFromWords(false);
+  }
+  // Tab 2: micro sections are ready when you arrive; macro sections first appear at step 2.
+  // Never overwrites existing work.
+  _readySections(){
+    const st = this.state, p = st.project;
+    if((st.wfStep || 1) !== 2) return;
+    if(!(p.lyricGroups || []).length){ if(!this._microFromWords(true)) return; }
+    if((((st.subStepT || {})[2]) || 1) === 2 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
+  }
   onMacrosFromLyricSections = async () => {
     const allGs = this._lyricGroups();
     const pickedL = this._checkedIn(allGs);
@@ -8738,8 +8788,10 @@ class Component extends DCLogic {
     // each macro BEGINS on the closest red (bar) line at or LEFT of its micro section's
     // start — so it holds the whole micro section, reaching back to that measure mark
     const starts = [];
+    const beat1 = (this.state.project.beatOffset || 0) > 0.01 ? round3(this.state.project.beatOffset) : 0;
     gs.forEach((g,i) => {
       let t = this._floorBar(g.start);
+      if(i === 0 && t < beat1) t = beat1;   // the Intro starts at Beat 1; before it is the Lead-in
       if(i > 0 && t <= starts[i-1] + 0.05) t = round3(starts[i-1] + (this._barSeconds() || 0.5));
       starts.push(t);
     });
@@ -8773,7 +8825,8 @@ class Component extends DCLogic {
       const bar = this._barSeconds(), off = this.state.project.beatOffset || 0;
       const last = macro0[macro0.length - 1];
       if(bar && last){
-        const ph = bar * 8, phraseEnd = round3(off + Math.floor((songEnd - off) / ph + 1e-6) * ph);
+        // mirror of the Lead-in: whatever plays after the song's last full bar line
+        const phraseEnd = round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar);
         if(phraseEnd > last.start + bar * 0.5 && songEnd - phraseEnd > 0.05){
           last.end = phraseEnd;
           macro0.push({ id: uid(), label: 'Lead-out', type: 'Outro', color: '#6A5E72',
