@@ -752,11 +752,11 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
 
               <label title="Import a .txt / .md lyric sheet" style="{{ dropStyle }}"><span style="font-size:13px;">☷</span><span>{{ lyricDropLabel }}</span><input type="file" accept=".txt,.md,.json" sc-camel-on-change="{{ onImportLyricFile }}" style="display:none;"></label>
               <button sc-camel-on-click="{{ onOpenLyricsModal }}" title="Open the lyric sheet and paste your lyrics" style="{{ pasteBtnStyle }}"><span style="font-size:13px;">✎</span><span>Paste lyrics</span></button>
-              <label title="Load the word-level timing file (words.json) from the Pro transcriber — lip sync cuts then land on real word times" style="{{ pasteBtnStyle }}"><span>{{ alignLabel }}</span><input type="file" accept=".json,application/json" sc-camel-on-change="{{ onLoadAlignment }}" style="display:none;"></label>
+              <label title="Load word timing: prep.json or words.json from tools/prep (WhisperX / stable-ts JSON also works) — lip sync cuts then land on real word times" style="{{ pasteBtnStyle }}"><span>{{ alignLabel }}</span><input type="file" accept=".json,application/json" sc-camel-on-change="{{ onLoadAlignment }}" style="display:none;"></label>
             </sc-if>
             <sc-if value="{{ su2 }}" hint-placeholder-val="{{ false }}">
-              <button disabled title="Splits the song into vocals, drums, bass and other. The clean vocal stem will feed word timing — not built yet" style="flex:none;cursor:not-allowed;border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.08);border:1.5px dashed #B77DFF66;color:#B77DFF;opacity:.85;">◔ Stem separation — coming soon</button>
-              <span style="font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">Placeholder · vocals / drums / bass / other, with the vocal stem feeding word timing</span>
+              <button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): splits stems, aligns your lyric sheet word by word on the dry lead vocal, and detects the beat grid" style="{{ prepStyle }}">{{ prepLabel }}</button>
+              <span style="font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">Drums / bass / other / dry lead vocal · words timed against your lyric sheet · BPM + Beat 1. Needs tools/prep running on this computer.</span>
             </sc-if>
             <sc-if value="{{ su3 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onStartBeat1 }}" title="Zooms to the 1/16 grid at the top of the song, then waits for your downbeat" style="{{ setB1Style }}">{{ setB1Label }}</button>

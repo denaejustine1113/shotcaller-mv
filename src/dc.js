@@ -178,9 +178,22 @@ function fmtDurPad(t){ t = Math.max(0, t||0); const whole = Math.floor(t); const
 // ---------- word-level timing (built in — no separate module file) ----------
 // Accepts the Pro transcriber's words[] and older aligner files: each word may be
 // {word|text, start|t0|start_ms|startMs, end|t1|end_ms|endMs}. Times end up in seconds.
+// Word-timing files come in several shapes: our prep.json / words.json ({ words }),
+// WhisperX ({ word_segments } or { segments[].words }) and stable-ts / faster-whisper
+// ({ segments[].words }). All become { words:[{ word, start, end, conf }] }; words the
+// aligner could not time are counted in `untimed` instead of vanishing silently.
+const SHAKY_CONF = 0.5;
 function normAlignment(data){
-  if(!data || !Array.isArray(data.words)) return data;
+  if(!data || typeof data !== 'object') return data;
+  if(!Array.isArray(data.words)){
+    let src = null;
+    if(Array.isArray(data.word_segments)) src = data.word_segments;
+    else if(Array.isArray(data.segments)) src = data.segments.flatMap(sg => Array.isArray(sg && sg.words) ? sg.words : []);
+    if(!src) return data;
+    data = { ...data, words: src };
+  }
   const num = (v) => (v == null || v === '' || isNaN(Number(v))) ? null : Number(v);
+  let untimed = 0;
   const words = data.words.map(w => {
     if(typeof w === 'string') return null;
     let a = num(w.start), b = num(w.end);
@@ -188,11 +201,15 @@ function normAlignment(data){
     if(a == null && num(w.start_ms != null ? w.start_ms : w.startMs) != null) a = num(w.start_ms != null ? w.start_ms : w.startMs) / 1000;
     if(b == null && num(w.end_ms != null ? w.end_ms : w.endMs) != null) b = num(w.end_ms != null ? w.end_ms : w.endMs) / 1000;
     const text = String(w.word != null ? w.word : (w.text != null ? w.text : '')).trim();
-    if(a == null || b == null || !text) return null;
-    return { ...w, word: text, start: a, end: Math.max(a, b) };
+    if(!text) return null;
+    if(a == null || b == null){ untimed++; return null; }
+    const c = num(w.conf != null ? w.conf : (w.score != null ? w.score : (w.probability != null ? w.probability : w.confidence)));
+    return { ...w, word: text, start: a, end: Math.max(a, b), conf: c };
   }).filter(Boolean).sort((x,y) => x.start - y.start);
-  return { ...data, words };
+  return { ...data, words, untimed: (data.untimed || 0) + untimed };
 }
+// words the aligner was unsure of (low confidence), for the review list
+function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF); }
 class LyricsTimeline {
   constructor(data){ this.words = (normAlignment(data) || {}).words || []; }
   // words overlapping [a,b]; a word cut by the edge is marked with a dash (split-word rule)
@@ -741,10 +758,7 @@ class Component extends DCLogic {
       if(!blob) return null;
       const data = normAlignment(JSON.parse(await blob.text()));
       if(!data || !Array.isArray(data.words) || !data.words.length) return null;
-      const mod = { LyricsTimeline };
-      this._alignment = data;
-      this._timeline = new mod.LyricsTimeline(data);
-      this.setState({ alignInfo: data.words.length + ' words · ' + ((data.meta&&data.meta.model)||'aligned') });
+      await this._storeAlignment(data, { persist: false });
       return data;
     } catch(err){ return null; }
   }
@@ -4093,42 +4107,95 @@ class Component extends DCLogic {
       return { ...p, macro };
     });
   }
-  // ✴ Transcribe lyrics — the browser can't run Whisper, so this asks a local LYRA
-  // service (transcriber.py behind a tiny HTTP wrapper) and falls back to importing the
-  // JSON it produced. Either way the result is stored INSIDE the app and used at once.
-  onTranscribeLyrics = async () => {
-    if(this.state.txBusy) return;
+  // ✴ Local prep service (tools/prep/prep.py serve). The browser can't run Whisper or
+  // the stem models, so this posts the song (and the sung lines of the lyric sheet, when
+  // there are any) to the service on this computer. It returns a prep bundle: words
+  // aligned to the lyrics (or transcribed when there are none), stems on disk, beat grid.
+  // If the service isn't running, offer to load a prep.json made with `prep.py run`.
+  async _callPrep(){
     const blob = await idbGet('current');
-    if(!blob){ alert('Upload the audio first.'); return; }
-    this.setState({ txBusy: true });
+    if(!blob){ this._notice('Upload the audio first.'); return null; }
+    const lines = this.parseLyrics(this.state.project.meta.lyrics || '').flatMap(b => b.lines);
+    const fd = new FormData();
+    fd.append('audio', blob, this.state.project.audioName || 'audio.mp3');
+    fd.append('lyrics', lines.join('\n'));
     try {
-      const fd = new FormData();
-      fd.append('audio', blob, this.state.project.audioName || 'audio.mp3');
       const res = await fetch('http://localhost:8766/pro/transcribe', { method: 'POST', body: fd });
-      if(!res.ok) throw new Error('service responded ' + res.status);
-      const data = await res.json();
-      await this._acceptAlignment(data);
+      const data = await res.json().catch(() => null);
+      if(!res.ok) throw new Error((data && data.error) || ('service responded ' + res.status));
+      return data;
     } catch(err){
-      this.setState({ txBusy: false });
-      if(await this._ask('The Pro transcriber isn\u2019t reachable from here.\n\nRun it on your computer:\n  python pro_audio_service.py transcribe song.wav --lyrics lyrics.txt -o words.json\n\nThen load that words.json now?')){
+      const down = err instanceof TypeError;   // fetch could not connect at all
+      if(await this._ask((down ? 'The prep service isn’t running on this computer.' : 'The prep service hit an error: ' + ((err && err.message) || err)) +
+        '\n\nStart it in a terminal (see tools/prep/README.md):\n  python tools/prep/prep.py serve\n\nor process the song offline:\n  python tools/prep/prep.py run song.wav --lyrics lyrics.txt\n\nLoad a prep.json / words.json file now instead?')){
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = '.json,application/json';
         inp.onchange = () => { const f = inp.files && inp.files[0]; if(f) this.onLoadAlignment({ target: { files: [f], value: '' } }); };
         inp.click();
       }
-      return;
+      return null;
     }
-    this.setState({ txBusy: false });
+  }
+  // no lyric sheet yet: transcribe, then build the sheet and sections from the words
+  onTranscribeLyrics = async () => {
+    if(this.state.txBusy) return;
+    this.setState({ txBusy: true });
+    try {
+      const data = await this._callPrep();
+      if(data) await this._acceptAlignment(data);
+    } finally { this.setState({ txBusy: false }); }
+  }
+  // Tab 1: stems + word timing against the pasted lyrics + beat grid, in one go.
+  // Cards and sections are left alone; only timing data is loaded.
+  onRunPrep = async () => {
+    if(this.state.txBusy) return;
+    if(!(this.state.project.meta.lyrics || '').trim()){ return this.onTranscribeLyrics(); }
+    this.setState({ txBusy: true });
+    try {
+      const data = await this._callPrep();
+      if(data) await this._loadAlignmentData(data, 'prep');
+    } finally { this.setState({ txBusy: false }); }
+  }
+  // keep alignment data in memory + IndexedDB and refresh every label that shows it
+  async _storeAlignment(data, opts){
+    this._alignment = data;
+    this._timeline = new LyricsTimeline(data);
+    if(!(opts && opts.persist === false)){ try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){} }
+    const shaky = shakyWords(data).length;
+    const how = (data.meta && data.meta.model) || 'aligned';
+    this.setState({ hasAlignment: true, alignInfo: data.words.length + (data.words.length === 1 ? ' word' : ' words') + (shaky ? ' · ' + shaky + ' shaky' : '') + ' · ' + how });
+  }
+  _forgetAlignment(){
+    this._alignment = null; this._timeline = null;
+    try { idbDel('alignment'); } catch(err){}
+    this.setState({ hasAlignment: false, alignInfo: '' });
+  }
+  // one line listing the words to double-check (low confidence) and any it couldn't time
+  _alignmentReport(data){
+    const sh = shakyWords(data), parts = [];
+    if(sh.length) parts.push('⚠ ' + sh.length + ' shaky word' + (sh.length === 1 ? '' : 's') + ' to check: ' +
+      sh.slice(0, 12).map(w => '“' + w.word + '” ' + fmtClock(w.start)).join(', ') + (sh.length > 12 ? ' …' : '') + '.');
+    if(data.untimed) parts.push(data.untimed + ' word' + (data.untimed === 1 ? '' : 's') + ' could not be timed (check the lyric sheet matches the song).');
+    return parts.join(' ');
+  }
+  // prep grid → BPM, Beat 1 (first downbeat) and time signature, after asking
+  async _applyGrid(g){
+    if(!g || !g.bpm) return false;
+    const p = this.state.project, bpm = Math.round(g.bpm * 100) / 100, off = round3(g.beat_offset || 0);
+    const same = p.bpm && Math.abs(p.bpm - bpm) < 0.05 && Math.abs((p.beatOffset || 0) - off) < 0.01;
+    if(same) return false;
+    if(p.bpm && !await this._ask('Use the prep beat grid?\n\n' + bpm + ' BPM, Beat 1 at ' + fmtClock(off) + (g.time_sig ? ', ' + g.time_sig : '') +
+      '\n(now: ' + p.bpm + ' BPM, Beat 1 at ' + fmtClock(p.beatOffset || 0) + ')')) return false;
+    await new Promise(r => this.updateProject(q => ({ ...q, bpm, beatOffset: off, beatGridOn: true, ...(g.time_sig ? { timeSig: g.time_sig } : {}) }), r));
+    try { this._draw(); this._realignPeaks(); } catch(err){}
+    return true;
   }
   // shared: take alignment data → store it, build the lyric sheet, map the sections
   async _acceptAlignment(data){
     data = normAlignment(data);
-    if(!data || !Array.isArray(data.words) || !data.words.length){ alert('That transcription had no timed words[].'); return; }
-    const mod = { LyricsTimeline };
-    this._alignment = data;
-    this._timeline = new mod.LyricsTimeline(data);
-    try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){}
-    this.setState({ alignInfo: data.words.length + ' words · ' + ((data.meta && data.meta.model) || 'transcribed') });
+    if(!data || !Array.isArray(data.words) || !data.words.length){ this._notice('That transcription had no timed words.'); return; }
+    await this._storeAlignment(data);
+    await this._applyGrid(data.grid);
     // lyric sheet: prefer the transcriber's own sectioned text, else group by pauses
     let text = (data.formatted_text || '').trim();
     if(!text){
@@ -4145,32 +4212,25 @@ class Component extends DCLogic {
     }
     // straight into sectioning — cards appear under the lyrics
     await this.onLyraSectionMap();
+    const rep = this._alignmentReport(data);
+    if(rep) this.setState({ measureWarn: (this.state.measureWarn ? this.state.measureWarn + ' ' : '') + rep });
   }
-  // ✴ LYRA word-level aligner: load alignment.json, then match each card's time span
-  // to the words that overlap it. Gaps are ignored — only real lyrics populate cards.
-  onLoadAlignment = (e) => {
-    const file = e.target.files && e.target.files[0]; if(!file) return;
-    e.target.value = '';
-    const rd = new FileReader();
-    rd.onload = async () => {
-      let data = null;
-      try { data = JSON.parse(rd.result); } catch(err){ alert('Not valid JSON.'); return; }
-      if(!data || !Array.isArray(data.words)){ alert('Not an alignment file — expected a "words" array from lyrics_aligner.py.'); return; }
-      data = normAlignment(data);
-      if(!data.words.length){ alert('No timed words in that file \u2014 each word needs a start and end.'); return; }
-      try {
-        const mod = { LyricsTimeline };
-        this._alignment = data;
-        try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){}
-        this._timeline = new mod.LyricsTimeline(data);
-        this.logEvent('load_alignment');
-        this.setState({ alignInfo: (data.words.length) + ' words · ' + ((data.meta&&data.meta.model)||'aligned') });
-      } catch(err){ alert('Could not load the timeline module: ' + ((err&&err.message)||err)); }
-    };
-    rd.readAsText(file);
+  // a loaded words.json / prep.json (any supported shape) → alignment + beat grid
+  async _loadAlignmentData(data, how){
+    data = normAlignment(data);
+    const hasWords = data && Array.isArray(data.words) && data.words.length;
+    const hasGrid = data && data.grid && data.grid.bpm;
+    if(!hasWords && !hasGrid){ this._notice('No timed words in that file — expected a prep.json or words.json (each word needs a start and end).'); return; }
+    if(hasWords) await this._storeAlignment(data);
+    const gridDone = hasGrid ? await this._applyGrid(data.grid) : false;
+    this.logEvent(how === 'prep' ? 'prep_service' : 'lyra_alignment_loaded');
+    const st = data.stems && Object.keys(data.stems).length ? ' Stems saved to ' + (data.out_dir || 'the prep folder') + '.' : '';
+    this.setState({ measureWarn: '✴ ' + (hasWords ? 'Word timing loaded — ' + data.words.length + (data.words.length === 1 ? ' word' : ' words') + ((data.meta && data.meta.mode) === 'align' ? ' aligned to your lyric sheet' : '') + '.' : '') +
+      (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + st +
+      (hasWords ? ' Auto Section Map now cross-checks against word timing (Method C), and “Fill lyrics from alignment” can populate every card. ' + this._alignmentReport(data) : '') });
   }
   onAutoFillLyrics = () => {
-    if(!this._timeline){ alert('Load an alignment.json first.'); return; }
+    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ◔ Stems + word timing in Tab 1).'); return; }
     let filled = 0;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => {
       if(s.locked) return s;
@@ -7971,8 +8031,9 @@ class Component extends DCLogic {
       alert('✴ LYRA could not run: ' + ((err && err.message) || err));
     } finally { this.setState({ lyraBusy: false }); }
   }
-  // ✴ LYRA — load a word-level alignment.json (from lyrics_aligner.py). Feeds Method C
-  // of the section detector and auto-populates card lyrics with the split-word dash rule.
+  // ✴ LYRA — load word timing: prep.json / words.json from tools/prep, or a WhisperX /
+  // stable-ts JSON. Feeds Method C of the section detector and auto-populates card
+  // lyrics with the split-word dash rule; a prep.json also carries the beat grid.
   onLoadAlignment = (e) => {
     const file = e.target.files && e.target.files[0]; if(!file) return;
     e.target.value = '';
@@ -7980,23 +8041,15 @@ class Component extends DCLogic {
     rd.onload = async () => {
       let data = null;
       try { data = JSON.parse(rd.result); } catch(err){}
-      if(!data || !Array.isArray(data.words)){ alert('Not a valid alignment.json — expected a "words" array from lyrics_aligner.py.'); return; }
-      data = normAlignment(data);
-      if(!data.words.length){ alert('No timed words in that file \u2014 each word needs a start and end.'); return; }
-      try {
-        const mod = { LyricsTimeline };
-        this._alignment = data;
-        try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){}
-        this._timeline = new mod.LyricsTimeline(data);
-        this.logEvent('lyra_alignment_loaded');
-        this.setState({ hasAlignment: true, measureWarn: '✴ Alignment loaded — ' + data.words.length + ' words. Auto Section Map will now cross-check against word timing (Method C), and “Fill lyrics from alignment” can populate every card.' });
-      } catch(err){ alert('Could not load the timeline module: ' + ((err && err.message) || err)); }
+      if(!data || typeof data !== 'object'){ this._notice('That file isn’t valid JSON.'); return; }
+      try { await this._loadAlignmentData(data, 'file'); }
+      catch(err){ this._notice('Could not load the word timing: ' + ((err && err.message) || err)); }
     };
     rd.readAsText(file);
   }
   // populate every shot card's lyrics from the loaded alignment (dash rule on split words)
   onFillLyricsFromAlignment = () => {
-    if(!this._timeline){ alert('Load an alignment.json first.'); return; }
+    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ◔ Stems + word timing in Tab 1).'); return; }
     const tl = this._timeline;
     this.logEvent('lyra_fill_lyrics');
     let filled = 0, split = 0;
@@ -8284,7 +8337,7 @@ class Component extends DCLogic {
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Stem separation — coming soon.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Start the prep service (python tools/prep/prep.py serve), then press ◔ Stems + word timing.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections, check each fits its lyrics, then lock.', 2: 'Create macro sections, check the edges, then lock.', 3: 'Copy sections to shot cards — as they are, or split into shorter shots.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Check durations, then lock all.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
@@ -8928,6 +8981,7 @@ Return ONLY a JSON array like:
       magic: 'mvp-project', version: 1, savedAt: new Date().toISOString(),
       project: this.state.project,
       novelty: (this._novelty && this._novelty.length) ? { sr: this._noveltySr, data: this._novelty } : null,
+      alignment: this._alignment || await this._restoreAlignment() || null,   // word timing travels with the project
       audio, // embedded so the file alone restores playback — no separate re-upload
     };
     const name = ((this.state.project.meta && this.state.project.meta.title) || 'music-video-plan').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-') || 'music-video-plan';
@@ -8950,6 +9004,9 @@ Return ONLY a JSON array like:
       this._novelty = payload.novelty ? payload.novelty.data : null;
       this._noveltySr = payload.novelty ? payload.novelty.sr : null;
       const proj = this._normalizeProject(payload.project);
+      // word timing belongs to this project's song: load it, or drop the previous song's
+      const al = payload.alignment ? normAlignment(payload.alignment) : null;
+      if(al && Array.isArray(al.words) && al.words.length) await this._storeAlignment(al); else this._forgetAlignment();
       try {
         if(payload.novelty) localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: proj.audioName || '', dur: proj.duration || 0, sr: payload.novelty.sr, data: payload.novelty.data }));
         else localStorage.removeItem('mvp_novelty_v1');
@@ -10164,12 +10221,14 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       hasBoundaryPopup: false,
       laneTopColor: KIND_META['Lyrical'].color, laneBottomColor: KIND_META['Special'].color,
       onJumpToCarved: this.onJumpToCarved,
-      onLoadAlignment: this.onLoadAlignment, onAutoFillLyrics: this.onAutoFillLyrics,
+      onLoadAlignment: this.onLoadAlignment, onAutoFillLyrics: this.onAutoFillLyrics, onRunPrep: this.onRunPrep,
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      hasAlignment: !!this.state.alignInfo,
-      alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '✴ Load alignment.json',
+      alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
+      prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '◔ Stems + word timing',
+      prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.16);border:1.5px solid #B77DFF;color:#E0C8FF;',
+      alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.14)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,
       ...(() => {
         const withLyr = (p.sections||[]).filter(s => (s.lyrics||'').trim());
@@ -10371,7 +10430,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // lyrics
       onAutopilot: this.onAutopilot,
       onLoadAlignment: this.onLoadAlignment, onFillLyricsFromAlignment: this.onFillLyricsFromAlignment,
-      hasAlignment: !!this.state.hasAlignment,
+      hasAlignment: !!(this.state.hasAlignment || this.state.alignInfo),
       onClearMacros: this.onClearMacros,
       onMeasureSections: this.onMeasureSections,
       onLyraSectionMap: this.onLyraSectionMap,
@@ -10394,7 +10453,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const done = [hasAud && hasLyr, false, b1, nGuides > 0];
         const defs = [
           ['Upload audio & lyrics', (hasAud ? fmtClock(p.duration) : 'No track') + ' · ' + (hasLyr ? (p.meta.lyrics||'').split('\n').filter(l=>l.trim()).length + ' lines' : 'no lyrics'), 'Load the master audio file, then paste or import the lyric sheet'],
-          ['Stem separation', 'Coming soon', 'Split the song into vocals, drums, bass and other — the clean vocal stem will feed word timing'],
+          ['Stems + word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : 'Optional · local prep'), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
           ['Beat 1 placement', b1 ? ('Beat 1 @ ' + fmtMs(p.beatOffset)) : (p.bpm ? 'Estimated grid — set it' : 'Set the BPM first'), 'Drop the downbeat; Verse 1 starts there and everything before it is the Intro'],
           ['Beat markers', nGuides ? (nGuides + ' marker set' + (nGuides>1?'s':'')) : 'None added', 'Add marker lines by measures or by time'],
         ];

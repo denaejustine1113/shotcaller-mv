@@ -1,0 +1,79 @@
+# Audio prep: stems, word timing, beat grid
+
+The app can't run audio ML in the browser, so `prep.py` does it on your computer and
+hands the app one file. It runs on the CPU by default; a GPU just makes it faster.
+
+What one run produces (in `~/shotcaller-prep/<song>/`):
+
+| File | What it is |
+|---|---|
+| `stems/drums.wav`, `bass.wav`, `other.wav`, `vocals.wav` | Demucs split |
+| `stems/vocals_lead.wav`, `vocals_backing.wav` | lead vs backing vocals (karaoke model) |
+| `stems/vocals_dry.wav` | lead vocal with reverb / echo removed (what word timing runs on) |
+| `words.json` | every word with start, end and a 0–1 confidence `score` |
+| `grid.json` | BPM, beats, downbeats, Beat 1, time signature (and sections with allin1) |
+| `prep.json` | all of the above in one file: this is what you load in the app |
+
+**Word timing is Whisper.** With a lyric sheet, it *aligns* your words to the dry vocal
+(stable-ts forced alignment), so the words are always yours and only the timing is
+detected. Without a lyric sheet it transcribes. Words under 0.5 confidence show up in the
+app as "shaky" so you can check them. If the sheet is missing an ad-lib or a repeat, the
+words around it get squeezed, so keep the sheet complete.
+
+## Setup on Pop!_OS / Ubuntu (CPU only)
+
+```bash
+sudo apt install python3-venv python3-dev ffmpeg
+python3 -m venv ~/.venvs/shotcaller-prep
+source ~/.venvs/shotcaller-prep/bin/activate
+pip install --upgrade pip
+# CPU-only PyTorch first, otherwise pip pulls ~3 GB of CUDA libraries you can't use
+pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
+pip install -r tools/prep/requirements.txt
+```
+
+The first run downloads the models (about 1–1.5 GB in total) into
+`~/.cache/shotcaller-prep/models` and the Whisper cache. After that it works offline.
+
+## Use it
+
+**From the app (easiest).** Leave this running in a terminal:
+
+```bash
+source ~/.venvs/shotcaller-prep/bin/activate
+python tools/prep/prep.py serve
+```
+
+Then in the app: Tab 1, step 2, **◔ Stems + word timing**. It sends the song and your
+lyric sheet, waits, then loads word timing and offers the beat grid. With no lyrics
+pasted, **✴ Transcribe lyrics** uses the same service. Works when the app is opened as
+a local file or on Chrome/Firefox from a hosted page; Safari blocks calls to localhost
+from https pages, so use the offline route there.
+
+**Offline.** Process the song, then load `prep.json` with **⏱ Load word timing**:
+
+```bash
+python tools/prep/prep.py run song.wav --lyrics lyrics.txt
+```
+
+Lyric sheet headers like `[Chorus]` or `Verse 2:` are skipped automatically.
+
+## Options
+
+| Flag | Default | Notes |
+|---|---|---|
+| `--model` | `auto` | Whisper size. `auto` = `small` on CPU, `large-v3` on a GPU. Alignment needs much less model than transcription; try `medium` if words look off. |
+| `--quality best` | `fast` | Fine-tuned Demucs + BS-RoFormer vocal pass. Cleaner, several times slower on CPU. |
+| `--no-stems` | | Align on the full mix (fast, less accurate under loud music). |
+| `--no-dry` | | Skip lead/backing split and de-reverb. |
+| `--meter 3` | `4` | Beats per bar for downbeats. |
+| `--no-words`, `--no-grid` | | Skip a step. |
+| `--language` | `en` when aligning | Lyric language code. |
+
+Speed on CPU: stems are the slow part. Expect several minutes per song with the default
+`fast` settings on a typical laptop, and much longer with `--quality best`.
+
+## Also accepted by the app
+
+**⏱ Load word timing** also reads WhisperX output (`segments[].words` / `word_segments`)
+and stable-ts / faster-whisper JSON, keeping their confidence scores.

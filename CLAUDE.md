@@ -7,7 +7,8 @@ Music-video shot planner. Started life as a Claude artifact (published single-fi
 - `src/dc.js` — all logic. `class Component extends DCLogic`; `renderVals()` returns every binding the template uses. ~11k lines.
 - `dist/index.html` — the built, self-contained page (runtime + template + logic). This is what you host.
 - `tools/repack2.py` — injects markup + dc.js into an existing bundle (`dist/index.html` is its own template). `tools/shots.js` — seed demo project for tests.
-- `tests/*.js` — Playwright scripts (need `npm i`, then `npx playwright install chromium`). Several older ones are outdated (mask, p3adv, persist, v2); the rest pass.
+- `tools/prep/prep.py` — Python audio prep (stems via audio-separator, Whisper word alignment via stable-ts against the pasted lyrics, librosa/allin1 beat grid). `run` writes `prep.json`; `serve` is the local service on :8766 the app calls (`_callPrep`). See tools/prep/README.md.
+- `tests/*.js` — Playwright scripts (need `npm i`, then `npx playwright install chromium`). `v4.js` currently times out (waits for a "Complete" label); the rest pass. `prep.js` covers word timing + the prep service (mocked).
 
 ## Build
 `./build.sh` — syntax-checks dc.js, then rebuilds `dist/index.html`. Always edit `src/`, never `dist/`.
@@ -31,7 +32,7 @@ Test pattern: build, then `node tests/<name>.js`. Tests grab the component via t
 - Naming rules: no a/b/c suffixes; verses numbered from the lyric sheet; Chorus/Pre-Chorus never numbered (`_normSecName`).
 
 ## Next planned work
-1. Whisper/word timing: aligner script (Demucs vocal stem → stable-ts/faster-whisper forced alignment against the pasted lyrics) writing `words.json`; the app already loads it via "Load word timing" (`normAlignment`, `LyricsTimeline`). Then persist it in the project file, add confidence review, wire into micro boundaries, cut-on-word, split-lyric distribution, vocable → mouth=vocal.
-2. Stem separation step (Tab 1 step 2 is a placeholder).
+1. Word timing follow-ups: the prep script, WhisperX/stable-ts import, confidence (`conf`, `shakyWords`), and saving alignment in `.mvp.json` are done. Still to do: a real review UI for shaky words, wire into micro boundaries, cut-on-word, split-lyric distribution, vocable → mouth=vocal.
+2. Stems in the app: stems are written to disk by tools/prep but not loaded yet (guide lanes under the waveform, beat detection on the drum stem, grid `sections` → macro).
 3. Move from artifact hosting to own domain; replace `sample` calls with a server endpoint.
 4. Optional: auto editing-pattern picker (Intensify / Isolate / Reveal / Opposition) — discussed, not approved.
