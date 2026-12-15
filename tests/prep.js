@@ -29,12 +29,12 @@ const path = require('path');
   r = await pg.evaluate(() => ({ bpm: __inst.state.project.bpm, off: __inst.state.project.beatOffset, n: __inst._alignment.words.length }));
   check('grid applied', r.bpm === 96.5 && r.off === 0.84 && r.n === 1, r);
 
-  // 3. grid differs from current → asks first; Cancel keeps the old grid
-  const p3 = pg.evaluate(() => __inst._applyGrid({ bpm: 120, beat_offset: 1.0 })); await pg.waitForTimeout(300);
-  check('asks before replacing grid', /Use the prep beat grid/.test(await pg.evaluate(() => (__inst.state.dlg || {}).msg || '')), null);
-  await pg.evaluate(() => __inst.onDlgCancel()); await p3;
-  check('cancel keeps grid', await pg.evaluate(() => __inst.state.project.bpm) === 96.5, null);
-
+  // 3. grid differs → applied without asking (prep makes the initial Beat 1); a manual Beat 1 blocks it
+  await pg.evaluate(() => __inst._applyGrid({ bpm: 120, beat_offset: 1.0 }));
+  check('prep grid replaces an auto grid', await pg.evaluate(() => __inst.state.project.bpm === 120 && !__inst.state.dlg), null);
+  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, bpm: 96.5, beatOffset: 0.84, beat1Manual: true }), r)));
+  await pg.evaluate(() => __inst._applyGrid({ bpm: 120, beat_offset: 1.0 }));
+  check('manual Beat 1 is kept', await pg.evaluate(() => __inst.state.project.bpm) === 96.5, null);
   // 4. Tab 1 button → mocked prep service; lyrics sent without section headers
   await pg.locator('button[data-view="timeline"]').evaluate(el => el.click()).catch(() => {});
   await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 1, subStep: 1 })); await pg.waitForTimeout(300);
@@ -46,13 +46,11 @@ const path = require('path');
       meta: { model: 'whisper-small', mode: 'align' }, grid: { bpm: 96.5, beat_offset: 0.84 }, stems: { drums: '/x/drums.wav' }, out_dir: '/home/me/shotcaller-prep/song' }) }); });
   await pg.evaluate(() => __inst.setState({ subStep: 2 })); await pg.waitForTimeout(300);
   const btn = pg.locator('button[title^="Runs the local prep service"]');
+  await pg.waitForFunction(() => !__inst.state.txBusy, null, { timeout: 15000 }).catch(() => {});
   check('stem placeholder replaced by button', await btn.count() === 1 && await pg.locator('text=Stem separation — coming soon').count() === 0, await btn.count());
   await btn.click(); await pg.waitForTimeout(1500);
-  // the upload re-detected a BPM, so the prep grid asks before replacing it
-  check('asks to use prep grid', /Use the prep beat grid/.test(await pg.evaluate(() => (__inst.state.dlg || {}).msg || '')), null);
-  await pg.evaluate(() => __inst.onDlgOk()); await pg.waitForTimeout(500);
   r = await pg.evaluate(() => ({ n: __inst._alignment.words.length, warn: __inst.state.measureWarn, info: __inst.state.alignInfo }));
-  check('service result loaded', r.n === 4 && /Beat grid set to 96.5/.test(r.warn) && /aligned to your lyric sheet/.test(r.warn) && /Stems saved to \/home\/me/.test(r.warn), r);
+  check('service result loaded', r.n === 4 && /aligned to your lyric sheet/.test(r.warn) && /Stems saved to \/home\/me/.test(r.warn), r);
   check('lyrics sent without headers', posted && /hello there\r?\nmy love/.test(posted) && !/\[Verse/.test(posted), posted && posted.slice(-300));
   await pg.evaluate(() => __inst.setState({ subStep: 1 })); await pg.waitForTimeout(200);
   check('Tab 1 label shows word count', await pg.locator('label:has-text("4 words · 1 shaky")').count() === 1, await pg.evaluate(() => __inst.renderVals().alignLabel));

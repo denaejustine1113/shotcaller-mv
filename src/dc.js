@@ -220,7 +220,7 @@ function normAlignment(data){
   return { ...data, words, untimed: (data.untimed || 0) + untimed };
 }
 // words the aligner was unsure of (low confidence), for the review list
-function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF); }
+function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF && !w.approved); }
 class LyricsTimeline {
   constructor(data){ this.words = (normAlignment(data) || {}).words || []; }
   // words overlapping [a,b]; a word cut by the edge is marked with a dash (split-word rule)
@@ -1434,11 +1434,12 @@ class Component extends DCLogic {
       try { localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: file.name, dur: Math.round(buf.duration*100)/100, sr: res.noveltySr, data: res.novelty })); } catch(e){}
       this.updateProject(p => ({
         ...p, duration: buf.duration, audioName: file.name,
-        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true,
+        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, stemNames: [], stemView: { lanes: [], off: {}, solo: null },
         ...(() => { const m = this._detectMeter(res.bpm, res.offset || 0, res.novelty, res.noveltySr); return m ? { timeSig: m.sig, bpm: m.bpm, timeSigAuto: m.sig } : {}; })(),
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
-        if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim()) this._advanceSub(3); });
+        if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim()) this._advanceSub(3);
+        this._autoPrep(); });
     } catch(err){ console.warn('decode failed', err); }
     this.setState({ analyzing: false });
   }
@@ -1984,7 +1985,7 @@ class Component extends DCLogic {
         const base = this.state.project.beatOffset || 0;        // current grid origin
         off = round3(Math.max(0, base + Math.round((off - base) / six) * six));
       }
-      this.updateProject(p => ({ ...p, beatOffset: off }), () => { this._draw(); this._realignPeaks(); });
+      this.updateProject(p => ({ ...p, beatOffset: off, beat1Manual: true }), () => { this._draw(); this._realignPeaks(); });
       {
         const pj = this.state.project;
         const vocalStart = Math.min(...[
@@ -3893,6 +3894,15 @@ class Component extends DCLogic {
       this._mapSnapMacro = JSON.stringify(this.state.project.macro);
       this._draw();
       const ls = this._lyricGroups().filter(g => g.blockIdx != null).length;
+      // with the prep service in play: time the saved lyrics (pass 2) and point at the
+      // Lyric Transcription page instead of closing
+      if(this.state.project.prepJob || this._alignment){
+        this._alignPass2();
+        this.setState({ flashTxPage: true, flashLyrics: false, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'lyrics'),
+          measureWarn: 'Lyrics saved · now check the Lyric Transcription page (\u2192) for word timing.' });
+        if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+        return;
+      }
       this.setState({ showLyricsModal: false,
         measureWarn: 'Lyrics saved · ' + ls + ' lyrical section(s) and ' + (p.macro||[]).length +
           ' macro-section(s) re-titled from the sheet, cards re-timed to their words.' });
@@ -4157,20 +4167,25 @@ class Component extends DCLogic {
   // there are any) to the service on this computer. It returns a prep bundle: words
   // aligned to the lyrics (or transcribed when there are none), stems on disk, beat grid.
   // If the service isn't running, offer to load a prep.json made with `prep.py run`.
-  async _callPrep(){
+  async _callPrep(o){
+    o = o || {};
     const blob = await idbGet('current');
-    if(!blob){ this._notice('Upload the audio first.'); return null; }
-    const lines = this.parseLyrics(this.state.project.meta.lyrics || '').flatMap(b => b.lines);
+    if(!blob){ if(!o.quiet) this._notice('Upload the audio first.'); return null; }
+    const lines = o.noLyrics ? [] : this.parseLyrics(this.state.project.meta.lyrics || '').flatMap(b => b.lines);
     const fd = new FormData();
     fd.append('audio', blob, this.state.project.audioName || 'audio.mp3');
     fd.append('lyrics', lines.join('\n'));
+    if(o.job) fd.append('job', o.job);
+    if(o.grid === false) fd.append('grid', '0');
     try {
       const res = await fetch('http://localhost:8766/pro/transcribe', { method: 'POST', body: fd });
       const data = await res.json().catch(() => null);
       if(!res.ok) throw new Error((data && data.error) || ('service responded ' + res.status));
+      this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepdown') }));
       return data;
     } catch(err){
       const down = err instanceof TypeError;   // fetch could not connect at all
+      if(o.quiet){ if(down) this._pushDock('PREP SERVICE NOT RUNNING — START IT, THEN PRESS ✦ PREP', 'prepdown'); else this._pushDock('PREP ERROR: ' + String((err && err.message) || err).toUpperCase().slice(0, 60), 'prepdown'); return null; }
       if(await this._ask((down ? 'The prep service isn’t running on this computer.' : 'The prep service hit an error: ' + ((err && err.message) || err)) +
         '\n\nStart it in a terminal (see tools/prep/README.md):\n  python tools/prep/prep.py serve\n\nor process the song offline:\n  python tools/prep/prep.py run song.wav --lyrics lyrics.txt\n\nLoad a prep.json / words.json file now instead?')){
         const inp = document.createElement('input');
@@ -4180,6 +4195,44 @@ class Component extends DCLogic {
       }
       return null;
     }
+  }
+  // At audio upload: pass 1 runs on its own (stems + transcription, or alignment when a
+  // lyric sheet is already pasted). Quiet when the service isn't running — the dock says so.
+  _autoPrep = async () => {
+    if(this.state.txBusy) return;
+    const hadLyrics = !!(this.state.project.meta.lyrics || '').trim();
+    this.setState({ txBusy: true, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
+    try {
+      const data = await this._callPrep({ quiet: true });
+      if(!data) return;
+      this._prepJob = data.job || null;
+      await new Promise(r => this.updateProject(p => ({ ...p, prepJob: data.job || null }), r));
+      const al = normAlignment(data);
+      if(al && al.words && al.words.length) await this._storeAlignment(al);
+      await this._applyGrid(data.grid);
+      await this._loadStemsFromPrep(data);
+      if(!hadLyrics && al && al.words && al.words.length){
+        // transcription → lyric sheet to review: lines by pauses, a placeholder header to rename
+        const GAP = 0.9, out = []; let cur = [];
+        al.words.forEach((w, i) => { if(i && w.start - al.words[i-1].end > GAP && cur.length){ out.push(cur.join(' ')); cur = []; } cur.push(w.word); });
+        if(cur.length) out.push(cur.join(' '));
+        await new Promise(r => this.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: '[Verse 1]\n' + out.join('\n') } }), r));
+        this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
+        this.setState({ flashLyrics: true });
+      } else if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+    } finally { this.setState({ txBusy: false }); }
+  }
+  // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
+  // (re-using the stems from pass 1), which fills the Lyric Transcription page.
+  _alignPass2 = async () => {
+    if(this.state.txBusy || !(this.state.project.meta.lyrics || '').trim()) return;
+    this.setState({ txBusy: true, alignPending: true });
+    try {
+      const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
+      if(!data) return;
+      const al = normAlignment(data);
+      if(al && al.words && al.words.length){ await this._storeAlignment(al); this.setState({ flashTxPage: true }); }
+    } finally { this.setState({ txBusy: false, alignPending: false }); }
   }
   // no lyric sheet yet: transcribe, then build the sheet and sections from the words
   onTranscribeLyrics = async () => {
@@ -4232,14 +4285,14 @@ class Component extends DCLogic {
     if(data.untimed) parts.push(data.untimed + ' word' + (data.untimed === 1 ? '' : 's') + ' could not be timed (check the lyric sheet matches the song).');
     return parts.join(' ');
   }
-  // prep grid → BPM, Beat 1 (first downbeat) and time signature, after asking
+  // prep grid → BPM, Beat 1 (first downbeat) and time signature. The prep makes the
+  // INITIAL Beat 1 placement; once Beat 1 has been set by hand (beat1Manual) it never moves it.
   async _applyGrid(g){
     if(!g || !g.bpm) return false;
     const p = this.state.project, bpm = Math.round(g.bpm * 100) / 100, off = round3(g.beat_offset || 0);
+    if(p.beat1Manual) return false;
     const same = p.bpm && Math.abs(p.bpm - bpm) < 0.05 && Math.abs((p.beatOffset || 0) - off) < 0.01;
     if(same) return false;
-    if(p.bpm && !await this._ask('Use the prep beat grid?\n\n' + bpm + ' BPM, Beat 1 at ' + fmtClock(off) + (g.time_sig ? ', ' + g.time_sig : '') +
-      '\n(now: ' + p.bpm + ' BPM, Beat 1 at ' + fmtClock(p.beatOffset || 0) + ')')) return false;
     await new Promise(r => this.updateProject(q => ({ ...q, bpm, beatOffset: off, beatGridOn: true, ...(g.time_sig ? { timeSig: g.time_sig } : {}) }), r));
     try { this._draw(); this._realignPeaks(); } catch(err){}
     return true;
@@ -8247,6 +8300,82 @@ class Component extends DCLogic {
   onLaneClose = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, lanes: v.lanes.filter(x => x !== id), solo: v.solo === id ? null : v.solo })); }
   onLaneSpeaker = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, off: { ...v.off, [id]: !v.off[id] } })); }
   onLaneSolo = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, solo: v.solo === id ? null : id })); }
+  // ---------- Lyric Transcription page (2nd page of the lyric sheet) ----------
+  // Words laid out under the sheet's section headers, line by line (word counts of each
+  // sung line, in order). Shaky words are red. Clicking a word opens the timing popup.
+  _txRows(){
+    const al = this._alignment, words = (al && al.words) || [];
+    const blocks = this.parseLyrics(this.state.project.meta.lyrics || ''), rows = [];
+    const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
+    const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
+      return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 checked' : ''),
+        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.16)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
+    let k = 0;
+    const counted = blocks.reduce((t, b) => t + b.lines.reduce((u, l) => u + l.split(/\s+/).filter(Boolean).length, 0), 0);
+    if(words.length && Math.abs(counted - words.length) <= Math.max(2, words.length * 0.03)){
+      blocks.forEach(b => {
+        rows.push({ isHead: true, head: b.label || b.type || 'Section', words: [] });
+        b.lines.forEach(l => { const n = l.split(/\s+/).filter(Boolean).length; const ws = words.slice(k, k + n).map((w, j) => chip(w, k + j)); k += n; if(ws.length) rows.push({ isHead: false, head: '', words: ws }); });
+      });
+      if(k < words.length) rows.push({ isHead: false, head: '', words: words.slice(k).map((w, j) => chip(w, k + j)) });
+    } else {
+      // transcription not yet matched to the saved sheet: lines by pauses, no headers yet
+      let cur = [];
+      words.forEach((w, i) => { if(i && w.start - words[i-1].end > 0.9 && cur.length){ rows.push({ isHead: false, head: '', words: cur }); cur = []; } cur.push(chip(w, i)); });
+      if(cur.length) rows.push({ isHead: false, head: '', words: cur });
+    }
+    return rows;
+  }
+  onLyrPage = (e) => { const n = Number(e.currentTarget.dataset.p) || 0; this.setState({ lyrPage: n, wordEdit: null, ...(n === 1 ? { flashTxPage: false } : {}) }); }
+  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); this.setState({ wordEdit: this.state.wordEdit === i ? null : i }); }
+  onWordClose = () => this.setState({ wordEdit: null });
+  onWordPlay = (e) => {
+    const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return;
+    const wide = e.currentTarget.dataset.wide === '1';
+    const a = wide && w[i-1] ? w[i-1].start : w[i].start, b = wide && w[i+1] ? w[i+1].end : w[i].end;
+    if(this.marks) delete this.marks.wordplay;
+    this.playRange('wordplay', Math.max(0, a - (wide ? 0 : 0.03)), b + (wide ? 0 : 0.03));
+  }
+  onWordApprove = () => { const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return; w[i].approved = true; this._storeAlignment(this._alignment); this.setState({ wordEdit: null }); }
+  // move the whole word (start + end) by dms milliseconds; it stops 1 ms short of its
+  // neighbours, which never move
+  _nudgeWord(i, dms){
+    const ws = this._alignment && this._alignment.words; if(!ws || !ws[i]) return;
+    const x = ws[i], prev = ws[i-1], next = ws[i+1], GAP = 0.001; let d = dms / 1000;
+    if(d < 0){ let lim = -x.start; if(prev) lim = Math.max(lim, Math.min(0, prev.end + GAP - x.start)); d = Math.max(d, lim); }
+    if(d > 0){ const dur = this.state.project.duration || Infinity; let lim = dur - x.end; if(next) lim = Math.min(lim, Math.max(0, next.start - GAP - x.end)); d = Math.min(d, lim); }
+    if(!d) return;
+    x.start = round3(x.start + d); x.end = round3(x.end + d); x.edited = true; x.approved = true;
+    this._timeline = new LyricsTimeline(this._alignment);
+    this.setState({ wordTick: (this.state.wordTick || 0) + 1 });
+  }
+  onNudgeDown = (e) => {
+    const i = this.state.wordEdit; if(i == null) return;
+    const dir = Number(e.currentTarget.dataset.dir) || 1;
+    this._nudgeWord(i, dir);            // a click = 1 ms
+    this._nudgeStop();
+    // held: after a short pause it keeps going at half real time (2 real ms = 1 ms)
+    const t0 = performance.now(); let done = 1;
+    this._nudgeTimer = setInterval(() => { const held = performance.now() - t0 - 350; if(held <= 0) return; const want = 1 + Math.floor(held / 2); if(want > done){ this._nudgeWord(i, dir * (want - done)); done = want; } }, 20);
+    const up = () => { this._nudgeStop(); this._storeAlignment(this._alignment); };
+    this._nudgeUp = up; window.addEventListener('pointerup', up, { once: true }); window.addEventListener('pointercancel', up, { once: true });
+  }
+  _nudgeStop(){ if(this._nudgeTimer){ clearInterval(this._nudgeTimer); this._nudgeTimer = null; } if(this._nudgeUp){ window.removeEventListener('pointerup', this._nudgeUp); window.removeEventListener('pointercancel', this._nudgeUp); this._nudgeUp = null; } }
+  _txVals(){
+    const page = this.state.lyrPage || 0, al = this._alignment, ws = (al && al.words) || [], i = this.state.wordEdit, w = i != null ? ws[i] : null;
+    const sh = al ? shakyWords(al).length : 0;
+    return {
+      lyrPage0: page === 0, lyrPage1: page === 1, lyrPage0Disp: page === 0 ? 'flex' : 'none', lyrPage1Disp: page === 1 ? 'flex' : 'none',
+      txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : ''),
+      txRows: page === 1 ? this._txRows() : [],
+      txEmpty: page === 1 && !ws.length,
+      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to play or nudge it' : '',
+      txEmptyNote: this.state.txBusy ? 'Working on it\u2026 the prep service is running.' : 'No word timing yet. It fills in after the prep runs (\u2726 Prep in Tab 1 step 2) and you save the lyric sheet.',
+      wordOn: !!w, wordText: w ? w.word : '', wordTimes: w ? fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + '  \u00b7  ' + Math.round((w.end - w.start) * 1000) + ' ms' : '',
+      wordShaky: !!(w && w.conf != null && w.conf < SHAKY_CONF && !w.approved), wordConf: w && w.conf != null ? 'confidence ' + Math.round(w.conf * 100) + '%' : '',
+      onLyrPage: this.onLyrPage, onWordPick: this.onWordPick, onWordClose: this.onWordClose, onWordPlay: this.onWordPlay, onWordApprove: this.onWordApprove, onNudgeDown: this.onNudgeDown,
+    };
+  }
   _stemVals(){
     const ids = (this.state.project.stemNames || []).filter(id => STEM_DEF[id]), v = this._stemView(), mix = this._mix();
     const notes = this.state.dockNotes || [], note = notes[0] || null;
@@ -8827,7 +8956,18 @@ class Component extends DCLogic {
     }
   }
   onOpenLyricsModal = () => this.setState({ showLyricsModal: true });
-  onCloseLyricsModal = () => this.setState({ showLyricsModal: false }, () => {
+  onCloseLyricsModal = async () => {
+    // shaky words left on the Lyric Transcription page → say so before closing
+    if(this._alignment && ((this._alignment.meta || {}).mode !== 'transcribe') && shakyWords(this._alignment).length && !this._txCloseOk){
+      const n = shakyWords(this._alignment).length;
+      const review = await this._ask('\u201cShaky\u201d words exist (' + n + ').\n\nPlease review the Lyric Transcription page (\u2192) to fix or approve the results.\n\nOK = review them now \u00b7 Cancel = close anyway');
+      if(review){ this.setState({ lyrPage: 1, flashTxPage: false }); return; }
+      this._txCloseOk = true;
+    }
+    this._closeLyricsModal();
+  }
+  _closeLyricsModal = () => this.setState({ showLyricsModal: false, lyrPage: 0, wordEdit: null }, () => {
+    this._txCloseOk = false;
     this._afterLyricReview();
     if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim() && this.state.project.duration) this._advanceSub(3);
   });
@@ -10482,7 +10622,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      ...this._stemVals(),
+      ...this._stemVals(), ...this._txVals(),
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
       prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.16);border:1.5px solid #B77DFF;color:#E0C8FF;',

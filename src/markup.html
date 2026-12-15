@@ -2341,13 +2341,24 @@ Hook line here
     <div sc-camel-on-click="{{ onCloseLyricsModal }}" style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;--accent:{{ accent }};--coral:#FFB020;position:fixed;inset:0;z-index:200;background:rgba(14,11,18,.72);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
       <div sc-camel-on-click="{{ onStopProp }}" style="background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:880px;width:100%;height:86vh;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+          <sc-if value="{{ lyrPage1 }}" hint-placeholder-val="{{ false }}">
+            <button data-p="0" sc-camel-on-click="{{ onLyrPage }}" title="Back to the lyric sheet" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:7px 11px;font-size:12px;font-weight:700;">&lt;-- Lyrics</button>
+            <span style="font-size:15px;font-weight:700;letter-spacing:-.01em;">Lyric Transcription</span>
+            <span style="font-size:11px;color:var(--dim);">{{ txNote }}</span>
+          </sc-if>
+          <sc-if value="{{ lyrPage0 }}" hint-placeholder-val="{{ true }}">
           <span style="font-size:15px;font-weight:700;letter-spacing:-.01em;">Lyrics</span>
           <span style="font-size:11px;color:var(--dim);">{{ lyricsModalNote }}</span>
+          </sc-if>
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onToggleVault }}" title="Open the saved lyric sheets" style="{{ vaultToggleStyle }}">🎵 Open vault</button>
-          <button sc-camel-on-click="{{ onSaveLyricsSheet }}" title="Confirm these lyrics — re-titles the lyrical and macro sections from the sheet, re-applies lyrics to every section and shot card, and re-places the draggable macro markers." style="cursor:pointer;background:#3DFFB0;color:#0F0C14;border:none;border-radius:8px;padding:7px 14px;font-size:12px;font-weight:800;">✓ Save changes</button>
+          <sc-if value="{{ lyrPage0 }}" hint-placeholder-val="{{ true }}">
+            <button data-p="1" sc-camel-on-click="{{ onLyrPage }}" title="Word-level timing for every lyric — shaky words in red" style="{{ txArrowStyle }}">Lyric Transcription --&gt;</button>
+          </sc-if>
+          <sc-if value="{{ lyrPage0 }}" hint-placeholder-val="{{ true }}"><button sc-camel-on-click="{{ onToggleVault }}" title="Open the saved lyric sheets" style="{{ vaultToggleStyle }}">🎵 Open vault</button>
+          <button sc-camel-on-click="{{ onSaveLyricsSheet }}" title="Confirm these lyrics — re-titles the lyrical and macro sections from the sheet, re-applies lyrics to every section and shot card, and re-places the draggable macro markers." style="cursor:pointer;background:#3DFFB0;color:#0F0C14;border:none;border-radius:8px;padding:7px 14px;font-size:12px;font-weight:800;">✓ Save changes</button></sc-if>
           <button sc-camel-on-click="{{ onCloseLyricsModal }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;">✕ Close</button>
         </div>
+<div style="display:{{ lyrPage0Disp }};flex:1 1 auto;min-height:0;flex-direction:column;">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
           <input data-field="song" sc-camel-on-change="{{ onMeta }}" sc-camel-default-value="{{ metaSong }}" placeholder="Song title" style="flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);color:var(--txt);font-weight:600;font-size:13px;border-radius:8px;padding:8px 11px;outline:none;">
           <button sc-camel-on-click="{{ onSaveLyrics }}" title="Save this lyric sheet to the vault under the title above" style="flex:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;white-space:nowrap;">⭳ Save to vault</button>
@@ -2384,6 +2395,40 @@ First line…
             </sc-for>
           </div>
         </sc-if>
+        </div>
+        <div style="display:{{ lyrPage1Disp }};flex:1 1 auto;min-height:0;flex-direction:column;">
+          <div style="flex:1 1 auto;min-height:0;overflow-y:auto;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px 16px;">
+            <sc-if value="{{ txEmpty }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px;color:var(--dim);line-height:1.7;">{{ txEmptyNote }}</div></sc-if>
+            <sc-for list="{{ txRows }}" as="tr" hint-placeholder-count="0">
+              <sc-if value="{{ tr.isHead }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#B77DFF;margin:10px 0 6px;">[{{ tr.head }}]</div></sc-if>
+              <div style="display:flex;flex-wrap:wrap;align-items:flex-start;">
+                <sc-for list="{{ tr.words }}" as="tw" hint-placeholder-count="0">
+                  <button data-i="{{ tw.i }}" sc-camel-on-click="{{ onWordPick }}" title="{{ tw.title }}" style="{{ tw.style }}"><span>{{ tw.word }}</span><span style="font-size:8.5px;font-weight:600;opacity:.55;font-family:'JetBrains Mono',monospace;">{{ tw.t }}</span></button>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+          <sc-if value="{{ wordOn }}" hint-placeholder-val="{{ false }}">
+            <div style="flex:none;margin-top:10px;display:flex;flex-direction:column;gap:8px;background:#130F17;border:1px solid #B77DFF;border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.45);">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:15px;font-weight:800;color:var(--txt);">{{ wordText }}</span>
+                <sc-if value="{{ wordShaky }}" hint-placeholder-val="{{ false }}"><span style="font-size:10px;font-weight:800;color:#FF6B8B;letter-spacing:.06em;">SHAKY</span></sc-if>
+                <span style="font-size:10.5px;color:var(--dim);">{{ wordConf }}</span>
+                <div style="flex:1;"></div>
+                <sc-if value="{{ wordShaky }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onWordApprove }}" title="The timing is right — clear the red flag" style="cursor:pointer;background:#3DFFB0;color:#0F0C14;border:none;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:800;">✓ Approve</button></sc-if>
+                <button sc-camel-on-click="{{ onWordClose }}" title="Close" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:7px;width:28px;height:28px;font-size:12px;">✕</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap;">
+                <button sc-camel-on-click="{{ onWordPlay }}" title="Play this word" style="flex:none;cursor:pointer;background:#B77DFF;color:#130F17;border:none;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">▶ Play</button>
+                <button data-wide="1" sc-camel-on-click="{{ onWordPlay }}" title="Play it with the words either side, to check the neighbours too" style="flex:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:7px 10px;font-size:11px;font-weight:700;">▶ With neighbours</button>
+                <div style="flex:1;"></div>
+                <button data-dir="-1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Nudge sooner: click = 1 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">◀ Nudge sooner</button>
+                <span style="flex:none;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--txt);white-space:nowrap;min-width:210px;text-align:center;">{{ wordTimes }}</span>
+                <button data-dir="1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Nudge later: click = 1 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">Nudge later ▶</button>
+              </div>
+            </div>
+          </sc-if>
+        </div>
       </div>
     </div>
   </sc-if>

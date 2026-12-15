@@ -267,7 +267,10 @@ def run(audio, lyrics_text='', out=None, stems=True, dry=True, quality='fast',
     out = Path(out) if out else DEFAULT_OUT / audio.stem
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    st = separate(audio, out, quality=quality, dry=dry) if stems else {}
+    if stems:
+        st = separate(audio, out, quality=quality, dry=dry)
+    else:   # re-use stems from an earlier run in this folder (e.g. the second, lyric-aligned pass)
+        st = {f.stem: str(f) for f in sorted((out / 'stems').glob('*.wav'))} if (out / 'stems').is_dir() else {}
     bundle = {'version': 1, 'song': audio.name, 'stems': st}
 
     if words:
@@ -364,16 +367,24 @@ def serve(port=8766, **opts):
                     return self._json(400, {'error': 'send the song as the "audio" field'})
                 fname, data = files['audio']
                 stem = Path(fname).stem or 'song'
-                out = DEFAULT_OUT / ('%s-%s' % (re.sub(r'[^\w\-]+', '_', stem), time.strftime('%Y%m%d-%H%M%S')))
+                o = dict(opts)
+                job = fields.get('job', '')
+                if job and re.fullmatch(r'[\w\-]+', job) and (DEFAULT_OUT / job / 'stems').is_dir():
+                    out = DEFAULT_OUT / job       # second pass: same song, keep its stems
+                    o['stems'] = False
+                else:
+                    out = DEFAULT_OUT / ('%s-%s' % (re.sub(r'[^\w\-]+', '_', stem), time.strftime('%Y%m%d-%H%M%S')))
                 out.mkdir(parents=True, exist_ok=True)
                 src = out / ('source' + (Path(fname).suffix or '.wav'))
                 src.write_bytes(data)
-                o = dict(opts)
                 if fields.get('stems') == '0':
                     o['stems'] = False
+                if fields.get('grid') == '0':
+                    o['grid'] = False
                 bundle = run(src, fields.get('lyrics', ''), out=out, **o)
                 bundle['song'] = fname
                 bundle['out_dir'] = str(out)
+                bundle['job'] = out.name
                 bundle['stem_urls'] = {k: 'http://localhost:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
                                        for k in bundle.get('stems', {})}
                 self._json(200, bundle)
