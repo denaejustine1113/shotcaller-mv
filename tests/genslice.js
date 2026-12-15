@@ -16,11 +16,14 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   check('no rules popup at load', await pg.locator('[data-grmodal]').count() === 0, null);
   await pg.evaluate(() => __inst.onWfStep({ currentTarget: { dataset: { step: '3' } } })); await pg.waitForTimeout(400);
   check('rules popup on first visit to shot cards', await pg.locator('[data-grmodal]').count() === 1, null);
-  const m = pg.locator('[data-grmodal]'), ins = m.locator('input');
-  await ins.nth(0).fill('Kling 2.1'); await ins.nth(1).fill('5');
+  const m = pg.locator('[data-grmodal]');
+  check('six shot types listed', await m.locator('[data-grrow]').count() === 6, await m.locator('[data-grrow]').count());
+  await m.screenshot({ path: shot('sc-genrules.png') });
+  await m.locator('[data-grrow="lip_words"] input').nth(0).fill('OmniHuman'); await m.locator('[data-grrow="lip_words"] input').nth(1).fill('5');
+  await m.locator('[data-grrow="sp_vocal"] input').nth(1).fill('4');
   await m.locator('button:has-text("Save rules")').click(); await pg.waitForTimeout(300);
   const gr = await pg.evaluate(() => __inst.state.project.genRules);
-  check('rules saved, one model used for both kinds', gr.models.length === 1 && gr.models[0].max === 5 && gr.lip === gr.models[0].id && gr.special === gr.models[0].id, gr);
+  check('rules saved per shot type', gr.types.lip_words.max === 5 && gr.types.lip_words.model === 'OmniHuman' && gr.types.sp_vocal.max === 4 && !gr.types.gap, gr);
   await pg.evaluate(() => __inst.onWfStep({ currentTarget: { dataset: { step: '1' } } })); await pg.evaluate(() => __inst.onWfStep({ currentTarget: { dataset: { step: '3' } } })); await pg.waitForTimeout(300);
   check('popup not repeated', await pg.locator('[data-grmodal]').count() === 0, null);
 
@@ -35,7 +38,7 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
 
   // lock → slice popup → nested pieces
   await pg.locator('[data-cardrow="long"] button[title]').filter({ hasText: /Lock|🔒|🔓/ }).first().click(); await pg.waitForTimeout(400);
-  check('slice popup on lock', await pg.evaluate(() => !!__inst.state.dlg && /Slice it into 3 cards/.test(__inst.state.dlg.msg || '')), await pg.evaluate(() => __inst.state.dlg && __inst.state.dlg.msg));
+  check('slice popup on lock (names the model)', await pg.evaluate(() => !!__inst.state.dlg && /OmniHuman/.test(__inst.state.dlg.msg) && /Slice it into 3 cards/.test(__inst.state.dlg.msg || '')), await pg.evaluate(() => __inst.state.dlg && __inst.state.dlg.msg));
   await pg.evaluate(() => __inst.onDlgOk()); await pg.waitForTimeout(600);
   const kids = await pg.evaluate(() => __inst.state.project.sections.filter(s => s.gp === 'long').sort((a,b)=>a.start-b.start).map(s => ({ a: s.start, b: s.end, l: s.lyrics, k: s.locked })));
   console.log('pieces', JSON.stringify(kids));
@@ -62,8 +65,23 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   if(await pg.evaluate(() => !!__inst.state.dlg)){ await pg.evaluate(() => __inst.onDlgOk()); await pg.waitForTimeout(400); }
   const back = await pg.evaluate(() => { const s = __inst.state.project.sections.find(x => x.id === 'long'); return s && [s.start, s.end, s.locked, __inst.state.project.sections.filter(x => x.gp === 'long').length]; });
   check('undo puts the original back', back && back[0] === 10 && back[1] === 24 && back[2] === false && back[3] === 0, back);
+  // card subtypes: Special and Gap dropdowns; "no sync" moved off lip sync cards
+  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, sections: [...p.sections,
+    { id: 'sp1', kind: 'Special', title: 'Hum', start: 30, end: 36, lyrics: 'mmm', lane: 'top', locked: false },
+    { id: 'gp1', kind: 'Gap', title: 'Skyline', start: 40, end: 44, lyrics: 'ooh', lane: 'bottom', locked: false }] }), r))); await pg.waitForTimeout(300);
+  const spSel = pg.locator('[data-cardrow="sp1"] select[data-field="sub"]'), gpSel = pg.locator('[data-cardrow="gp1"] select[data-field="sub"]');
+  check('special card has its own dropdown', await spSel.count() === 1 && (await spSel.locator('option').allInnerTexts()).join('|') === '🎭 Performing · no singing|〰 Vocalizing · mouth still', await spSel.locator('option').allInnerTexts());
+  check('gap card has its own dropdown', await gpSel.count() === 1 && (await gpSel.locator('option').allInnerTexts()).join('|') === '🎞 B-roll|〰 B-roll · vocalizing, no character', await gpSel.locator('option').allInnerTexts());
+  check('lip sync dropdown has no "no sync"', !(await pg.locator('select[data-field="mouth"]').first().locator('option').allInnerTexts()).some(x => /No sync/.test(x)), null);
+  await spSel.selectOption('vocal_still'); await pg.waitForTimeout(200);
+  check('special vocalizing uses its own rule (4 s)', await pg.evaluate(() => { const s = __inst.state.project.sections.find(x => x.id === 'sp1'); return s.sub === 'vocal_still' && __inst._genRuleFor(s).max === 4; }), null);
+  check('gap has no rule → no limit', await pg.evaluate(() => __inst._genRuleFor(__inst.state.project.sections.find(x => x.id === 'gp1')) === null), null);
+  await pg.evaluate(() => __inst.updateProject(p => ({ ...p, sections: p.sections.map(s => s.id === 'gp1' ? { ...s, kind: 'Lyrical', mouth: 'none' } : s) })));
+  await pg.evaluate(() => __inst._migrateNoSync()); await pg.waitForTimeout(200);
+  check('saved "no sync" lip sync card becomes Special · vocalizing, mouth still', await pg.evaluate(() => { const s = __inst.state.project.sections.find(x => x.id === 'gp1'); return s.kind === 'Special' && s.sub === 'vocal_still'; }), null);
+  await pg.locator('[data-cardrow="sp1"]').scrollIntoViewIfNeeded(); await pg.locator('[data-cardrow="sp1"]').screenshot({ path: shot('sc-special-sub.png') });
   // skipped rules → no size limit
-  await pg.evaluate(() => __inst.updateProject(p => ({ ...p, genRules: { models: [], skipped: true } }))); await pg.waitForTimeout(200);
+  await pg.evaluate(() => __inst.updateProject(p => ({ ...p, genRules: { types: {}, skipped: true } }))); await pg.waitForTimeout(200);
   await pg.locator('[data-cardrow="long"] button[title]').filter({ hasText: /Lock|🔒|🔓/ }).first().click(); await pg.waitForTimeout(400);
   check('no rules → locks at any length', await pg.evaluate(() => __inst.state.project.sections.find(s => s.id === 'long').locked && !__inst.state.dlg), null);
   check('no page errors', !errs.length, errs);

@@ -18,8 +18,8 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   await pg.locator('[data-p2card="' + id + '"] button[data-v="vocal"]').click(); await pg.waitForTimeout(300);
   console.log('after yes', await pg.evaluate(id => { const s = __inst.state.project.sections.find(x => x.id === id); return s.mouth + ' asked=' + s.mouthAsked; }, id), 'flags', await pg.locator('text=Vocalizing?').count());
   console.log('prompt:', await pg.evaluate(id => __inst._buildPrompt(id), id));
-  await pg.locator('[data-p2card="' + id + '"] select[data-field="mouth"]').selectOption('none'); await pg.waitForTimeout(300);
-  console.log('prompt none:', await pg.evaluate(id => __inst._buildPrompt(id), id));
+  await pg.locator('[data-p2card="' + id + '"] select[data-field="mouth"]').selectOption('lip'); await pg.waitForTimeout(300);
+  console.log('prompt lip:', await pg.evaluate(id => __inst._buildPrompt(id), id));
   await pg.locator('button[data-view="timeline"]').evaluate(el => el.click()); await pg.waitForTimeout(600);
   console.log('P1 value', await pg.evaluate(id => document.querySelector('select[data-field="mouth"][data-id="' + id + '"]').value, id));
   console.log('pdf type', await pg.evaluate(() => __inst.renderVals().printGroups.flatMap(g => g.rows.map(r => r.type)).join(',')));

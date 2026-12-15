@@ -823,7 +823,6 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <button sc-camel-on-click="{{ onIdentifyMouth }}" title="Reads every lip sync card's lyrics: sounds like ooh / ahh / la become Vocalizing, cards with no words become No sync, the rest stay synced to words. Cards you already answered are left alone." style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#130F17;border:none;">✦ Identify vocalizing / no-sync cards</button>
               <button data-v="lip" sc-camel-on-click="{{ onMouthAll }}" title="Set every unlocked lip sync card to Synced to words" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid #6E8BFF88;color:#9DB0FF;">All → synced</button>
               <button data-v="vocal" sc-camel-on-click="{{ onMouthAll }}" title="Set every unlocked lip sync card to Vocalizing" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid #3DFFB088;color:#8FFFD4;">All → vocalizing</button>
-              <button data-v="none" sc-camel-on-click="{{ onMouthAll }}" title="Set every unlocked lip sync card to No sync" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">All → no sync</button>
             </sc-if>
             <sc-if value="{{ t3Vocal }}" hint-placeholder-val="{{ false }}">
               <button data-kind="Special" sc-camel-on-click="{{ onGoCardMode }}" title="Ctrl/⌘-click on the waveform to span each special shot" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:none;color:#130F17;background:#FFB020;">{{ cmSpecialLabel }}</button>
@@ -1377,6 +1376,11 @@ Hook line here
                     <sc-if value="{{ s.mouthSel }}" hint-placeholder-val="{{ false }}">
                       <sc-raw-select value="{{ s.mouth }}" data-id="{{ s.id }}" data-field="mouth" sc-camel-on-change="{{ onSectionField }}" title="{{ s.mouthTitle }}" style="{{ s.mouthStyle }}">
                         <sc-for list="{{ s.mouthOptions }}" as="mo"><option value="{{ mo.v }}">{{ mo.label }}</option></sc-for>
+                      </sc-raw-select>
+                    </sc-if>
+                    <sc-if value="{{ s.subSel }}" hint-placeholder-val="{{ false }}">
+                      <sc-raw-select value="{{ s.subVal }}" data-id="{{ s.id }}" data-field="sub" sc-camel-on-change="{{ onSectionField }}" title="{{ s.subTitle }}" style="{{ s.subStyle }}">
+                        <sc-for list="{{ s.subOptions }}" as="so"><option value="{{ so.v }}">{{ so.label }}</option></sc-for>
                       </sc-raw-select>
                     </sc-if>
                     <sc-if value="{{ s.mouthPills }}" hint-placeholder-val="{{ false }}">
@@ -2347,28 +2351,22 @@ Hook line here
   <!-- ============ GENERATION RULES MODAL ============ -->
   <sc-if value="{{ grOpen }}" hint-placeholder-val="{{ false }}">
     <div style="position:fixed;inset:0;z-index:390;background:rgba(14,11,18,.78);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;">
-      <div data-grmodal="1" style="background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:620px;width:100%;padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.55);">
-        <div style="font-size:16px;font-weight:800;color:var(--txt);margin-bottom:4px;">⚙ Generation rules</div>
-        <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:14px;">Optional. Type the video models you'll generate with and the longest shot each one can make. If you add rules, locking a card that's longer than its model's max offers to slice it into shorter cards on the beat. Skip it and cards lock at any length. You can change these any time from ⚙ Generation rules.</div>
-        <div style="display:grid;grid-template-columns:1fr 110px 28px;gap:6px 8px;align-items:center;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:6px;"><span>Model name</span><span>Max shot (s)</span><span></span></div>
-        <sc-for list="{{ grRows }}" as="r" hint-placeholder-count="1">
-          <div style="display:grid;grid-template-columns:1fr 110px 28px;gap:6px 8px;align-items:center;margin-bottom:6px;">
-            <input data-id="{{ r.id }}" data-field="name" value="{{ r.name }}" sc-camel-on-change="{{ onGrField }}" placeholder="e.g. Kling 2.1" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 10px;font-size:13px;outline:none;box-sizing:border-box;width:100%;">
-            <input data-id="{{ r.id }}" data-field="max" value="{{ r.max }}" sc-camel-on-change="{{ onGrField }}" placeholder="10" inputmode="decimal" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 10px;font-size:13px;outline:none;box-sizing:border-box;width:100%;font-family:'JetBrains Mono';">
-            <button data-id="{{ r.id }}" sc-camel-on-click="{{ onGrDel }}" title="Remove this model" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:7px;height:30px;font-size:12px;">✕</button>
+      <div data-grmodal="1" style="background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:720px;width:100%;padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.55);">
+        <div style="font-size:16px;font-weight:800;color:var(--txt);margin-bottom:4px;">⚙ Generation rules <span style="font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.04em;">OPTIONAL</span></div>
+        <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:14px;">For each type of shot, type the video model you'll generate it with and the longest shot that model makes. Locking a card that's longer than its max offers to slice it into shorter cards on the beat. Leave a row empty for no limit, or skip this entirely. You can change it any time from ⚙ Generation rules.</div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) 190px 96px;gap:6px 10px;align-items:center;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:4px;"><span>Shot type</span><span>Model</span><span>Max shot (s)</span></div>
+        <sc-for list="{{ grRows }}" as="r" hint-placeholder-count="6">
+          <div style="{{ r.grpStyle }}">{{ r.grp }}</div>
+          <div data-grrow="{{ r.id }}" style="display:grid;grid-template-columns:minmax(0,1fr) 190px 96px;gap:6px 10px;align-items:center;margin-bottom:5px;">
+            <span style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--txt);line-height:1.35;"><span style="{{ r.dot }}"></span>{{ r.desc }}</span>
+            <input data-id="{{ r.id }}" data-field="model" value="{{ r.model }}" sc-camel-on-change="{{ onGrField }}" placeholder="e.g. Kling 2.1" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 9px;font-size:12.5px;outline:none;box-sizing:border-box;width:100%;">
+            <input data-id="{{ r.id }}" data-field="max" value="{{ r.max }}" sc-camel-on-change="{{ onGrField }}" placeholder="no limit" inputmode="decimal" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 9px;font-size:12.5px;outline:none;box-sizing:border-box;width:100%;font-family:'JetBrains Mono';">
           </div>
         </sc-for>
-        <button sc-camel-on-click="{{ onGrAdd }}" style="cursor:pointer;background:transparent;border:1px dashed var(--line);color:var(--soft);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;margin:2px 0 14px;">＋ Add model</button>
-        <sc-if value="{{ grHasOpts }}" hint-placeholder-val="{{ true }}">
-          <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;color:var(--soft);">
-            <label style="display:flex;align-items:center;gap:8px;">Lip sync cards use
-              <sc-raw-select value="{{ grLip }}" data-field="lip" sc-camel-on-change="{{ onGrPick }}" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 10px;font-size:13px;outline:none;box-sizing:border-box;"><sc-for list="{{ grOpts }}" as="o"><option value="{{ o.v }}">{{ o.label }}</option></sc-for></sc-raw-select></label>
-            <label style="display:flex;align-items:center;gap:8px;">Special + gap cards use
-              <sc-raw-select value="{{ grSpecial }}" data-field="special" sc-camel-on-change="{{ onGrPick }}" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 10px;font-size:13px;outline:none;box-sizing:border-box;"><sc-for list="{{ grOpts }}" as="o"><option value="{{ o.v }}">{{ o.label }}</option></sc-for></sc-raw-select></label>
-          </div>
-        </sc-if>
-        <sc-if value="{{ grHasErr }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#FF6B8B;margin-bottom:10px;">{{ grErr }}</div></sc-if>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <sc-if value="{{ grHasErr }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#FF6B8B;margin:6px 0 4px;">{{ grErr }}</div></sc-if>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+          <button sc-camel-on-click="{{ onGrFillDown }}" title="Copy the first filled row into every empty row" style="cursor:pointer;background:transparent;border:1px dashed var(--line);color:var(--soft);border-radius:8px;padding:7px 12px;font-size:12px;font-weight:700;">⇣ Same for all empty rows</button>
+          <div style="flex:1;"></div>
           <button sc-camel-on-click="{{ onGrSkip }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;">Skip for now</button>
           <button sc-camel-on-click="{{ onGrSave }}" style="cursor:pointer;background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;">Save rules</button>
         </div>
