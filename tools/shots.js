@@ -21,6 +21,7 @@ const proj = {
     { id: 'b4', kind: 'Lyrical', title: 'Bridge', start: 67.5, end: 71, lyrics: 'Give it all give it all', w0: 46, w1: 51, lane: 'top', locked: false },
     { id: 'c2a', kind: 'Lyrical', title: 'Chorus 2', start: 73, end: 80, lyrics: 'We are the fire', lane: 'top', locked: false },
     { id: 'c2b', kind: 'Lyrical', title: 'Chorus 2', start: 80, end: 87, lyrics: 'We are the light', lane: 'top', locked: false }],
+  genRules: { models: [], skipped: true },
   shots: [], macroMerges: [], cardMerges: [], macroSaved: true, macrosComplete: true, lyricSpans: [], lyricBoundsSet: true,
 };
 module.exports = { proj };

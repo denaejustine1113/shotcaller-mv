@@ -178,9 +178,33 @@ function fmtDurPad(t){ t = Math.max(0, t||0); const whole = Math.floor(t); const
 // ---------- word-level timing (built in — no separate module file) ----------
 // Accepts the Pro transcriber's words[] and older aligner files: each word may be
 // {word|text, start|t0|start_ms|startMs, end|t1|end_ms|endMs}. Times end up in seconds.
+// Word-timing files come in several shapes: our prep.json / words.json ({ words }),
+// WhisperX ({ word_segments } or { segments[].words }) and stable-ts / faster-whisper
+// ({ segments[].words }). All become { words:[{ word, start, end, conf }] }; words the
+// aligner could not time are counted in `untimed` instead of vanishing silently.
+const SHAKY_CONF = 0.5;
+// stems from tools/prep: chip symbol + colour (name shows on hover), in display order
+const STEM_DEFS = [
+  { id: 'drums',          name: 'Drums',           sym: '◉', color: '#FF6B6B' },
+  { id: 'bass',           name: 'Bass',            sym: '♩', color: '#FFC24D' },
+  { id: 'other',          name: 'Other (keys, guitars, synths)', sym: '❖', color: '#3DF2C0' },
+  { id: 'vocals',         name: 'All vocals',      sym: '♫', color: '#A97BFF' },
+  { id: 'vocals_lead',    name: 'Lead vocal',      sym: '♪', color: '#FF4FA3' },
+  { id: 'vocals_backing', name: 'Backing vocals',  sym: '♬', color: '#6E8BFF' },
+  { id: 'vocals_dry',     name: 'Dry lead vocal (no reverb)', sym: '◇', color: '#E0C8FF' },
+];
+const STEM_DEF = Object.fromEntries(STEM_DEFS.map(d => [d.id, d]));
 function normAlignment(data){
-  if(!data || !Array.isArray(data.words)) return data;
+  if(!data || typeof data !== 'object') return data;
+  if(!Array.isArray(data.words)){
+    let src = null;
+    if(Array.isArray(data.word_segments)) src = data.word_segments;
+    else if(Array.isArray(data.segments)) src = data.segments.flatMap(sg => Array.isArray(sg && sg.words) ? sg.words : []);
+    if(!src) return data;
+    data = { ...data, words: src };
+  }
   const num = (v) => (v == null || v === '' || isNaN(Number(v))) ? null : Number(v);
+  let untimed = 0;
   const words = data.words.map(w => {
     if(typeof w === 'string') return null;
     let a = num(w.start), b = num(w.end);
@@ -188,11 +212,15 @@ function normAlignment(data){
     if(a == null && num(w.start_ms != null ? w.start_ms : w.startMs) != null) a = num(w.start_ms != null ? w.start_ms : w.startMs) / 1000;
     if(b == null && num(w.end_ms != null ? w.end_ms : w.endMs) != null) b = num(w.end_ms != null ? w.end_ms : w.endMs) / 1000;
     const text = String(w.word != null ? w.word : (w.text != null ? w.text : '')).trim();
-    if(a == null || b == null || !text) return null;
-    return { ...w, word: text, start: a, end: Math.max(a, b) };
+    if(!text) return null;
+    if(a == null || b == null){ untimed++; return null; }
+    const c = num(w.conf != null ? w.conf : (w.score != null ? w.score : (w.probability != null ? w.probability : w.confidence)));
+    return { ...w, word: text, start: a, end: Math.max(a, b), conf: c };
   }).filter(Boolean).sort((x,y) => x.start - y.start);
-  return { ...data, words };
+  return { ...data, words, untimed: (data.untimed || 0) + untimed };
 }
+// words the aligner was unsure of (low confidence), for the review list
+function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF && !w.approved); }
 class LyricsTimeline {
   constructor(data){ this.words = (normAlignment(data) || {}).words || []; }
   // words overlapping [a,b]; a word cut by the edge is marked with a dash (split-word rule)
@@ -538,7 +566,9 @@ function makeZip(files){
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
 }
-const SHOW_PHASES = false;   // flip to true to bring back the Phase 2–4 nav (still in development)
+// shipping Phase 1 only (shot card designation + PDF export). Phases 2–5 stay in the code and come back for
+// development with ?phases=1 or localStorage sc_dev_phases = '1' (the tests for those phases use it).
+const SHOW_PHASES = (() => { try { return /[?&]phases=1\b/.test(location.search) || localStorage.getItem('sc_dev_phases') === '1'; } catch(err){ return false; } })();
 function isLeadBr(m){ return !!m && (!!m.leadIn || /^lead-?\s?(in|out)$/i.test(String(m.label || '').trim())); }
 function round3(n){ return Math.round(n*1000)/1000; }
 // A typed / pasted DURATION: 00:03:250 · 3:250 · 3.25 · 3s 250ms · 06s 000ms · 1m 05s · 250ms
@@ -741,10 +771,7 @@ class Component extends DCLogic {
       if(!blob) return null;
       const data = normAlignment(JSON.parse(await blob.text()));
       if(!data || !Array.isArray(data.words) || !data.words.length) return null;
-      const mod = { LyricsTimeline };
-      this._alignment = data;
-      this._timeline = new mod.LyricsTimeline(data);
-      this.setState({ alignInfo: data.words.length + ' words · ' + ((data.meta&&data.meta.model)||'aligned') });
+      await this._storeAlignment(data, { persist: false });
       return data;
     } catch(err){ return null; }
   }
@@ -758,6 +785,7 @@ class Component extends DCLogic {
       this.audio.playbackRate = this.state.playRate || 1;
       this.audio.addEventListener('ended', () => { this._playUntil = null; this._activeId = null; this.setState({ playing: false, activePlayId: null }); });
       this.setState({ hasAudio: true });
+      this._restoreStems();
       // decode in the background so card playback can be sample-accurate
       setTimeout(() => { this._decodedAudio().catch(() => {}); }, 300);
       // restore the onset-novelty curve (kept in a separate slot, not in the project)
@@ -1332,15 +1360,16 @@ class Component extends DCLogic {
   }
 
   _tick = () => {
+    this._syncStems();
     if(this._liveSecId && this.audio && !this.audio.paused){
       const p = this.state.project;
       const x = [...(p.lyricGroups||[]), ...(p.macro||[]), ...(p.sections||[])].find(q => q.id === this._liveSecId);
       if(x) this._playUntil = x.end; else this._liveSecId = null;
     }
-    if(this.audio){ const v = this.state.volume == null ? 1 : this.state.volume; if(this.audio.volume !== v) this.audio.volume = v; if(this.audio.muted !== !!this.state.muted) this.audio.muted = !!this.state.muted; }
+    if(this.audio){ const v = this.state.volume == null ? 1 : this.state.volume, mu = !!this.state.muted || !this._mix().master; if(this.audio.volume !== v) this.audio.volume = v; if(this.audio.muted !== mu) this.audio.muted = mu; }
     if(this._ws){
       const t = this._wsTime();
-      if(this._ws.gain){ const v = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
+      if(this._ws.gain){ const v = (this.state.muted || !this._mix().master) ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
       if(t >= this._ws.end - 0.001) this._finishWS();
       else { this._setPlayhead(t); if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t); }
     }
@@ -1407,11 +1436,12 @@ class Component extends DCLogic {
       try { localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: file.name, dur: Math.round(buf.duration*100)/100, sr: res.noveltySr, data: res.novelty })); } catch(e){}
       this.updateProject(p => ({
         ...p, duration: buf.duration, audioName: file.name,
-        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true,
+        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, stemNames: [], stemView: { lanes: [], off: {}, solo: null },
         ...(() => { const m = this._detectMeter(res.bpm, res.offset || 0, res.novelty, res.noveltySr); return m ? { timeSig: m.sig, bpm: m.bpm, timeSigAuto: m.sig } : {}; })(),
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
-        if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim()) this._advanceSub(3); });
+        if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim()) this._advanceSub(3);
+        this._autoPrep(); });
     } catch(err){ console.warn('decode failed', err); }
     this.setState({ analyzing: false });
   }
@@ -1546,9 +1576,11 @@ class Component extends DCLogic {
     ctx.clearRect(0,0,wCss,H);
     ctx.fillStyle = '#0E0B12'; ctx.fillRect(0,0,wCss,H);
     const dur = p.duration || 0;
+    // stem lanes: the master keeps the top lane and every stem in view shares the height evenly
+    const stemLanes = this._stems ? this._stemView().lanes : [], laneH = H / (1 + stemLanes.length);
     // lane divider
     ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(wCss, H/2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, laneH/2); ctx.lineTo(wCss, laneH/2); ctx.stroke();
     // beat grid
     if(p.beatGridOn && p.bpm && dur){
       const period = 60 / p.bpm;
@@ -1606,7 +1638,7 @@ class Component extends DCLogic {
     // waveform — grey/uncoloured by default; a region colours in only once the card
     // covering it is locked (completed).
     const peaks = p.peaks || [];
-    const mid = H/2;
+    const mid = laneH/2;
     const acc = this.accent();
     // every section's span is coloured in as soon as it exists (locking shows green on the card bar)
     // pink levels: 1 = plain song · 2 = inside a finished macro section · 3 (darkest) = under a shot card (locked or not)
@@ -1618,7 +1650,7 @@ class Component extends DCLogic {
       // every bar is scaled against the song's loudest point, which reaches 94% of the
       // lane — the wave fills the lane instead of sitting in a thin band
       let pk = 0; for(let i=0;i<peaks.length;i++){ if(peaks[i] > pk) pk = peaks[i]; }
-      const norm = pk > 0 ? (H * 0.94) / pk : H * 0.80;
+      const norm = pk > 0 ? (laneH * 0.94) / pk : laneH * 0.80;
       for(let i=0;i<peaks.length;i++){
         const x = i * bw;
         const h = Math.max(1, peaks[i] * norm);
@@ -1629,6 +1661,20 @@ class Component extends DCLogic {
       }
       ctx.globalAlpha = 1;
     }
+    // stem lanes under the master, each in its chip colour, scaled to its own loudest point
+    stemLanes.forEach((id, k) => {
+      const y0 = laneH * (k + 1), st = this._stems[id], def = STEM_DEF[id] || { color: '#BFB0C4' };
+      ctx.fillStyle = '#0B0910'; ctx.fillRect(0, y0, wCss, laneH);
+      ctx.strokeStyle = def.color + '66'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(wCss, y0 + 0.5); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(0, y0 + laneH/2); ctx.lineTo(wCss, y0 + laneH/2); ctx.stroke();
+      const sp = (st && st.peaks) || []; if(!sp.length || !dur) return;
+      let pk = 0; for(let i = 0; i < sp.length; i++) if(sp[i] > pk) pk = sp[i];
+      const norm = pk > 0 ? (laneH * 0.9) / pk : 0, bw = wCss / sp.length, m = y0 + laneH/2;
+      const quiet = !this._mix()[id];
+      ctx.fillStyle = def.color; ctx.globalAlpha = quiet ? 0.3 : 0.85;
+      for(let i = 0; i < sp.length; i++){ const h = Math.max(1, sp[i] * norm); ctx.fillRect(i * bw, m - h/2, Math.max(0.6, bw*0.8), h); }
+      ctx.globalAlpha = 1;
+    });
     // auto-slice guides — hierarchy: taller + bolder = higher structural level.
     // beat = short/thin (micro-grid), bar = mid, 8/16-bar phrase = full-height/boldest.
     if(dur){
@@ -1941,7 +1987,7 @@ class Component extends DCLogic {
         const base = this.state.project.beatOffset || 0;        // current grid origin
         off = round3(Math.max(0, base + Math.round((off - base) / six) * six));
       }
-      this.updateProject(p => ({ ...p, beatOffset: off }), () => { this._draw(); this._realignPeaks(); });
+      this.updateProject(p => ({ ...p, beatOffset: off, beat1Manual: true }), () => { this._draw(); this._realignPeaks(); });
       {
         const pj = this.state.project;
         const vocalStart = Math.min(...[
@@ -2269,12 +2315,14 @@ class Component extends DCLogic {
     return { ...p, macro: p.macro.map(m => (!picked.length || picked.includes(m.id)) ? { ...m, locked: !anyLocked } : m) };
   });
   onUnlockAllCards = () => { if(this._needChecks('cards', 'lock')) return; this._lockCards(); }
-  _lockCards = () => this.updateProject(p => {
-    const picked = this._checkedIn(p.sections||[]);
-    const scope = picked.length ? p.sections.filter(s => picked.includes(s.id)) : p.sections;
-    const anyLocked = scope.some(s => s.locked);
-    return { ...p, sections: p.sections.map(s => (!picked.length || picked.includes(s.id)) ? { ...s, locked: !anyLocked } : s) };
-  });
+  _lockCards = async () => {
+    const p0 = this.state.project, picked0 = this._checkedIn(p0.sections||[]);
+    const scope0 = picked0.length ? p0.sections.filter(s => picked0.includes(s.id)) : p0.sections;
+    const anyLocked = scope0.some(s => s.locked);
+    // locking: cards over their model's max are sliced first (or left unlocked)
+    const fit = anyLocked ? null : new Set(await this._lockGate(scope0.map(s => s.id), true));
+    this.updateProject(p => ({ ...p, sections: p.sections.map(s => (!picked0.length || picked0.includes(s.id)) && (anyLocked || fit.has(s.id)) ? { ...s, locked: !anyLocked } : s) }));
+  }
   _onEdgeMove = (e) => {
     if(!this._edge || this._edge.locked) return; // locked: no resizing, arm-only
     if(Math.abs(e.clientX - this._edgeDownX) > 4 || Math.abs(e.clientY - this._edgeDownY) > 4) this._edgeMoved = true;
@@ -2392,10 +2440,13 @@ class Component extends DCLogic {
     return out;
   }
   maxLockSeconds(){ const v = this.props.maxLockSeconds; if(v==null || v==='Off' || v==='off') return 0; const n = parseFloat(v); return isNaN(n) ? 0 : n; }
-  onToggleLock = (e) => {
+  onToggleLock = async (e) => {
     this.logEvent('lock_card_toggle');
     const id = e.currentTarget.dataset.id;
-    const s = this.state.project.sections.find(x => x.id === id); if(!s) return;
+    const s0 = this.state.project.sections.find(x => x.id === id); if(!s0) return;
+    // too long for its model (⚙ Generation rules): slice on the beat instead of locking
+    if(!s0.locked && this._overMax(s0)){ await this._lockGate([id], true); return; }
+    const s = s0;
     const max = this.maxLockSeconds();
     if(!s.locked && max > 0 && (s.end - s.start) > max) return; // auto-deny: too long
     // Gap cards can't lock until sliced down near the average section size
@@ -2584,7 +2635,7 @@ class Component extends DCLogic {
       const cur2 = ((st.subStepT||{})[2]) || 1;
       const pane = t === 2 ? (cur2 === 2 ? 'macro' : 'lyricbounds') : (t >= 3 ? 'cards' : st.activePane);
       return { wfStep: t, activePane: pane };
-    });
+    }, () => { this._readySections(); if(t === 3 && !this.state.project.genRules && !this.state.grOpen) this.onOpenGenRules(); });
   }
   // ---- Phase-1 sub-steps: each tab walks the user through its own ordered rectangles ----
   onSubStep = (e) => {
@@ -2592,7 +2643,7 @@ class Component extends DCLogic {
     if(t === 1) this.setState({ subStep: n });
     else this.setState(st => ({ subStepT: { ...(st.subStepT||{}), [t]: n }, ...(t === 2 ? { activePane: n === 2 ? 'macro' : 'lyricbounds' } : ((t === 3 || t === 4) ? { activePane: 'cards' } : {})),
       ...(t === 3 && (n === 1 || n === 2) ? { waveKind: 'Lyrical', newSectionKind: 'Lyrical', ...(st.cardMode ? { cardMode: 'Lyrical' } : {}) } : {}),
-      ...(t === 3 && n === 3 ? { waveKind: 'Special', newSectionKind: 'Special', ...(st.cardMode ? { cardMode: 'Special' } : {}) } : {}) }));
+      ...(t === 3 && n === 3 ? { waveKind: 'Special', newSectionKind: 'Special', ...(st.cardMode ? { cardMode: 'Special' } : {}) } : {}) }), () => { if(t === 2) this._readySections(); });
     if(t === 4 && n === 3) this._showMaster('Gap');
   }
   _flash(n){
@@ -2697,6 +2748,7 @@ class Component extends DCLogic {
   _t4(){
     const t = this.state.project.t4 || {};
     return { lipRoute: t.lipRoute || 'omnihuman', energyScaled: t.energyScaled !== false, snapBeats: t.snapBeats !== false,
+      handleSec: t.handleSec != null ? t.handleSec : 1, leadIn: t.leadIn !== false,
       caps: { omnihuman: 30, kling_latentsync: 10, kling_i2v: 10, ...(t.caps || {}) }, minShotF: t.minShotF || 12 };
   }
   _setT4(patch){ this.updateProject(p => ({ ...p, t4: { ...(p.t4 || {}), ...patch } })); }
@@ -2788,9 +2840,11 @@ class Component extends DCLogic {
     }, 60);
   }
   onT4Profile = async () => { const n = await this._profileGaps(); this.setState({ measureWarn: n ? ('Re-read ' + n + ' gap(s).') : 'No unlocked Gap cards to read — fill the gaps first.' }); }
-  onT4LockGaps = () => {
+  onT4LockGaps = async () => {
     let n = 0;
-    this.updateProject(p => ({ ...p, sections: p.sections.map(s => (!s.undated && !s.locked && (s.kind === 'Gap' || s.kind === 'Undesignated') && s.end - s.start > 0.02) ? (n++, { ...s, locked: true, pending: false }) : s) }),
+    const isGap = (s) => !s.undated && !s.locked && (s.kind === 'Gap' || s.kind === 'Undesignated') && s.end - s.start > 0.02;
+    const fit = new Set(await this._lockGate(this.state.project.sections.filter(isGap).map(s => s.id), true));
+    this.updateProject(p => ({ ...p, sections: p.sections.map(s => (isGap(s) && fit.has(s.id)) ? (n++, { ...s, locked: true, pending: false }) : s) }),
       () => { this._draw(); this.setState({ measureWarn: n ? ('Locked ' + n + ' gap slice' + (n === 1 ? '' : 's') + '.') : 'Every gap slice is already locked.' }); });
   }
   onT4Toggle = (e) => { const k = e.currentTarget.dataset.k; const cur = this._t4(); this._setT4({ [k]: !cur[k] }); }
@@ -2842,8 +2896,23 @@ class Component extends DCLogic {
       if(s.lCut || s.lEnd || s.jlCut){ const f = s.lFrames != null ? s.lFrames : Math.max(1, Math.round((o.l || 0.25) * fps));
         h[s.id].headFrames = Math.max(h[s.id].headFrames, f); if(secs[i-1]) h[secs[i-1].id].tailFrames = Math.max(h[secs[i-1].id].tailFrames, f); }
     });
+    // generation handles (extra length either side, so the edit can slide to the beat and
+    // trim late-clip drift) and the lip-sync lead-in (the vocal slice starts one full beat
+    // before the first sung word, so the mouth opens naturally). Clamped to the song.
+    const S = this._t4(), p = this.state.project, dur = p.duration || Infinity, beatSec = p.bpm ? 60 / p.bpm : 0;
+    const words = (this._alignment && this._alignment.words) || [];
+    secs.forEach(s => {
+      const x = h[s.id]; let head = S.handleSec || 0, tail = S.handleSec || 0;
+      if(S.leadIn && s.kind === 'Lyrical' && beatSec){
+        const w = words.find(w => w.start >= s.start - 0.02 && w.start < s.end);
+        head = Math.max(head, w ? beatSec - (w.start - s.start) : beatSec);
+      }
+      x.headFrames = Math.min(Math.max(x.headFrames, Math.ceil(Math.max(0, head) * fps - 1e-6)), Math.floor(s.start * fps));
+      x.tailFrames = Math.min(Math.max(x.tailFrames, Math.ceil(tail * fps - 1e-6)), isFinite(dur) ? Math.max(0, Math.floor((dur - s.end) * fps)) : Infinity);
+    });
     return h;
   }
+  onT4Handle = () => { const cur = this._t4().handleSec, steps = [0, 0.5, 1, 1.5, 2]; const i = steps.indexOf(cur); this._setT4({ handleSec: steps[(i + 1) % steps.length] }); }
   // ---- step 4 · route + preflight + export ----
   onT4LipRoute = (e) => this._setT4({ lipRoute: e.target.value });
   onT4Cap = (e) => { const r = e.currentTarget.dataset.route, v = parseFloat(e.target.value); if(!(v > 0)) return; this._setT4({ caps: { ...this._t4().caps, [r]: v } }); }
@@ -2860,7 +2929,8 @@ class Component extends DCLogic {
     for(let i=0;i<secs.length;i++){
       const s = secs[i], route = this._routeOf(s), dF = F(s.end) - F(s.start);
       if(dF <= 0) add(errors, s, 'Has no length.');
-      if(!route) add(errors, s, 'Undesignated — make it Lip sync, Special or Gap so it has a render route.');
+      if(!SHOW_PHASES){ const r = this._overMax(s); if(r) add(errors, s, 'Is ' + fmtMs(s.end - s.start) + ' — longer than ' + r.name + '’s ' + r.max + 's max. Lock it to slice it on the beat.'); }
+      else if(!route) add(errors, s, 'Undesignated — make it Lip sync, Special or Gap so it has a render route.');
       else { const capF = Math.floor((S.caps[route] || 0) * fps); if(capF && dF > capF) add(errors, s, 'Is ' + fmtMs(dF / fps) + ' — longer than the ' + S.caps[route] + 's cap for ' + ROUTE_LABEL[route] + '. Slice it.'); }
       if(i > 0 && s.start < secs[i-1].end - 0.001) add(errors, s, 'Overlaps card #' + num[secs[i-1].id] + '.');
       if(dF > 0 && dF < S.minShotF) add(warnings, s, 'Only ' + dF + ' frames long.');
@@ -2871,8 +2941,8 @@ class Component extends DCLogic {
     else unlocked.forEach(s => add(warnings, s, 'Not locked yet.'));
     const cov = (() => { const dur = p.duration || 0; let cur = 0, gap = 0; for(const s of secs){ if(s.start > cur + 0.5) gap += s.start - cur; cur = Math.max(cur, s.end); } if(dur - cur > 0.5) gap += dur - cur; return gap; })();
     if(cov > 0.5) add(errors, null, round3(cov) + 's of the song has no card — run step 1 (Fill gaps).');
-    if(fps !== 24) add(warnings, null, 'Project is at ' + fps + ' fps; your DF26 renders are 24 fps, so frame counts won’t line up.');
-    if(!p.bpm) add(warnings, null, 'No BPM — the pipeline gets no beat grid.');
+    if(SHOW_PHASES && fps !== 24) add(warnings, null, 'Project is at ' + fps + ' fps; your DF26 renders are 24 fps, so frame counts won’t line up.');
+    if(SHOW_PHASES && !p.bpm) add(warnings, null, 'No BPM — the pipeline gets no beat grid.');
     return { errors, warnings, secs, num };
   }
   _t4Payload(){
@@ -3834,6 +3904,15 @@ class Component extends DCLogic {
       this._mapSnapMacro = JSON.stringify(this.state.project.macro);
       this._draw();
       const ls = this._lyricGroups().filter(g => g.blockIdx != null).length;
+      // with the prep service in play: time the saved lyrics (pass 2) and point at the
+      // Lyric Transcription page instead of closing
+      if(this.state.project.prepJob || this._alignment){
+        this._alignPass2();
+        this.setState({ flashTxPage: true, flashLyrics: false, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'lyrics'),
+          measureWarn: 'Lyrics saved · now check the Lyric Transcription page (\u2192) for word timing.' });
+        if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+        return;
+      }
       this.setState({ showLyricsModal: false,
         measureWarn: 'Lyrics saved · ' + ls + ' lyrical section(s) and ' + (p.macro||[]).length +
           ' macro-section(s) re-titled from the sheet, cards re-timed to their words.' });
@@ -4093,42 +4172,147 @@ class Component extends DCLogic {
       return { ...p, macro };
     });
   }
-  // ✴ Transcribe lyrics — the browser can't run Whisper, so this asks a local LYRA
-  // service (transcriber.py behind a tiny HTTP wrapper) and falls back to importing the
-  // JSON it produced. Either way the result is stored INSIDE the app and used at once.
-  onTranscribeLyrics = async () => {
-    if(this.state.txBusy) return;
+  // ✴ Local prep service (tools/prep/prep.py serve). The browser can't run Whisper or
+  // the stem models, so this posts the song (and the sung lines of the lyric sheet, when
+  // there are any) to the service on this computer. It returns a prep bundle: words
+  // aligned to the lyrics (or transcribed when there are none), stems on disk, beat grid.
+  // If the service isn't running, offer to load a prep.json made with `prep.py run`.
+  async _callPrep(o){
+    o = o || {};
     const blob = await idbGet('current');
-    if(!blob){ alert('Upload the audio first.'); return; }
-    this.setState({ txBusy: true });
+    if(!blob){ if(!o.quiet) this._notice('Upload the audio first.'); return null; }
+    const lines = o.noLyrics ? [] : this.parseLyrics(this.state.project.meta.lyrics || '').flatMap(b => b.lines);
+    const fd = new FormData();
+    fd.append('audio', blob, this.state.project.audioName || 'audio.mp3');
+    fd.append('lyrics', lines.join('\n'));
+    if(o.job) fd.append('job', o.job);
+    if(o.grid === false) fd.append('grid', '0');
     try {
-      const fd = new FormData();
-      fd.append('audio', blob, this.state.project.audioName || 'audio.mp3');
       const res = await fetch('http://localhost:8766/pro/transcribe', { method: 'POST', body: fd });
-      if(!res.ok) throw new Error('service responded ' + res.status);
-      const data = await res.json();
-      await this._acceptAlignment(data);
+      const data = await res.json().catch(() => null);
+      if(!res.ok) throw new Error((data && data.error) || ('service responded ' + res.status));
+      this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepdown') }));
+      return data;
     } catch(err){
-      this.setState({ txBusy: false });
-      if(await this._ask('The Pro transcriber isn\u2019t reachable from here.\n\nRun it on your computer:\n  python pro_audio_service.py transcribe song.wav --lyrics lyrics.txt -o words.json\n\nThen load that words.json now?')){
+      const down = err instanceof TypeError;   // fetch could not connect at all
+      if(o.quiet){ if(down) this._pushDock('PREP SERVICE NOT RUNNING — START IT, THEN PRESS ✦ PREP', 'prepdown'); else this._pushDock('PREP ERROR: ' + String((err && err.message) || err).toUpperCase().slice(0, 60), 'prepdown'); return null; }
+      if(await this._ask((down ? 'The prep service isn’t running on this computer.' : 'The prep service hit an error: ' + ((err && err.message) || err)) +
+        '\n\nStart it in a terminal (see tools/prep/README.md):\n  python tools/prep/prep.py serve\n\nor process the song offline:\n  python tools/prep/prep.py run song.wav --lyrics lyrics.txt\n\nLoad a prep.json / words.json file now instead?')){
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = '.json,application/json';
         inp.onchange = () => { const f = inp.files && inp.files[0]; if(f) this.onLoadAlignment({ target: { files: [f], value: '' } }); };
         inp.click();
       }
-      return;
+      return null;
     }
-    this.setState({ txBusy: false });
+  }
+  // At audio upload: pass 1 runs on its own (stems + transcription, or alignment when a
+  // lyric sheet is already pasted). Quiet when the service isn't running — the dock says so.
+  _autoPrep = async () => {
+    if(this.state.txBusy) return;
+    const hadLyrics = !!(this.state.project.meta.lyrics || '').trim();
+    this.setState({ txBusy: true, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
+    try {
+      const data = await this._callPrep({ quiet: true });
+      if(!data) return;
+      this._prepJob = data.job || null;
+      await new Promise(r => this.updateProject(p => ({ ...p, prepJob: data.job || null }), r));
+      const al = normAlignment(data);
+      if(al && al.words && al.words.length) await this._storeAlignment(al);
+      await this._applyGrid(data.grid);
+      await this._loadStemsFromPrep(data);
+      if(!hadLyrics && al && al.words && al.words.length){
+        // transcription → lyric sheet to review: lines by pauses, a placeholder header to rename
+        const GAP = 0.9, out = []; let cur = [];
+        al.words.forEach((w, i) => { if(i && w.start - al.words[i-1].end > GAP && cur.length){ out.push(cur.join(' ')); cur = []; } cur.push(w.word); });
+        if(cur.length) out.push(cur.join(' '));
+        await new Promise(r => this.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: '[Verse 1]\n' + out.join('\n') } }), r));
+        this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
+        this.setState({ flashLyrics: true });
+      } else if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+    } finally { this.setState({ txBusy: false }); }
+  }
+  // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
+  // (re-using the stems from pass 1), which fills the Lyric Transcription page.
+  _alignPass2 = async () => {
+    if(this.state.txBusy || !(this.state.project.meta.lyrics || '').trim()) return;
+    this.setState({ txBusy: true, alignPending: true });
+    try {
+      const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
+      if(!data) return;
+      const al = normAlignment(data);
+      if(al && al.words && al.words.length){ await this._storeAlignment(al); this.setState({ flashTxPage: true }); }
+    } finally { this.setState({ txBusy: false, alignPending: false }); }
+  }
+  // no lyric sheet yet: transcribe, then build the sheet and sections from the words
+  onTranscribeLyrics = async () => {
+    if(this.state.txBusy) return;
+    this.setState({ txBusy: true });
+    try {
+      const data = await this._callPrep();
+      if(data){
+        await this._acceptAlignment(data);
+        const n = await this._loadStemsFromPrep(data);
+        // review the transcribed lyrics first; the stems notice follows once that's done
+        this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
+        this.setState({ flashLyrics: true });
+      }
+    } finally { this.setState({ txBusy: false }); }
+  }
+  // Tab 1: stems + word timing against the pasted lyrics + beat grid, in one go.
+  // Cards and sections are left alone; only timing data is loaded.
+  onRunPrep = async () => {
+    if(this.state.txBusy) return;
+    if(!(this.state.project.meta.lyrics || '').trim()){ return this.onTranscribeLyrics(); }
+    this.setState({ txBusy: true });
+    try {
+      const data = await this._callPrep();
+      if(data){
+        await this._loadAlignmentData(data, 'prep');
+        if(await this._loadStemsFromPrep(data)) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+      }
+    } finally { this.setState({ txBusy: false }); }
+  }
+  // keep alignment data in memory + IndexedDB and refresh every label that shows it
+  async _storeAlignment(data, opts){
+    this._alignment = data;
+    this._timeline = new LyricsTimeline(data);
+    if(!(opts && opts.persist === false)){ try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){} }
+    const shaky = shakyWords(data).length;
+    const how = (data.meta && data.meta.model) || 'aligned';
+    this.setState({ hasAlignment: true, alignInfo: data.words.length + (data.words.length === 1 ? ' word' : ' words') + (shaky ? ' · ' + shaky + ' shaky' : '') + ' · ' + how });
+  }
+  _forgetAlignment(){
+    this._alignment = null; this._timeline = null;
+    try { idbDel('alignment'); } catch(err){}
+    this.setState({ hasAlignment: false, alignInfo: '' });
+  }
+  // one line listing the words to double-check (low confidence) and any it couldn't time
+  _alignmentReport(data){
+    const sh = shakyWords(data), parts = [];
+    if(sh.length) parts.push('⚠ ' + sh.length + ' shaky word' + (sh.length === 1 ? '' : 's') + ' to check: ' +
+      sh.slice(0, 12).map(w => '“' + w.word + '” ' + fmtClock(w.start)).join(', ') + (sh.length > 12 ? ' …' : '') + '.');
+    if(data.untimed) parts.push(data.untimed + ' word' + (data.untimed === 1 ? '' : 's') + ' could not be timed (check the lyric sheet matches the song).');
+    return parts.join(' ');
+  }
+  // prep grid → BPM, Beat 1 (first downbeat) and time signature. The prep makes the
+  // INITIAL Beat 1 placement; once Beat 1 has been set by hand (beat1Manual) it never moves it.
+  async _applyGrid(g){
+    if(!g || !g.bpm) return false;
+    const p = this.state.project, bpm = Math.round(g.bpm * 100) / 100, off = round3(g.beat_offset || 0);
+    if(p.beat1Manual) return false;
+    const same = p.bpm && Math.abs(p.bpm - bpm) < 0.05 && Math.abs((p.beatOffset || 0) - off) < 0.01;
+    if(same) return false;
+    await new Promise(r => this.updateProject(q => ({ ...q, bpm, beatOffset: off, beatGridOn: true, ...(g.time_sig ? { timeSig: g.time_sig } : {}) }), r));
+    try { this._draw(); this._realignPeaks(); } catch(err){}
+    return true;
   }
   // shared: take alignment data → store it, build the lyric sheet, map the sections
   async _acceptAlignment(data){
     data = normAlignment(data);
-    if(!data || !Array.isArray(data.words) || !data.words.length){ alert('That transcription had no timed words[].'); return; }
-    const mod = { LyricsTimeline };
-    this._alignment = data;
-    this._timeline = new mod.LyricsTimeline(data);
-    try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){}
-    this.setState({ alignInfo: data.words.length + ' words · ' + ((data.meta && data.meta.model) || 'transcribed') });
+    if(!data || !Array.isArray(data.words) || !data.words.length){ this._notice('That transcription had no timed words.'); return; }
+    await this._storeAlignment(data);
+    await this._applyGrid(data.grid);
     // lyric sheet: prefer the transcriber's own sectioned text, else group by pauses
     let text = (data.formatted_text || '').trim();
     if(!text){
@@ -4145,32 +4329,25 @@ class Component extends DCLogic {
     }
     // straight into sectioning — cards appear under the lyrics
     await this.onLyraSectionMap();
+    const rep = this._alignmentReport(data);
+    if(rep) this.setState({ measureWarn: (this.state.measureWarn ? this.state.measureWarn + ' ' : '') + rep });
   }
-  // ✴ LYRA word-level aligner: load alignment.json, then match each card's time span
-  // to the words that overlap it. Gaps are ignored — only real lyrics populate cards.
-  onLoadAlignment = (e) => {
-    const file = e.target.files && e.target.files[0]; if(!file) return;
-    e.target.value = '';
-    const rd = new FileReader();
-    rd.onload = async () => {
-      let data = null;
-      try { data = JSON.parse(rd.result); } catch(err){ alert('Not valid JSON.'); return; }
-      if(!data || !Array.isArray(data.words)){ alert('Not an alignment file — expected a "words" array from lyrics_aligner.py.'); return; }
-      data = normAlignment(data);
-      if(!data.words.length){ alert('No timed words in that file \u2014 each word needs a start and end.'); return; }
-      try {
-        const mod = { LyricsTimeline };
-        this._alignment = data;
-        try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){}
-        this._timeline = new mod.LyricsTimeline(data);
-        this.logEvent('load_alignment');
-        this.setState({ alignInfo: (data.words.length) + ' words · ' + ((data.meta&&data.meta.model)||'aligned') });
-      } catch(err){ alert('Could not load the timeline module: ' + ((err&&err.message)||err)); }
-    };
-    rd.readAsText(file);
+  // a loaded words.json / prep.json (any supported shape) → alignment + beat grid
+  async _loadAlignmentData(data, how){
+    data = normAlignment(data);
+    const hasWords = data && Array.isArray(data.words) && data.words.length;
+    const hasGrid = data && data.grid && data.grid.bpm;
+    if(!hasWords && !hasGrid){ this._notice('No timed words in that file — expected a prep.json or words.json (each word needs a start and end).'); return; }
+    if(hasWords) await this._storeAlignment(data);
+    const gridDone = hasGrid ? await this._applyGrid(data.grid) : false;
+    this.logEvent(how === 'prep' ? 'prep_service' : 'lyra_alignment_loaded');
+    const st = data.stems && Object.keys(data.stems).length ? ' Stems saved to ' + (data.out_dir || 'the prep folder') + '.' : '';
+    this.setState({ measureWarn: '✴ ' + (hasWords ? 'Word timing loaded — ' + data.words.length + (data.words.length === 1 ? ' word' : ' words') + ((data.meta && data.meta.mode) === 'align' ? ' aligned to your lyric sheet' : '') + '.' : '') +
+      (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + st +
+      (hasWords ? ' Auto Section Map now cross-checks against word timing (Method C), and “Fill lyrics from alignment” can populate every card. ' + this._alignmentReport(data) : '') });
   }
   onAutoFillLyrics = () => {
-    if(!this._timeline){ alert('Load an alignment.json first.'); return; }
+    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ✦ Prep in Tab 1 step 2).'); return; }
     let filled = 0;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => {
       if(s.locked) return s;
@@ -4893,7 +5070,12 @@ class Component extends DCLogic {
     if(segs[0] && segs[0].full){ if(Math.abs(segs[0].end - dur) > 0.005){ const n = [...segs]; n[0] = { ...n[0], end: round3(dur) }; this._p3setSegs(id, n, true); } return; }
     const shot = s.end - s.start;
     const full = { id: 'full', full: true, start: 0, end: round3(dur), speed: 1, muted: !!s.p3muted, off: dur > shot + 0.02 };
-    this._p3setSegs(id, [full, ...segs.map(g => ({ ...g, id: g.id || uid() }))], true);
+    // generated from a slice with handles (video length ≈ shot + handles): add the shot
+    // itself as a ready-trimmed clip, so the handles are cut away automatically
+    const gh = s.genHead || 0, gt = s.genTail || 0;
+    const trim = !segs.length && (gh || gt) && Math.abs(dur - (shot + gh + gt)) <= 0.35
+      ? [{ id: uid(), start: round3(gh), end: round3(Math.min(dur, gh + shot)), speed: 1, muted: !!s.p3muted, handleTrim: true }] : [];
+    this._p3setSegs(id, [full, ...trim, ...segs.map(g => ({ ...g, id: g.id || uid() }))], true);
   }
   // the Frame box starts at the Shot Duration — or at the video's own length when the video is shorter
   _p3frameDefault(id){ const s = this.state.project.sections.find(x => x.id === id), shot = s ? round3(s.end - s.start) : 0, dur = (this._clipDur || {})[id] || 0; return dur && dur < shot - 0.005 ? round3(dur) : shot; }
@@ -6195,9 +6377,9 @@ class Component extends DCLogic {
     return new Blob(parts, { type: 'audio/mpeg' });
   }
   // one card's audio as bytes (mp3 or wav), cut sample-exact from the decoded song
-  async _cardAudio(s, fmt, buf){
+  async _cardAudio(s, fmt, buf, hd){
     const sr = buf.sampleRate;
-    const a = Math.max(0, Math.floor(s.start * sr)), b = Math.min(buf.length, Math.ceil(s.end * sr));
+    const a = Math.max(0, Math.floor((s.start - ((hd && hd.head) || 0)) * sr)), b = Math.min(buf.length, Math.ceil((s.end + ((hd && hd.tail) || 0)) * sr));
     if(b - a < 8) return null;
     const nch = Math.min(2, buf.numberOfChannels);
     const chans = []; for(let c=0;c<nch;c++) chans.push(buf.getChannelData(c).slice(a, b));
@@ -6216,11 +6398,16 @@ class Component extends DCLogic {
     try {
       const buf = await this._decodedAudio(); if(!buf) return;
       this.setState({ measureWarn: '⬇ Preparing ' + cards.length + ' file' + (cards.length === 1 ? '' : 's') + '…' });
-      const files = [];
+      const files = [], fps = this._fps(), hf = this._handles(), gen = {};
       for(const s of [...cards].sort((x,y) => x.start - y.start)){
-        const r = await this._cardAudio(s, fmt, buf); if(!r) continue;
+        // slice includes the card's handles / lip-sync lead-in (Tab 4 settings)
+        const h = hf[s.id] || { headFrames: 0, tailFrames: 0 }, hd = { head: round3(h.headFrames / fps), tail: round3(h.tailFrames / fps) };
+        const r = await this._cardAudio(s, fmt, buf, hd); if(!r) continue;
         files.push({ name: this._cardFileBase(s) + '.' + r.ext, data: r.data });
+        gen[s.id] = hd;
       }
+      // remember the handles so Phase 3 can trim the generated clip back to the shot
+      if(Object.keys(gen).length) this.updateProject(p => ({ ...p, sections: p.sections.map(x => gen[x.id] ? { ...x, genHead: gen[x.id].head, genTail: gen[x.id].tail } : x) }));
       if(!files.length){ alert('Those cards are too short to export.'); return; }
       const song = ((this.state.project.meta.song || 'track')).replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-') || 'track';
       const name = files.length === 1 ? files[0].name.replace(/\.(mp3|wav)$/, '') : song + '-' + files.length + '-cards-' + fmt;
@@ -7158,7 +7345,7 @@ class Component extends DCLogic {
     }
     pick.sort((x, y) => x.n - y.n);
     const NAMES = { L: 'Large', M: 'Medium', S: 'Small' };
-    return pick.map(({ k, n }) => {
+    const out = pick.map(({ k, n }) => {
       const unit = unitOf[n] || '';
       let cuts = [];
       const F0 = Math.round(a * fps), F1 = Math.round(b * fps);
@@ -7177,11 +7364,79 @@ class Component extends DCLogic {
         : '~' + (Math.round(pd * 10) / 10) + 's';
       return { k, n, cuts, label: NAMES[k] + ' · ' + n + ' × ' + piece + (unit === 'beat' ? ' · on the beat' : (snapped ? ' · ' + snapped + '/' + (n - 1) + ' cuts on the beat' : '')) };
     });
+    return this._finishSplits(out, a, b, o);
+  }
+  // shared tail of _splitOptions: add the Song pace size, then move every cut out of sung words
+  _finishSplits(opts, a, b, o){
+    const minLen = o.minLen || 1.5, maxLen = o.maxLen || Infinity;
+    const pace = this._paceCuts(a, b, { minLen, maxLen });
+    if(pace) opts = [...opts, pace];   // kept even when it matches a size, so "Song pace" always exists
+    return opts.map(x => { const w = this._wordSafe(x.cuts, minLen); return w.moved ? { ...x, cuts: w.cuts, label: x.label + ' · ' + w.moved + ' cut' + (w.moved === 1 ? '' : 's') + ' moved off words' } : x; });
+  }
+  // the section a span sits in (macro section at its midpoint)
+  _macroAt(a, b){ const mid = (a + b) / 2; return sanitizeMacro(this.state.project.macro || []).find(x => mid >= x.start - 0.001 && mid < x.end) || null; }
+  // "Song pace": cut lengths follow the song's structure (lyric-driven shots on the beat).
+  //   Intro / verse / bridge / outro: every 2–4 bars (3.5–8 s) so vocals breathe
+  //   Pre-chorus / build: accelerate, 2 bars → 1 bar → half a bar, into the drop
+  //   Chorus / hook / drop: every bar (1.5–3 s; 2 bars when a bar is shorter than 1.5 s)
+  // Cuts land on the bar (or half-bar) grid from Beat 1; the last piece absorbs a short tail.
+  _paceCuts(a, b, o){
+    const p = this.state.project, barSec = this._barSeconds(), bpm = p.bpm || 0;
+    if(!barSec || !bpm) return null;
+    const beatSec = 60 / bpm, off = p.beatOffset || 0, d = b - a, minLen = o.minLen || 1.5, maxLen = o.maxLen || Infinity;
+    const m = this._macroAt(a, b), type = ((m && (m.type || m.label)) || '').toLowerCase();
+    const kind = /pre/.test(type) || /build/.test(type) ? 'pre' : /chorus|hook|refrain|drop/.test(type) ? 'chorus' : 'verse';
+    const fit = (bars) => { let x = bars; while(x * barSec > maxLen && x > 0.5) x /= 2; return x; };
+    const verseBars = fit(2 * barSec >= 3.5 ? 2 : 4), chorusBars = fit(barSec >= 1.5 ? 1 : 2);
+    const unitAt = (t) => {
+      if(kind === 'chorus') return chorusBars;
+      if(kind === 'verse') return verseBars;
+      const f = (t - a) / d;  // pre-chorus: accelerate through the span
+      const want = f < 1/3 ? 2 : f < 2/3 ? 1 : 0.5;
+      return fit(want * barSec >= minLen ? want : (want * 2 * barSec >= minLen ? want * 2 : 1));
+    };
+    if(d < 2 * minLen) return null;
+    const cuts = [a]; let t = a, guard = 0, units = [];
+    while(guard++ < 400){
+      const u = unitAt(t), step = u * barSec, grid = u >= 1 ? barSec : u * barSec;
+      let next = off + Math.round((t + step - off) / grid) * grid;
+      if(next - t < minLen - 1e-6) next += grid;
+      if(b - next < Math.max(minLen, step * 0.5)) break;   // short tail joins the last piece
+      cuts.push(round3(next)); units.push(u); t = next;
+    }
+    cuts.push(b);
+    if(cuts.length < 3) return null;
+    const name = (m && this._cleanSecName(m.label || m.type || '')) || 'Section';
+    const fmtU = (u) => (u === 0.5 ? '½ bar' : u + ' bar' + (u === 1 ? '' : 's'));
+    const uniq = [...new Set(units)];
+    const desc = kind === 'pre' && uniq.length > 1 ? uniq.map(fmtU).join(' → ') : fmtU(units[0]);
+    return { k: 'P', n: cuts.length - 1, cuts, pace: kind, label: 'Song pace · ' + name + ' · ' + (cuts.length - 1) + ' × ' + desc };
+  }
+  // never cut inside a sung word: a cut that lands in a word moves to the nearest beat
+  // that is between words (within a beat), else to the edge of that word; neighbours keep
+  // at least minLen. Needs word timing (prep.json / words.json).
+  _wordSafe(cuts, minLen){
+    const words = (this._alignment && this._alignment.words) || [];
+    if(!words.length || cuts.length < 3) return { cuts, moved: 0 };
+    const p = this.state.project, beatSec = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, M = 0.03;
+    const inWord = (t) => words.find(w => t > w.start + M && t < w.end - M) || null;
+    const out = [...cuts]; let moved = 0;
+    for(let i = 1; i < out.length - 1; i++){
+      const w = inWord(out[i]); if(!w) continue;
+      const ok = (t) => !inWord(t) && t - out[i-1] >= minLen - 1e-6 && out[i+1] - t >= minLen - 1e-6;
+      // a free beat within one beat wins (earlier on a tie); else the word's own edge
+      const byDist = (x, y) => (Math.abs(x - out[i]) - Math.abs(y - out[i])) || (x - y);
+      const beats = [];
+      if(beatSec){ const k = Math.round((out[i] - off) / beatSec); for(let j = -2; j <= 2; j++){ const t = off + (k + j) * beatSec; if(Math.abs(t - out[i]) <= beatSec + 1e-6) beats.push(t); } }
+      const best = beats.filter(ok).sort(byDist)[0] ?? [w.start, w.end].filter(ok).sort(byDist)[0];
+      if(best != null){ out[i] = round3(best); moved++; }
+    }
+    return { cuts: out, moved };
   }
   // size choice → option (falls back to the nearest size that exists)
   _pickSize(opts, size){
     if(!size || !opts.length) return null;
-    const pref = { L: ['L', 'M', 'S'], M: ['M', 'L', 'S'], S: ['S', 'M', 'L'] }[size] || [];
+    const pref = { L: ['L', 'M', 'S'], M: ['M', 'L', 'S'], S: ['S', 'M', 'L'], P: ['P', 'M', 'L', 'S'] }[size] || [];
     for(const k of pref){ const o = opts.find(x => x.k === k); if(o) return o; }
     return null;
   }
@@ -7971,8 +8226,376 @@ class Component extends DCLogic {
       alert('✴ LYRA could not run: ' + ((err && err.message) || err));
     } finally { this.setState({ lyraBusy: false }); }
   }
-  // ✴ LYRA — load a word-level alignment.json (from lyrics_aligner.py). Feeds Method C
-  // of the section detector and auto-populates card lyrics with the split-word dash rule.
+  // ---------- stems (from tools/prep) ----------
+  // Stem audio lives in IndexedDB (stem_<id>); the project keeps the list of ids and the
+  // lane view: stemView = { lanes: [ids shown under the master], off: { id|master: true },
+  // solo: id|'master'|null }. Each stem is an <audio> element kept in step with whatever
+  // is playing (the master <audio> or the sample-exact Web Audio path) in _syncStems.
+  async _loadStemsFromPrep(data){
+    const urls = data && data.stem_urls; if(!urls) return 0;
+    let n = 0;
+    for(const d of STEM_DEFS){
+      const u = urls[d.id]; if(!u) continue;
+      try { const r = await fetch(u); if(!r.ok) continue; const blob = await r.blob(); await idbPut('stem_' + d.id, blob); await this._initStem(d.id, blob); n++; } catch(err){}
+    }
+    if(n) await this._setStemNames(Object.keys(this._stems || {}));
+    return n;
+  }
+  async _setStemNames(ids){
+    const order = STEM_DEFS.map(d => d.id).filter(id => ids.includes(id));
+    await new Promise(r => this.updateProject(p => ({ ...p, stemNames: order, stemView: { lanes: [], off: {}, solo: null, ...(p.stemView || {}) } }), r));
+  }
+  async _initStem(id, blob){
+    this._stems = this._stems || {};
+    const old = this._stems[id]; if(old){ try { old.audio.pause(); URL.revokeObjectURL(old.url); } catch(e){} }
+    const url = URL.createObjectURL(blob), audio = new Audio(url);
+    audio.preload = 'auto';
+    const st = { url, audio, peaks: null }; this._stems[id] = st;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = this._stemCtx || (this._stemCtx = new AC());
+      const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+      const N = (this.state.project.peaks || []).length || 2600, dur = this.state.project.duration || buf.duration;
+      // same bins as the master waveform: bin i covers [i/N, (i+1)/N] of the song
+      const ch = buf.getChannelData(0), ch2 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null, sr = buf.sampleRate, peaks = new Array(N).fill(0);
+      for(let i = 0; i < N; i++){
+        const a = Math.floor(i / N * dur * sr), b = Math.min(ch.length, Math.floor((i + 1) / N * dur * sr)); let m = 0;
+        for(let j = a; j < b; j += 2){ const v = Math.abs(ch[j]) + (ch2 ? Math.abs(ch2[j]) : 0); if(v > m) m = v; }
+        peaks[i] = ch2 ? m / 2 : m;
+      }
+      st.peaks = peaks;
+    } catch(err){ st.peaks = []; }
+    this._draw();
+  }
+  async _restoreStems(){
+    const ids = this.state.project.stemNames || [];
+    for(const id of ids){ if(this._stems && this._stems[id]) continue; try { const b = await idbGet('stem_' + id); if(b) await this._initStem(id, b); } catch(err){} }
+  }
+  // offline route: pick the stem .wav files from ~/shotcaller-prep/<song>/stems
+  onLoadStemFiles = async (e) => {
+    const files = [...((e.target && e.target.files) || [])]; if(e.target) e.target.value = '';
+    let n = 0;
+    for(const f of files){
+      const base = f.name.toLowerCase().replace(/\.[a-z0-9]+$/, '');
+      const d = [...STEM_DEFS].sort((x, y) => y.id.length - x.id.length).find(x => base === x.id || base.endsWith('_' + x.id) || base.includes('(' + x.id + ')') || base.includes(x.id));
+      if(!d) continue;
+      await idbPut('stem_' + d.id, f); await this._initStem(d.id, f); n++;
+    }
+    if(!n){ this._notice('No stems found in those files — pick drums.wav, bass.wav, other.wav, vocals*.wav from the prep folder.'); return; }
+    await this._setStemNames(Object.keys(this._stems || {}));
+    this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+  }
+  _stemView(){ const v = this.state.project.stemView || {}; return { lanes: (v.lanes || []).filter(id => this._stems && this._stems[id]), off: v.off || {}, solo: v.solo || null }; }
+  _setStemView(fn){ this.updateProject(p => { const v = { lanes: [], off: {}, solo: null, ...(p.stemView || {}) }; return { ...p, stemView: fn(v) }; }, () => this._measure()); }
+  // who is audible: master + the stems in view; solo wins; a lane's speaker can switch it off
+  _mix(){ const v = this._stemView(), r = {}; ['master', ...v.lanes].forEach(id => { r[id] = v.solo ? v.solo === id : !v.off[id]; }); return r; }
+  _syncStems(){
+    const st = this._stems; if(!st) return;
+    let playing = false, t = 0, rate = 1;
+    if(this._ws && this._wsCtx){ playing = true; t = this._wsTime(); rate = this._ws.rate || 1; }
+    else if(this.audio && !this.audio.paused){ playing = true; t = this.audio.currentTime; rate = this.audio.playbackRate || 1; }
+    const mix = this._mix(), vol = this.state.volume == null ? 1 : this.state.volume, mute = !!this.state.muted;
+    for(const id in st){
+      const a = st[id].audio; if(!a) continue;
+      if(!(playing && mix[id])){ if(!a.paused) a.pause(); continue; }
+      if(a.volume !== vol) a.volume = vol; if(a.muted !== mute) a.muted = mute;
+      if(a.playbackRate !== rate) a.playbackRate = rate;
+      if(Math.abs(a.currentTime - t) > 0.06) a.currentTime = t;
+      if(a.paused) a.play().catch(() => {});
+    }
+    if(this.audio){ const mu = mute || !mix.master; if(this.audio.muted !== mu) this.audio.muted = mu; }
+    if(this._ws && this._ws.gain){ const g = (mute || !mix.master) ? 0 : vol; if(this._ws.gain.gain.value !== g) this._ws.gain.gain.value = g; }
+  }
+  onStemChip = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => v.lanes.includes(id) ? { ...v, lanes: v.lanes.filter(x => x !== id), solo: v.solo === id ? null : v.solo } : { ...v, lanes: [...v.lanes, id] }); }
+  onLaneClose = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, lanes: v.lanes.filter(x => x !== id), solo: v.solo === id ? null : v.solo })); }
+  onLaneSpeaker = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, off: { ...v.off, [id]: !v.off[id] } })); }
+  onLaneSolo = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, solo: v.solo === id ? null : id })); }
+  // ---------- Lyric Transcription page (2nd page of the lyric sheet) ----------
+  // Words laid out under the sheet's section headers, line by line (word counts of each
+  // sung line, in order). Shaky words are red. Clicking a word opens the timing popup.
+  _txRows(){
+    const al = this._alignment, words = (al && al.words) || [];
+    const blocks = this.parseLyrics(this.state.project.meta.lyrics || ''), rows = [];
+    const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
+    const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
+      return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 checked' : ''),
+        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.16)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
+    let k = 0;
+    const counted = blocks.reduce((t, b) => t + b.lines.reduce((u, l) => u + l.split(/\s+/).filter(Boolean).length, 0), 0);
+    if(words.length && Math.abs(counted - words.length) <= Math.max(2, words.length * 0.03)){
+      blocks.forEach(b => {
+        rows.push({ isHead: true, head: b.label || b.type || 'Section', words: [] });
+        b.lines.forEach(l => { const n = l.split(/\s+/).filter(Boolean).length; const ws = words.slice(k, k + n).map((w, j) => chip(w, k + j)); k += n; if(ws.length) rows.push({ isHead: false, head: '', words: ws }); });
+      });
+      if(k < words.length) rows.push({ isHead: false, head: '', words: words.slice(k).map((w, j) => chip(w, k + j)) });
+    } else {
+      // transcription not yet matched to the saved sheet: lines by pauses, no headers yet
+      let cur = [];
+      words.forEach((w, i) => { if(i && w.start - words[i-1].end > 0.9 && cur.length){ rows.push({ isHead: false, head: '', words: cur }); cur = []; } cur.push(chip(w, i)); });
+      if(cur.length) rows.push({ isHead: false, head: '', words: cur });
+    }
+    return rows;
+  }
+  onLyrPage = (e) => { const n = Number(e.currentTarget.dataset.p) || 0; this.setState({ lyrPage: n, wordEdit: null, ...(n === 1 ? { flashTxPage: false } : {}) }); }
+  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); this.setState({ wordEdit: this.state.wordEdit === i ? null : i }); }
+  onWordClose = () => this.setState({ wordEdit: null });
+  onWordPlay = (e) => {
+    const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return;
+    const wide = e.currentTarget.dataset.wide === '1';
+    const a = wide && w[i-1] ? w[i-1].start : w[i].start, b = wide && w[i+1] ? w[i+1].end : w[i].end;
+    if(this.marks) delete this.marks.wordplay;
+    this.playRange('wordplay', Math.max(0, a - (wide ? 0 : 0.03)), b + (wide ? 0 : 0.03));
+  }
+  onWordApprove = () => { const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return; w[i].approved = true; this._storeAlignment(this._alignment); this.setState({ wordEdit: null }); }
+  // move the whole word (start + end) by dms milliseconds; it stops 1 ms short of its
+  // neighbours, which never move
+  _nudgeWord(i, dms){
+    const ws = this._alignment && this._alignment.words; if(!ws || !ws[i]) return;
+    const x = ws[i], prev = ws[i-1], next = ws[i+1], GAP = 0.001; let d = dms / 1000;
+    if(d < 0){ let lim = -x.start; if(prev) lim = Math.max(lim, Math.min(0, prev.end + GAP - x.start)); d = Math.max(d, lim); }
+    if(d > 0){ const dur = this.state.project.duration || Infinity; let lim = dur - x.end; if(next) lim = Math.min(lim, Math.max(0, next.start - GAP - x.end)); d = Math.min(d, lim); }
+    if(!d) return;
+    x.start = round3(x.start + d); x.end = round3(x.end + d); x.edited = true; x.approved = true;
+    this._timeline = new LyricsTimeline(this._alignment);
+    this.setState({ wordTick: (this.state.wordTick || 0) + 1 });
+  }
+  onNudgeDown = (e) => {
+    const i = this.state.wordEdit; if(i == null) return;
+    const dir = Number(e.currentTarget.dataset.dir) || 1;
+    this._nudgeWord(i, dir);            // a click = 1 ms
+    this._nudgeStop();
+    // held: after a short pause it keeps going at half real time (2 real ms = 1 ms)
+    const t0 = performance.now(); let done = 1;
+    this._nudgeTimer = setInterval(() => { const held = performance.now() - t0 - 350; if(held <= 0) return; const want = 1 + Math.floor(held / 2); if(want > done){ this._nudgeWord(i, dir * (want - done)); done = want; } }, 20);
+    const up = () => { this._nudgeStop(); this._storeAlignment(this._alignment); };
+    this._nudgeUp = up; window.addEventListener('pointerup', up, { once: true }); window.addEventListener('pointercancel', up, { once: true });
+  }
+  _nudgeStop(){ if(this._nudgeTimer){ clearInterval(this._nudgeTimer); this._nudgeTimer = null; } if(this._nudgeUp){ window.removeEventListener('pointerup', this._nudgeUp); window.removeEventListener('pointercancel', this._nudgeUp); this._nudgeUp = null; } }
+  _txVals(){
+    const page = this.state.lyrPage || 0, al = this._alignment, ws = (al && al.words) || [], i = this.state.wordEdit, w = i != null ? ws[i] : null;
+    const sh = al ? shakyWords(al).length : 0;
+    return {
+      lyrPage0: page === 0, lyrPage1: page === 1, lyrPage0Disp: page === 0 ? 'flex' : 'none', lyrPage1Disp: page === 1 ? 'flex' : 'none',
+      txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : ''),
+      txRows: page === 1 ? this._txRows() : [],
+      txEmpty: page === 1 && !ws.length,
+      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to play or nudge it' : '',
+      txEmptyNote: this.state.txBusy ? 'Working on it\u2026 the prep service is running.' : 'No word timing yet. It fills in after the prep runs (\u2726 Prep in Tab 1 step 2) and you save the lyric sheet.',
+      wordOn: !!w, wordText: w ? w.word : '', wordTimes: w ? fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + '  \u00b7  ' + Math.round((w.end - w.start) * 1000) + ' ms' : '',
+      wordShaky: !!(w && w.conf != null && w.conf < SHAKY_CONF && !w.approved), wordConf: w && w.conf != null ? 'confidence ' + Math.round(w.conf * 100) + '%' : '',
+      onLyrPage: this.onLyrPage, onWordPick: this.onWordPick, onWordClose: this.onWordClose, onWordPlay: this.onWordPlay, onWordApprove: this.onWordApprove, onNudgeDown: this.onNudgeDown,
+    };
+  }
+  _stemVals(){
+    const ids = (this.state.project.stemNames || []).filter(id => STEM_DEF[id]), v = this._stemView(), mix = this._mix();
+    const notes = this.state.dockNotes || [], note = notes[0] || null;
+    const chip = (c, on) => `cursor:pointer;flex:none;box-sizing:border-box;height:28px;min-width:28px;display:flex;align-items:center;justify-content:center;background:${on ? c + '55' : c + '22'};border:1px solid ${c};color:${on ? '#130F17' : c};box-shadow:0 0 ${on ? 10 : 6}px ${c}66;border-radius:6px;padding:2px 6px;font-size:13px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;line-height:1;` + (on ? `background:${c};` : '');
+    const n = v.lanes.length, rowH = 176 / (n + 1);
+    const mini = (c, on) => `cursor:pointer;width:18px;height:${Math.max(12, Math.min(18, rowH - 6))}px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid ${c};background:${on ? c : c + '1A'};color:${on ? '#130F17' : c};font-size:9px;font-weight:800;line-height:1;padding:0;`;
+    const row = (id, c, name) => ({ id, name, closable: id !== 'master',
+      rowStyle: `height:${rowH}px;flex:none;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:2px;padding:0 3px;border-top:${id === 'master' ? 'none' : '1px solid ' + c + '66'};`,
+      xStyle: mini(c, false), spkStyle: mini(c, !!mix[id] && !(v.off[id])), soloStyle: mini(c, v.solo === id),
+      spk: (mix[id] ? '🔊' : '🔇'), spkTitle: (mix[id] ? 'Playing — click to turn ' : 'Silent — click to turn ') + name + (mix[id] ? ' off' : ' on'), soloTitle: (v.solo === id ? 'Un-solo ' : 'Solo ') + name });
+    return {
+      hasStems: ids.length > 0,
+      stemChips: ids.map(id => { const d = STEM_DEF[id]; return { id, sym: d.sym, name: d.name + (v.lanes.includes(id) ? ' — in view (click to hide)' : ' — click to show under the waveform'), style: chip(d.color, v.lanes.includes(id)) }; }),
+      hasStemStrip: n > 0,
+      stemRows: n ? [row('master', '#F06CB5', 'Master'), ...v.lanes.map(id => row(id, STEM_DEF[id].color, STEM_DEF[id].name))] : [],
+      dockNote: note ? note.text : '', hasDockNote: !!note, dockNoteIsStems: !!(note && note.kind === 'stems'),
+      dockNoteTitle: note ? (note.kind === 'lyrics' ? 'Open the lyric sheet to review the transcription' : 'Click to dismiss') + (notes.length > 1 ? ' (' + (notes.length - 1) + ' more)' : '') : '',
+      dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.16);border-color:#B77DFF;color:#E0C8FF;' : ''),
+      lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : '',
+      prepBtnShort: this.state.txBusy ? '◌ Working…' : '✦ Prep',
+    };
+  }
+  // ♪ Tab 3 step 4 · On the beat: every unlocked lip sync + special card's start and end
+  // move to the nearest beat that isn't inside a sung word, the way gap slices are cut.
+  // A lip sync card never loses its own first or last word. Shared edges move together
+  // and cards never overlap their neighbours. Edges with no safe beat stay put.
+  _beatAlignPlan(list){
+    const p = this.state.project, beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, M = 0.03;
+    if(!beat) return null;
+    const words = (this._alignment && this._alignment.words) || [];
+    const inWord = (t) => words.some(w => t > w.start + M && t < w.end - M);
+    const all = p.sections.filter(s => !s.undated).sort((a, b) => a.start - b.start);
+    const tgt = new Set(list.map(s => s.id));
+    const own = (s) => words.filter(w => (w.start + w.end) / 2 >= s.start && (w.start + w.end) / 2 <= s.end);
+    const plan = {}; let moved = 0, kept = 0;
+    const snap = (t, lo, hi) => {
+      const k = Math.round((t - off) / beat), c = [];
+      for(let j = -4; j <= 4; j++){ const b = off + (k + j) * beat; if(b >= lo - 1e-6 && b <= hi + 1e-6 && b >= 0 && !inWord(b) && Math.abs(b - t) <= beat * 2 + 1e-6) c.push(b); }
+      c.sort((x, y) => (Math.abs(x - t) - Math.abs(y - t)) || (x - y));
+      return c.length ? round3(c[0]) : null;
+    };
+    all.forEach((s, i) => {
+      if(!tgt.has(s.id)) return;
+      const prev = all[i-1], next = all[i+1], ws = s.kind === 'Lyrical' ? own(s) : [];
+      const prevNew = prev && plan[prev.id] ? plan[prev.id].end : (prev ? prev.end : 0);
+      const shared = prev && Math.abs(prev.end - s.start) < 0.002;
+      let a = shared && plan[prev.id] ? plan[prev.id].end : null;
+      if(a == null){
+        const lo = shared ? Math.max(prev.start + 0.25, prev.locked || !tgt.has(prev.id) ? s.start : 0) : prevNew;
+        const hi = Math.min(ws.length ? ws[0].start + M : Infinity, s.end - 0.25);
+        a = (shared && (prev.locked || !tgt.has(prev.id))) ? s.start : snap(s.start, lo, hi);
+      }
+      const nextFixed = next && Math.abs(next.start - s.end) < 0.002 && (next.locked || !tgt.has(next.id));
+      let hiE = next ? (Math.abs(next.start - s.end) < 0.002 ? next.end - 0.25 : next.start) : (p.duration || Infinity);
+      if(next && next.kind === 'Lyrical'){ const nw = own(next); if(nw.length) hiE = Math.min(hiE, nw[0].start + M); }   // never steal the next card's first word
+      let b = nextFixed ? s.end : snap(s.end, Math.max((a ?? s.start) + 0.25, ws.length ? ws[ws.length - 1].end - M : -Infinity), hiE);
+      if(a == null){ a = s.start; kept++; } else if(Math.abs(a - s.start) > 0.0005) moved++;
+      if(b == null){ b = s.end; kept++; } else if(Math.abs(b - s.end) > 0.0005) moved++;
+      plan[s.id] = { start: a, end: b };
+    });
+    // a shared edge that moved drags its (non-target) neighbour's matching edge along
+    return { plan, moved, kept };
+  }
+  onBeatAlign = () => {
+    const p = this.state.project;
+    if(!p.bpm){ this.setState({ measureWarn: '⚠ Set the BPM and Beat 1 first (Tab 1) so there is a beat to cut on.' }); return; }
+    const picked = this._checkedIn(p.sections || []);
+    const list = p.sections.filter(s => !s.undated && !s.locked && (s.kind === 'Lyrical' || s.kind === 'Special') && (!picked.length || picked.includes(s.id)));
+    if(!list.length){ this.setState({ measureWarn: 'No unlocked lip sync or special cards to put on the beat.' }); return; }
+    const r = this._beatAlignPlan(list); if(!r) return;
+    this.updateProject(q => ({ ...q, sections: q.sections.map(s => r.plan[s.id] ? { ...s, start: r.plan[s.id].start, end: r.plan[s.id].end, timeSet: true, onBeat: true } : s) }), () => this._draw());
+    const over = this.state.project.sections.filter(s => r.plan[s.id] && this._overMax({ ...s, ...r.plan[s.id] })).length;
+    this.setState({ measureWarn: '♪ ' + list.length + ' card' + (list.length === 1 ? '' : 's') + ' on the beat · ' + r.moved + ' edge' + (r.moved === 1 ? '' : 's') + ' moved' +
+      (r.kept ? ' · ' + r.kept + ' left where ' + (r.kept === 1 ? 'it was' : 'they were') + ' (no beat without cutting a word)' : '') +
+      (over ? ' · ' + over + ' longer than the model max: locking will offer to slice ' + (over === 1 ? 'it' : 'them') : '') + '.' });
+  }
+  // ---------- generation size: lock gate + beat-cut auto slicing (nested cards) ----------
+  // A card longer than its model's max (⚙ Generation rules) can't lock. Approving the
+  // slice replaces it with near-even pieces cut on the beat (never inside a sung word),
+  // each within the max. The pieces nest in the original card's bracket: the original is
+  // kept in project.cardParents[id] and each piece carries gp = that id. Two levels max —
+  // re-slicing a piece adds siblings under the same parent.
+  _overMax(s){ const r = this._genRuleFor(s); return r && !s.undated && (s.end - s.start) > r.max + 0.0005 ? r : null; }
+  _sliceCuts(a, b, max){
+    const p = this.state.project, beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, dur = b - a, M = 0.03, MIN = 0.5;
+    const words = (this._alignment && this._alignment.words) || [];
+    const inWord = (t) => words.some(w => t > w.start + M && t < w.end - M);
+    for(let n = Math.max(2, Math.ceil(dur / max - 1e-9)); n <= Math.ceil(dur / max) + 4; n++){
+      const cuts = [a]; let ok = true;
+      for(let k = 1; k < n; k++){
+        const prev = cuts[k-1], target = a + k * dur / n;
+        const lo = Math.max(prev + MIN, b - (n - k) * max), hi = Math.min(prev + max, b - MIN);
+        if(lo > hi + 1e-6){ ok = false; break; }
+        const cand = [];
+        if(beat){ for(let t = off + Math.ceil((lo - off) / beat - 1e-9) * beat; t <= hi + 1e-9; t += beat) if(!inWord(t)) cand.push({ t, pri: 0 }); }
+        words.forEach((w, i) => { const nx = words[i+1]; if(nx && nx.start - w.end > 0){ const t = (w.end + nx.start) / 2; if(t >= lo && t <= hi) cand.push({ t, pri: 1 }); } });
+        cand.sort((x, y) => (x.pri - y.pri) || (Math.abs(x.t - target) - Math.abs(y.t - target)));
+        cuts.push(round3(cand.length ? cand[0].t : Math.min(hi, Math.max(lo, target))));
+      }
+      if(ok && b - cuts[cuts.length - 1] <= max + 0.0005){ cuts.push(round3(b)); return cuts; }
+    }
+    const n = Math.ceil(dur / max); return Array.from({ length: n + 1 }, (_, k) => round3(a + k * dur / n));
+  }
+  // lyrics per piece: by word timing when the card's words are timed, else by share of time
+  _pieceLyrics(sec, cuts){
+    const { flat } = this._cardWords(sec), n = cuts.length - 1, out = Array.from({ length: n }, () => []);
+    if(!flat.length) return out.map(() => '');
+    const ws = ((this._alignment && this._alignment.words) || []).filter(w => (w.start + w.end) / 2 >= sec.start - 0.05 && (w.start + w.end) / 2 <= sec.end + 0.05);
+    const pieceAt = (t) => { for(let k = 0; k < n; k++) if(t < cuts[k+1]) return k; return n - 1; };
+    flat.forEach((x, i) => {
+      const t = ws.length === flat.length ? (ws[i].start + ws[i].end) / 2 : sec.start + (i + 0.5) / flat.length * (sec.end - sec.start);
+      out[pieceAt(t)].push(x);
+    });
+    return out.map(l => this._wordsText(l));
+  }
+  _sliceForGen(p, ids, lock){
+    const parents = { ...(p.cardParents || {}) }; let sections = [...p.sections], made = 0;
+    ids.forEach(id => {
+      const s = sections.find(x => x.id === id), r = s && this._overMax(s); if(!r) return;
+      const cuts = this._sliceCuts(s.start, s.end, r.max), lyr = this._pieceLyrics(s, cuts);
+      const gp = s.gp || s.id;
+      if(!s.gp) parents[gp] = { ...s, locked: false };
+      const kids = cuts.slice(0, -1).map((a, k) => ({ ...s, id: uid(), start: a, end: cuts[k+1], lyrics: lyr[k], w0: null, w1: null, gp, genModel: r.name,
+        timeSet: true, locked: !!lock, pending: false }));
+      sections = sections.flatMap(x => x.id === id ? kids : [x]); made += kids.length;
+    });
+    return { ...p, sections, cardParents: parents, _made: made };
+  }
+  async _lockGate(ids, lock){
+    const over = ids.map(id => this.state.project.sections.find(s => s.id === id)).filter(s => s && !s.locked && this._overMax(s));
+    if(!over.length) return ids;
+    const r0 = this._overMax(over[0]);
+    const msg = over.length === 1
+      ? 'This card is ' + fmtMs(over[0].end - over[0].start) + ', longer than ' + r0.name + '’s max of ' + r0.max + 's.\n\nSlice it into ' + (this._sliceCuts(over[0].start, over[0].end, r0.max).length - 1) + ' cards, cut on the beat, each within the max? The lyrics follow their words. The original stays as the bracket around them.'
+      : over.length + ' cards are longer than their model’s max shot length.\n\nSlice each one into cards cut on the beat, each within the max? The originals stay as brackets around their pieces.';
+    const skip = new Set(over.map(s => s.id));
+    if(!await this._ask(msg)){ this.setState({ measureWarn: '⚠ ' + over.length + ' card' + (over.length === 1 ? '' : 's') + ' left unlocked: longer than the model’s max shot length.' }); return ids.filter(id => !skip.has(id)); }
+    let made = 0;
+    await new Promise(res => this.updateProject(p => { const q = this._sliceForGen(p, over.map(s => s.id), lock); made = q._made; delete q._made; return q; }, res));
+    this._draw();
+    this.setState({ measureWarn: 'Sliced ' + over.length + ' card' + (over.length === 1 ? '' : 's') + ' into ' + made + ' on the beat' + (lock ? ' and locked them' : '') + '.' });
+    return ids.filter(id => !skip.has(id));
+  }
+  // open / close a sliced card's bracket, and put the original card back
+  onGpToggle = (e) => { const id = e.currentTarget.dataset.id; this.setState(st => ({ gpOpen: { ...(st.gpOpen || {}), [id]: !(st.gpOpen || {})[id] } })); }
+  onGpUndo = async (e) => {
+    const id = e.currentTarget.dataset.id, par = (this.state.project.cardParents || {})[id]; if(!par) return;
+    const kids = this.state.project.sections.filter(s => s.gp === id);
+    if(kids.some(k => k.locked) && !await this._ask('Undo this slice? Its ' + kids.length + ' cards (some locked) go back to the one original card.')) return;
+    this.updateProject(p => { const cp = { ...(p.cardParents || {}) }; delete cp[id];
+      const at = p.sections.findIndex(s => s.gp === id);
+      const rest = p.sections.filter(s => s.gp !== id); rest.splice(Math.max(0, at), 0, { ...par, locked: false });
+      return { ...p, sections: rest, cardParents: cp }; }, () => this._draw());
+  }
+  // ---------- ⚙ Generation rules: max (and min) shot length per video model ----------
+  // project.genRules = { models: [{ id, name, max, min }], lip: id, special: id }. Lip sync
+  // cards use the lip model; special, gap and other cards use the special model.
+  // Phase 1 generates nothing: these limits only decide how cards are sized and sliced.
+  _genRuleFor(s){
+    const g = this.state.project.genRules; if(!g || !(g.models || []).length) return null;
+    const id = s && s.kind === 'Lyrical' ? g.lip : g.special;
+    const m = g.models.find(x => x.id === id) || null;
+    return m && m.max > 0 ? m : null;
+  }
+  onOpenGenRules = () => {
+    const g = this.state.project.genRules || {}, ms = (g.models || []).map(m => ({ id: m.id, name: m.name, max: String(m.max || ''), min: m.min ? String(m.min) : '' }));
+    if(!ms.length) ms.push({ id: uid(), name: '', max: '', min: '' });
+    this.setState({ grOpen: true, grRows: ms, grLip: g.lip || ms[0].id, grSpecial: g.special || ms[0].id, grErr: '' });
+  }
+  onGrField = (e) => { const d = e.currentTarget.dataset, v = e.target.value; this.setState(st => ({ grRows: st.grRows.map(r => r.id === d.id ? { ...r, [d.field]: v } : r), grErr: '' })); }
+  onGrAdd = () => this.setState(st => ({ grRows: [...st.grRows, { id: uid(), name: '', max: '' }] }));
+  onGrDel = (e) => { const id = e.currentTarget.dataset.id; this.setState(st => { const rows = st.grRows.filter(r => r.id !== id); const first = rows[0] ? rows[0].id : '';
+    return { grRows: rows, grLip: st.grLip === id ? first : st.grLip, grSpecial: st.grSpecial === id ? first : st.grSpecial }; }); }
+  onGrPick = (e) => { const f = e.currentTarget.dataset.field; this.setState({ [f === 'lip' ? 'grLip' : 'grSpecial']: e.target.value }); }
+  onGrSkip = () => { if(!this.state.project.genRules) this.updateProject(p => ({ ...p, genRules: { models: [], skipped: true } })); this.setState({ grOpen: false }); }
+  onGrSave = () => {
+    const rows = (this.state.grRows || []).filter(r => (r.name || '').trim() || (r.max || '').trim());
+    const bad = rows.find(r => !(r.name || '').trim() || !(parseFloat(r.max) > 0));
+    if(bad){ this.setState({ grErr: 'Each model needs a name and a max shot length in seconds.' }); return; }
+    const models = rows.map(r => ({ id: r.id, name: r.name.trim(), max: round3(parseFloat(r.max)) }));
+    const has = (id) => models.some(m => m.id === id), d = models[0] ? models[0].id : null;
+    const genRules = { models, lip: has(this.state.grLip) ? this.state.grLip : d, special: has(this.state.grSpecial) ? this.state.grSpecial : d };
+    this.updateProject(p => ({ ...p, genRules }));
+    this.setState({ grOpen: false, measureWarn: models.length ? 'Generation rules saved · cards longer than their model’s max slice themselves on the beat when you lock them.' : 'No generation rules · cards lock at any length.' });
+  }
+  _grVals(){
+    const st = this.state, rows = st.grRows || [], g = st.project.genRules;
+    const opts = rows.filter(r => (r.name || '').trim()).map(r => ({ v: r.id, label: r.name.trim() + (parseFloat(r.max) > 0 ? ' · max ' + parseFloat(r.max) + 's' : '') }));
+    const summary = g && (g.models || []).length ? g.models.map(m => m.name + ' ' + m.max + 's').join(' · ') : 'none set';
+    return { grOpen: !!st.grOpen, grRows: rows.map(r => ({ ...r })), grOpts: opts, grHasOpts: opts.length > 1, grLip: st.grLip || '', grSpecial: st.grSpecial || '', grErr: st.grErr || '', grHasErr: !!st.grErr,
+      grBtnTitle: 'Generation rules: ' + summary, onOpenGenRules: this.onOpenGenRules, onGrField: this.onGrField, onGrAdd: this.onGrAdd, onGrDel: this.onGrDel, onGrPick: this.onGrPick, onGrSkip: this.onGrSkip, onGrSave: this.onGrSave };
+  }
+  // ---------- Tab 1 step 2 dock notices (click to move to the next one) ----------
+  _pushDock(text, kind){ this.setState(st => ({ dockNotes: [...(st.dockNotes || []).filter(n => n.kind !== kind), { text, kind }] })); }
+  onDockNotice = () => this.setState(st => {
+    const q = [...(st.dockNotes || [])], cur = q.shift();
+    // the lyrics notice can't be clicked away: it clears when the lyric sheet is reviewed
+    if(cur && cur.kind === 'lyrics'){ return { showLyricsModal: true }; }
+    return { dockNotes: q };
+  });
+  // closing the lyric sheet after a transcription = reviewed → show the stems notice
+  _afterLyricReview(){
+    if(!this.state.flashLyrics) return;
+    this.setState(st => ({ flashLyrics: false, dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'lyrics') }), () => {
+      if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+    });
+  }
+  // ✴ LYRA — load word timing: prep.json / words.json from tools/prep, or a WhisperX /
+  // stable-ts JSON. Feeds Method C of the section detector and auto-populates card
+  // lyrics with the split-word dash rule; a prep.json also carries the beat grid.
   onLoadAlignment = (e) => {
     const file = e.target.files && e.target.files[0]; if(!file) return;
     e.target.value = '';
@@ -7980,23 +8603,15 @@ class Component extends DCLogic {
     rd.onload = async () => {
       let data = null;
       try { data = JSON.parse(rd.result); } catch(err){}
-      if(!data || !Array.isArray(data.words)){ alert('Not a valid alignment.json — expected a "words" array from lyrics_aligner.py.'); return; }
-      data = normAlignment(data);
-      if(!data.words.length){ alert('No timed words in that file \u2014 each word needs a start and end.'); return; }
-      try {
-        const mod = { LyricsTimeline };
-        this._alignment = data;
-        try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){}
-        this._timeline = new mod.LyricsTimeline(data);
-        this.logEvent('lyra_alignment_loaded');
-        this.setState({ hasAlignment: true, measureWarn: '✴ Alignment loaded — ' + data.words.length + ' words. Auto Section Map will now cross-check against word timing (Method C), and “Fill lyrics from alignment” can populate every card.' });
-      } catch(err){ alert('Could not load the timeline module: ' + ((err && err.message) || err)); }
+      if(!data || typeof data !== 'object'){ this._notice('That file isn’t valid JSON.'); return; }
+      try { await this._loadAlignmentData(data, 'file'); }
+      catch(err){ this._notice('Could not load the word timing: ' + ((err && err.message) || err)); }
     };
     rd.readAsText(file);
   }
   // populate every shot card's lyrics from the loaded alignment (dash rule on split words)
   onFillLyricsFromAlignment = () => {
-    if(!this._timeline){ alert('Load an alignment.json first.'); return; }
+    if(!this._timeline){ this._notice('Load word timing first (⏱ Load word timing, or ✦ Prep in Tab 1 step 2).'); return; }
     const tl = this._timeline;
     this.logEvent('lyra_fill_lyrics');
     let filled = 0, split = 0;
@@ -8284,13 +8899,63 @@ class Component extends DCLogic {
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Stem separation — coming soon.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Start the prep service (python tools/prep/prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections, check each fits its lyrics, then lock.', 2: 'Create macro sections, check the edges, then lock.', 3: 'Copy sections to shot cards — as they are, or split into shorter shots.' },
-      3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Check durations, then lock all.' },
+      3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
     })[tab] || {})[c] || KEYS;
   }
-  onAutoMicroPending = () => alert('Auto create micro sections is still being built. For now use Manual create micro sections.');
+  // ✦ Auto micro sections from word timing: one micro section per header block of the
+  // saved lyric sheet, first sung word's start → last sung word's end. Words are handed
+  // to blocks in sheet order by word count (the alignment is of these very lines).
+  // Before the first word = Intro, after the last = Outro (word-less, named so).
+  _wordBlockSpans(){
+    const ws = (this._alignment && this._alignment.words) || [];
+    const blocks = this.parseLyrics(this.state.project.meta.lyrics || '').filter(b => b.lines.length);
+    if(!ws.length || !blocks.length) return null;
+    const counts = blocks.map(b => b.lines.reduce((t, l) => t + l.split(/\s+/).filter(Boolean).length, 0));
+    const total = counts.reduce((a, b) => a + b, 0) || 1;
+    // a few extra/missing tokens (contractions, hyphens) are spread proportionally
+    const scale = ws.length / total;
+    let k = 0, acc = 0;
+    return blocks.map((b, i) => {
+      acc += counts[i];
+      const to = i === blocks.length - 1 ? ws.length : Math.min(ws.length, Math.round(acc * scale));
+      const part = ws.slice(k, Math.max(k, to)); k = Math.max(k, to);
+      return part.length ? { label: b.label, start: round3(part[0].start), end: round3(part[part.length - 1].end) } : null;
+    });
+  }
+  _microFromWords(quiet){
+    const spans = this._wordBlockSpans();
+    if(!spans || spans.some(s => !s)){
+      if(!quiet) this._notice(spans ? 'Some lyric sections have no timed words yet. Check the Lyric Transcription page, or use Manual create micro sections.' : 'Micro sections need word timing: upload the audio with the prep service running, save the lyric sheet, then try again.');
+      return false;
+    }
+    const songEnd = round3(this.state.project.duration || spans[spans.length - 1].end);
+    const groups = spans.map(s => ({ id: uid(), start: s.start, end: Math.max(s.end, round3(s.start + 0.05)), locked: false, fromWords: true }));
+    // neighbouring blocks may not overlap: a block ends where the next one's first word starts
+    for(let i = 0; i < groups.length - 1; i++) if(groups[i].end > groups[i+1].start) groups[i].end = groups[i+1].start;
+    if(groups[0].start > 0.05) groups.unshift({ id: uid(), start: 0, end: groups[0].start, locked: false, nameOverride: 'Intro' });
+    const last = groups[groups.length - 1].end;
+    if(songEnd - last > 0.05) groups.push({ id: uid(), start: last, end: songEnd, locked: false, nameOverride: 'Outro' });
+    this.logEvent('auto_micro_from_words');
+    this.updateProject(pr => ({ ...pr, lyricGroups: groups, lyricBoundsSet: true }),
+      () => { this._draw(); this._reflowCardsToGroups(groups); this._syncMacroNames(); this._autoRealign(); });
+    this.setState({ measureWarn: spans.length + ' micro section(s) from your word timing (first word → last word of each lyric section). Check each one, then lock.' });
+    return true;
+  }
+  onAutoMicroPending = async () => {
+    if((this.state.project.lyricGroups || []).length && !await this._ask('Replace the existing micro sections with ones built from the word timing?')) return;
+    this._microFromWords(false);
+  }
+  // Tab 2: micro sections are ready when you arrive; macro sections first appear at step 2.
+  // Never overwrites existing work.
+  _readySections(){
+    const st = this.state, p = st.project;
+    if((st.wfStep || 1) !== 2) return;
+    if(!(p.lyricGroups || []).length){ if(!this._microFromWords(true)) return; }
+    if((((st.subStepT || {})[2]) || 1) === 2 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
+  }
   onMacrosFromLyricSections = async () => {
     const allGs = this._lyricGroups();
     const pickedL = this._checkedIn(allGs);
@@ -8303,8 +8968,10 @@ class Component extends DCLogic {
     // each macro BEGINS on the closest red (bar) line at or LEFT of its micro section's
     // start — so it holds the whole micro section, reaching back to that measure mark
     const starts = [];
+    const beat1 = (this.state.project.beatOffset || 0) > 0.01 ? round3(this.state.project.beatOffset) : 0;
     gs.forEach((g,i) => {
       let t = this._floorBar(g.start);
+      if(i === 0 && t < beat1) t = beat1;   // the Intro starts at Beat 1; before it is the Lead-in
       if(i > 0 && t <= starts[i-1] + 0.05) t = round3(starts[i-1] + (this._barSeconds() || 0.5));
       starts.push(t);
     });
@@ -8338,7 +9005,8 @@ class Component extends DCLogic {
       const bar = this._barSeconds(), off = this.state.project.beatOffset || 0;
       const last = macro0[macro0.length - 1];
       if(bar && last){
-        const ph = bar * 8, phraseEnd = round3(off + Math.floor((songEnd - off) / ph + 1e-6) * ph);
+        // mirror of the Lead-in: whatever plays after the song's last full bar line
+        const phraseEnd = round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar);
         if(phraseEnd > last.start + bar * 0.5 && songEnd - phraseEnd > 0.05){
           last.end = phraseEnd;
           macro0.push({ id: uid(), label: 'Lead-out', type: 'Outro', color: '#6A5E72',
@@ -8475,12 +9143,13 @@ class Component extends DCLogic {
   onDlgText = (e) => { const v = e.target.value; this.setState(st => st.dlg ? { dlg: { ...st.dlg, value: v } } : null); }
   onDlgKey = (e) => { if(e.key === 'Enter'){ e.preventDefault(); this.onDlgOk(); } else if(e.key === 'Escape'){ e.preventDefault(); this.onDlgCancel(); } }
   // Tab 3 step 4: lock every Lip Sync or every Special card in one go (cards over the lock limit stay open)
-  onLockKind = (e) => {
+  onLockKind = async (e) => {
     const kind = e.currentTarget.dataset.kind, name = kind === 'Special' ? 'Special' : 'Lip Sync';
     const max = this.maxLockSeconds();
     const all = this.state.project.sections.filter(s => !s.undated && s.kind === kind);
     if(!all.length){ this.setState({ measureWarn: 'No ' + name + ' shot cards to lock.' }); return; }
-    const ok = all.filter(s => !(max > 0 && s.end - s.start > max)), ids = new Set(ok.map(s => s.id)), over = all.length - ok.length;
+    const fit = await this._lockGate(all.filter(s => !s.locked).map(s => s.id), true);
+    const ok = this.state.project.sections.filter(s => fit.includes(s.id) && !(max > 0 && s.end - s.start > max)), ids = new Set(ok.map(s => s.id)), over = fit.length - ok.length;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => ids.has(s.id) ? { ...s, locked: true, pending: false } : s) }), () => this._draw());
     this.setState({ measureWarn: '\u{1F512} Locked ' + ok.length + ' ' + name + ' shot card' + (ok.length === 1 ? '' : 's') + (over ? ' \u00b7 ' + over + ' over the ' + max + 's limit left open' : '') + '.' });
   }
@@ -8521,7 +9190,19 @@ class Component extends DCLogic {
     }
   }
   onOpenLyricsModal = () => this.setState({ showLyricsModal: true });
-  onCloseLyricsModal = () => this.setState({ showLyricsModal: false }, () => {
+  onCloseLyricsModal = async () => {
+    // shaky words left on the Lyric Transcription page → say so before closing
+    if(this._alignment && ((this._alignment.meta || {}).mode !== 'transcribe') && shakyWords(this._alignment).length && !this._txCloseOk){
+      const n = shakyWords(this._alignment).length;
+      const review = await this._ask('\u201cShaky\u201d words exist (' + n + ').\n\nPlease review the Lyric Transcription page (\u2192) to fix or approve the results.\n\nOK = review them now \u00b7 Cancel = close anyway');
+      if(review){ this.setState({ lyrPage: 1, flashTxPage: false }); return; }
+      this._txCloseOk = true;
+    }
+    this._closeLyricsModal();
+  }
+  _closeLyricsModal = () => this.setState({ showLyricsModal: false, lyrPage: 0, wordEdit: null }, () => {
+    this._txCloseOk = false;
+    this._afterLyricReview();
     if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim() && this.state.project.duration) this._advanceSub(3);
   });
   onToggleLbLock = (e) => {
@@ -8928,6 +9609,7 @@ Return ONLY a JSON array like:
       magic: 'mvp-project', version: 1, savedAt: new Date().toISOString(),
       project: this.state.project,
       novelty: (this._novelty && this._novelty.length) ? { sr: this._noveltySr, data: this._novelty } : null,
+      alignment: this._alignment || await this._restoreAlignment() || null,   // word timing travels with the project
       audio, // embedded so the file alone restores playback — no separate re-upload
     };
     const name = ((this.state.project.meta && this.state.project.meta.title) || 'music-video-plan').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-') || 'music-video-plan';
@@ -8950,6 +9632,9 @@ Return ONLY a JSON array like:
       this._novelty = payload.novelty ? payload.novelty.data : null;
       this._noveltySr = payload.novelty ? payload.novelty.sr : null;
       const proj = this._normalizeProject(payload.project);
+      // word timing belongs to this project's song: load it, or drop the previous song's
+      const al = payload.alignment ? normAlignment(payload.alignment) : null;
+      if(al && Array.isArray(al.words) && al.words.length) await this._storeAlignment(al); else this._forgetAlignment();
       try {
         if(payload.novelty) localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: proj.audioName || '', dur: proj.duration || 0, sr: payload.novelty.sr, data: payload.novelty.data }));
         else localStorage.removeItem('mvp_novelty_v1');
@@ -9427,7 +10112,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const sections = this.sectionsSorted();
     const hasSong = !!(dur > 0);
     // shipping build: shot card creation only — the phase nav is hidden and every view resolves to the tabs
-    const view = (SHOW_PHASES || ['shots', 'cut', 'phase4', 'cover'].includes(this.state.view)) ? this.state.view : 'timeline';   // shipping: Phase 1 + Phase 3
+    const view = SHOW_PHASES ? this.state.view : 'timeline';   // shipping: Phase 1 only
 
     // Phase 1 (sectioning) + Phase 2 (shot planning). Storyboard/schedule/moodboard
     // stay dormant in the codebase for future versions.
@@ -9702,6 +10387,33 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         chk: g.cards.length > 0 && g.cards.every(c => (this.state.checked||{})[c.id]), ids: g.cards.map(c => c.id).join(','),
         cards: g.cards });
     }
+    // sliced-for-generation families: the original card is a bracket around its pieces
+    // (pieces to the right, parent colour, green once every piece is locked)
+    const parents = p.cardParents || {}, gpOpen = this.state.gpOpen || {}, chkd = this.state.checked || {};
+    cardGroups.forEach(g => {
+      const items = [];
+      g.cards.forEach(row => {
+        const sx = secById[row.id], gp = sx && sx.gp && parents[sx.gp] ? sx.gp : null, last = items[items.length - 1];
+        if(gp && last && last.gp === gp){ last.cards.push(row); return; }
+        items.push({ gp, cards: [row] });
+      });
+      g.items = items.map((it, k) => {
+        if(!it.gp) return { key: 'c' + it.cards[0].id, fam: false, gp: '', cards: it.cards, wrapStyle: 'display:flex;flex-direction:column;gap:10px;', kidsStyle: 'display:flex;flex-direction:column;gap:10px;', headStyle: '', ids: '', chk: false, caret: '', title: '', times: '', badge: '', badgeStyle: '', open: false, lyrics: '', color: '' };
+        const par = parents[it.gp], kids = p.sections.filter(x => x.gp === it.gp), done = kids.length > 0 && kids.every(x => x.locked);
+        const col = (par.color || (secById[it.cards[0].id] || {}).color || it.cards[0].color || '#9C90A6'), rail = done ? LOCK_GREEN : col;
+        const model = (kids[0] && kids[0].genModel) || '';
+        return { key: 'f' + it.gp, fam: true, gp: it.gp, cards: it.cards, color: col, open: !!gpOpen[it.gp],
+          caret: gpOpen[it.gp] ? '\u25be' : '\u25b8', title: (par.title || '').trim() || (par.kind === 'Lyrical' ? 'Lip sync' : (par.kind || 'Card')),
+          times: fmtClock(par.start) + ' \u2192 ' + fmtClock(par.end) + ' \u00b7 ' + fmtMs(par.end - par.start),
+          badge: done ? '\u2713 ' + kids.length + ' cards locked' : 'Sliced into ' + kids.length + (model ? ' for ' + model : ''),
+          badgeStyle: `flex:none;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:${done ? 'rgba(31,227,154,.16)' : col + '22'};border:1px solid ${done ? LOCK_GREEN : col + '88'};color:${done ? LOCK_GREEN : col};`,
+          lyrics: (par.lyrics || '').trim() || 'No lyrics on the original card.',
+          ids: kids.map(x => x.id).join(','), chk: kids.length > 0 && kids.every(x => chkd[x.id]),
+          wrapStyle: `display:flex;flex-direction:column;gap:8px;border:1px solid ${rail}${done ? '' : '66'};border-left:5px solid ${rail};border-radius:10px;padding:8px 8px 8px 10px;background:${col}0d;`,
+          headStyle: 'padding:2px 2px 0;',
+          kidsStyle: 'display:flex;flex-direction:column;gap:10px;margin-left:22px;' };
+      });
+    });
     // advancement gate
     const cov = this.coverage();
     const allLocked = sections.length > 0 && sections.every(s => s.locked);
@@ -9871,7 +10583,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       metaName: p.meta.name, metaSong: p.meta.song || p.meta.name || '', metaArtist: p.meta.artist, metaVibe: p.meta.vibe, metaTreatment: p.meta.treatment, metaLyrics: p.meta.lyrics,
       onMeta: this.onMeta, onExport: this.onExport, onNew: this.onNew,
       statShots: allShots.length, statProgress, statRuntime: fmtDur(totalPlanned),
-      navItems, onView: this.onView, showPhases: true,
+      navItems, onView: this.onView, showPhases: SHOW_PHASES,
       isTimeline: view==='timeline', isShots: view==='shots', isComingSoon: false, isFx: view==='phase4', isCover: view==='cover', comingSoonPhase: ({ shots: 'Phase 2 · Video Prompt Builder', cut: 'Phase 3 · Video Shot Editor', phase4: 'Phase 4 · Transitional Effects' })[view] || '', isStoryboard: view==='storyboard', isSchedule: view==='schedule', isMoodboard: view==='moodboard',
       noSong: !hasSong, hasSong,
       onPlaySpan: this.onPlaySpan,
@@ -9956,6 +10668,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const vals = { t4PanelJL: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
           t4EnergyLabel: (S.energyScaled ? '✓ ' : '') + 'Energy sets shot length', t4EnergyStyle: chip(S.energyScaled),
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
+          t4HandleLabel: 'Handles: ' + (S.handleSec ? S.handleSec + 's' : 'off'), t4HandleStyle: chip(!!S.handleSec), onT4Handle: this.onT4Handle,
+          t4LeadLabel: (S.leadIn ? '✓ ' : '') + 'Lip-sync lead-in 1 beat', t4LeadStyle: chip(S.leadIn),
           onT4Fill: this.onT4Fill, onSendOneToCards: this.onSendOneToCards, onT4Profile: this.onT4Profile, onT4Toggle: this.onT4Toggle, onT4Slice: this.onT4Slice, onT4CheckJL: this.onT4CheckJL,
           onT4JLFrames: this.onT4JLFrames, onT4JLClear: this.onT4JLClear, onT4Pattern: this.onT4Pattern, onT4LipRoute: this.onT4LipRoute, onT4Cap: this.onT4Cap,
           onT4Route: this.onT4Route, onT4Jump: this.onT4Jump, onT4Export: this.onT4Export, onT4Copy: this.onT4Copy };
@@ -9991,6 +10705,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         }
         if(cur === 4){
           const pf = this._preflight();
+          vals.t4Pipeline = SHOW_PHASES;
+          vals.t4GridStyle = SHOW_PHASES ? 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;' : 'display:block;';
           vals.t4LipRoute = S.lipRoute;
           vals.t4LipOpts = [{ v: 'omnihuman', label: 'OmniHuman 1.5' }, { v: 'kling_latentsync', label: 'Kling + LatentSync' }];
           vals.t4CapRows = ['omnihuman', 'kling_latentsync', 'kling_i2v'].map(r => ({ route: r, label: ROUTE_LABEL[r], val: String(S.caps[r]) }));
@@ -10164,12 +10880,16 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       hasBoundaryPopup: false,
       laneTopColor: KIND_META['Lyrical'].color, laneBottomColor: KIND_META['Special'].color,
       onJumpToCarved: this.onJumpToCarved,
-      onLoadAlignment: this.onLoadAlignment, onAutoFillLyrics: this.onAutoFillLyrics,
+      onLoadAlignment: this.onLoadAlignment, onAutoFillLyrics: this.onAutoFillLyrics, onRunPrep: this.onRunPrep,
+      onStemChip: this.onStemChip, onLaneClose: this.onLaneClose, onLaneSpeaker: this.onLaneSpeaker, onLaneSolo: this.onLaneSolo, onDockNotice: this.onDockNotice, onLoadStemFiles: this.onLoadStemFiles,
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      hasAlignment: !!this.state.alignInfo,
-      alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '✴ Load alignment.json',
+      ...this._stemVals(), ...this._txVals(), ...this._grVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
+      alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
+      prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
+      prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.16);border:1.5px solid #B77DFF;color:#E0C8FF;',
+      alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.14)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,
       ...(() => {
         const withLyr = (p.sections||[]).filter(s => (s.lyrics||'').trim());
@@ -10300,7 +11020,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         {k: "Copy sections (optional)",v: "Turn your micro or macro sections into shot cards as a starting point"},
         {k: "Lyric sheet (optional)",v: "Fix up the lyrics, then highlight words — each run becomes a shot at its share of its micro section"},
         {k: "Lip sync footage shots",v: "Flip Lip sync / Special above the waveform, press Begin, then Ctrl-click to start and click to end each shot. Lip sync cards are blue, Special are red"},
-        {k: "Check durations",v: "Step 4: check every shot’s length, then lock them all"},
+        {k: "On the beat + size",v: "Step 4: put lip sync and special cards on the beat (never inside a sung word), then lock. A card longer than its model’s max (⚙ Generation rules) offers to slice itself into cards on the beat, nested under the original"},
         {k: "On each card",v: "Play, Lock, ✕, mp3 / wav download, Lip sync / Special type, split at a typed time, slice into equal parts, J-cut / L-cut boxes. Typed times apply when you leave the box; new cards flash"},
         {k: "+ between cards",v: "Adds a card that fills exactly that gap — only shows where there is one"},
         {k: "Lists",v: "Import / Export .cards.json packs, or Merge two lists into a new one"},
@@ -10371,7 +11091,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // lyrics
       onAutopilot: this.onAutopilot,
       onLoadAlignment: this.onLoadAlignment, onFillLyricsFromAlignment: this.onFillLyricsFromAlignment,
-      hasAlignment: !!this.state.hasAlignment,
+      hasAlignment: !!(this.state.hasAlignment || this.state.alignInfo),
       onClearMacros: this.onClearMacros,
       onMeasureSections: this.onMeasureSections,
       onLyraSectionMap: this.onLyraSectionMap,
@@ -10394,7 +11114,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const done = [hasAud && hasLyr, false, b1, nGuides > 0];
         const defs = [
           ['Upload audio & lyrics', (hasAud ? fmtClock(p.duration) : 'No track') + ' · ' + (hasLyr ? (p.meta.lyrics||'').split('\n').filter(l=>l.trim()).length + ' lines' : 'no lyrics'), 'Load the master audio file, then paste or import the lyric sheet'],
-          ['Stem separation', 'Coming soon', 'Split the song into vocals, drums, bass and other — the clean vocal stem will feed word timing'],
+          ['Stems + word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : 'Optional · local prep'), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
           ['Beat 1 placement', b1 ? ('Beat 1 @ ' + fmtMs(p.beatOffset)) : (p.bpm ? 'Estimated grid — set it' : 'Set the BPM first'), 'Drop the downbeat; Verse 1 starts there and everything before it is the Intro'],
           ['Beat markers', nGuides ? (nGuides + ' marker set' + (nGuides>1?'s':'')) : 'None added', 'Add marker lines by measures or by time'],
         ];
@@ -10436,7 +11156,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
                 { label: '#1 Lip Sync Shots', stat: nV ? nV + ' lip sync' : 'Manual · lyrics · auto', title: 'Make the lip sync shots — by hand on the waveform, from the lyric sheet, or automatically from the vocals', mark: '1', c: '#6E8BFF', dn: nV > 0 },
                 { label: '#2 Mouth: sync / vocalize', stat: nV ? (nVoc + ' vocalizing · ' + nNo + ' no sync') : 'No lip sync cards', title: 'Choose per card: synced to words, vocalizing (ooh / ahh), or no sync — one click can identify them for you', mark: '2', c: '#3DFFB0', dn: nV > 0 && sec.filter(x => x.kind === 'Lyrical').every(x => x.mouthAsked) },
                 { label: '#3 Special Shots', stat: nS ? nS + ' special' : 'Your own picks', title: 'Span the special shots on the waveform — these are yours to decide', mark: '3', c: '#FFB020', dn: nS > 0 },
-                { label: 'Check shot card durations', stat: sec.length ? (sec.filter(x => x.locked).length + '/' + sec.length + ' locked') : 'No cards yet', title: 'Check every shot card’s duration, then lock them all before moving on', mark: '4', c: '#1FE39A', dn: sec.length > 0 && sec.every(x => x.locked) },
+                { label: 'On the beat + size', stat: sec.length ? (sec.filter(x => x.locked).length + '/' + sec.length + ' locked') : 'No cards yet', title: 'Put lip sync and special cards on the beat, then lock them. Cards longer than their model’s max shot slice themselves on the beat', mark: '4', c: '#1FE39A', dn: sec.length > 0 && sec.every(x => x.locked) },
               ];
             } else if(tab === 4){
               const sec = (p.sections || []).filter(x => !x.undated);
@@ -10452,7 +11172,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
                 { label: '#3 Gap Shots by ASL', stat: uncovered ? 'Uncovered time left' : (capErr ? capErr + ' over the cap' : (gapsC.length ? gapsC.length + ' gap slice' + (gapsC.length === 1 ? '' : 's') : 'No gaps')), title: 'Fill every empty stretch with a gap placeholder, then slice the gaps into shots using the density reading', mark: '1', c: '#FFC24D', dn: sec.length > 0 && !uncovered && !capErr },
                 { label: 'J/L cuts & rhythm', stat: nJL + ' J/L · ' + nPat + ' pattern' + (nPat === 1 ? '' : 's'), title: 'Confirm J/L cuts and their frames, and pick an editing pattern for each section', mark: '2', c: '#B77DFF', dn: nJL > 0 || nPat > 0 },
                 { label: 'Check gap slices & lock', stat: gapsC.length ? gapsL + '/' + gapsC.length + ' locked' : 'Nothing to check yet', title: 'Audition each gap slice, then lock them', mark: '3', c: '#1FE39A', dn: gapsC.length > 0 && gapsL === gapsC.length },
-                { label: 'Route & export', stat: pf.errors.length ? pf.errors.length + ' error' + (pf.errors.length === 1 ? '' : 's') : (pf.warnings.length ? 'Ready · ' + pf.warnings.length + ' warning' + (pf.warnings.length === 1 ? '' : 's') : 'Ready'), title: 'Give every card its render route, check it, and export the shot list for the pipeline', mark: '4', c: '#3DFFB0', dn: sec.length > 0 && !pf.errors.length },
+                { label: SHOW_PHASES ? 'Route & export' : 'Check & export', stat: pf.errors.length ? pf.errors.length + ' error' + (pf.errors.length === 1 ? '' : 's') : (pf.warnings.length ? 'Ready · ' + pf.warnings.length + ' warning' + (pf.warnings.length === 1 ? '' : 's') : 'Ready'), title: SHOW_PHASES ? 'Give every card its render route, check it, and export the shot list for the pipeline' : 'Check the shot list, then export it as a PDF', mark: '4', c: '#3DFFB0', dn: sec.length > 0 && !pf.errors.length },
               ];
             } else {
               defsT = [1,2,3,4].map(n => ({ label: '', stat: '', title: '', mark: String(n), c: 'var(--line)', dn: false, empty: true }));
