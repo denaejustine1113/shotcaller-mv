@@ -2711,6 +2711,7 @@ class Component extends DCLogic {
   _t4(){
     const t = this.state.project.t4 || {};
     return { lipRoute: t.lipRoute || 'omnihuman', energyScaled: t.energyScaled !== false, snapBeats: t.snapBeats !== false,
+      handleSec: t.handleSec != null ? t.handleSec : 1, leadIn: t.leadIn !== false,
       caps: { omnihuman: 30, kling_latentsync: 10, kling_i2v: 10, ...(t.caps || {}) }, minShotF: t.minShotF || 12 };
   }
   _setT4(patch){ this.updateProject(p => ({ ...p, t4: { ...(p.t4 || {}), ...patch } })); }
@@ -2856,8 +2857,23 @@ class Component extends DCLogic {
       if(s.lCut || s.lEnd || s.jlCut){ const f = s.lFrames != null ? s.lFrames : Math.max(1, Math.round((o.l || 0.25) * fps));
         h[s.id].headFrames = Math.max(h[s.id].headFrames, f); if(secs[i-1]) h[secs[i-1].id].tailFrames = Math.max(h[secs[i-1].id].tailFrames, f); }
     });
+    // generation handles (extra length either side, so the edit can slide to the beat and
+    // trim late-clip drift) and the lip-sync lead-in (the vocal slice starts one full beat
+    // before the first sung word, so the mouth opens naturally). Clamped to the song.
+    const S = this._t4(), p = this.state.project, dur = p.duration || Infinity, beatSec = p.bpm ? 60 / p.bpm : 0;
+    const words = (this._alignment && this._alignment.words) || [];
+    secs.forEach(s => {
+      const x = h[s.id]; let head = S.handleSec || 0, tail = S.handleSec || 0;
+      if(S.leadIn && s.kind === 'Lyrical' && beatSec){
+        const w = words.find(w => w.start >= s.start - 0.02 && w.start < s.end);
+        head = Math.max(head, w ? beatSec - (w.start - s.start) : beatSec);
+      }
+      x.headFrames = Math.min(Math.max(x.headFrames, Math.ceil(Math.max(0, head) * fps - 1e-6)), Math.floor(s.start * fps));
+      x.tailFrames = Math.min(Math.max(x.tailFrames, Math.ceil(tail * fps - 1e-6)), isFinite(dur) ? Math.max(0, Math.floor((dur - s.end) * fps)) : Infinity);
+    });
     return h;
   }
+  onT4Handle = () => { const cur = this._t4().handleSec, steps = [0, 0.5, 1, 1.5, 2]; const i = steps.indexOf(cur); this._setT4({ handleSec: steps[(i + 1) % steps.length] }); }
   // ---- step 4 · route + preflight + export ----
   onT4LipRoute = (e) => this._setT4({ lipRoute: e.target.value });
   onT4Cap = (e) => { const r = e.currentTarget.dataset.route, v = parseFloat(e.target.value); if(!(v > 0)) return; this._setT4({ caps: { ...this._t4().caps, [r]: v } }); }
@@ -4953,7 +4969,12 @@ class Component extends DCLogic {
     if(segs[0] && segs[0].full){ if(Math.abs(segs[0].end - dur) > 0.005){ const n = [...segs]; n[0] = { ...n[0], end: round3(dur) }; this._p3setSegs(id, n, true); } return; }
     const shot = s.end - s.start;
     const full = { id: 'full', full: true, start: 0, end: round3(dur), speed: 1, muted: !!s.p3muted, off: dur > shot + 0.02 };
-    this._p3setSegs(id, [full, ...segs.map(g => ({ ...g, id: g.id || uid() }))], true);
+    // generated from a slice with handles (video length ≈ shot + handles): add the shot
+    // itself as a ready-trimmed clip, so the handles are cut away automatically
+    const gh = s.genHead || 0, gt = s.genTail || 0;
+    const trim = !segs.length && (gh || gt) && Math.abs(dur - (shot + gh + gt)) <= 0.35
+      ? [{ id: uid(), start: round3(gh), end: round3(Math.min(dur, gh + shot)), speed: 1, muted: !!s.p3muted, handleTrim: true }] : [];
+    this._p3setSegs(id, [full, ...trim, ...segs.map(g => ({ ...g, id: g.id || uid() }))], true);
   }
   // the Frame box starts at the Shot Duration — or at the video's own length when the video is shorter
   _p3frameDefault(id){ const s = this.state.project.sections.find(x => x.id === id), shot = s ? round3(s.end - s.start) : 0, dur = (this._clipDur || {})[id] || 0; return dur && dur < shot - 0.005 ? round3(dur) : shot; }
@@ -6255,9 +6276,9 @@ class Component extends DCLogic {
     return new Blob(parts, { type: 'audio/mpeg' });
   }
   // one card's audio as bytes (mp3 or wav), cut sample-exact from the decoded song
-  async _cardAudio(s, fmt, buf){
+  async _cardAudio(s, fmt, buf, hd){
     const sr = buf.sampleRate;
-    const a = Math.max(0, Math.floor(s.start * sr)), b = Math.min(buf.length, Math.ceil(s.end * sr));
+    const a = Math.max(0, Math.floor((s.start - ((hd && hd.head) || 0)) * sr)), b = Math.min(buf.length, Math.ceil((s.end + ((hd && hd.tail) || 0)) * sr));
     if(b - a < 8) return null;
     const nch = Math.min(2, buf.numberOfChannels);
     const chans = []; for(let c=0;c<nch;c++) chans.push(buf.getChannelData(c).slice(a, b));
@@ -6276,11 +6297,16 @@ class Component extends DCLogic {
     try {
       const buf = await this._decodedAudio(); if(!buf) return;
       this.setState({ measureWarn: '⬇ Preparing ' + cards.length + ' file' + (cards.length === 1 ? '' : 's') + '…' });
-      const files = [];
+      const files = [], fps = this._fps(), hf = this._handles(), gen = {};
       for(const s of [...cards].sort((x,y) => x.start - y.start)){
-        const r = await this._cardAudio(s, fmt, buf); if(!r) continue;
+        // slice includes the card's handles / lip-sync lead-in (Tab 4 settings)
+        const h = hf[s.id] || { headFrames: 0, tailFrames: 0 }, hd = { head: round3(h.headFrames / fps), tail: round3(h.tailFrames / fps) };
+        const r = await this._cardAudio(s, fmt, buf, hd); if(!r) continue;
         files.push({ name: this._cardFileBase(s) + '.' + r.ext, data: r.data });
+        gen[s.id] = hd;
       }
+      // remember the handles so Phase 3 can trim the generated clip back to the shot
+      if(Object.keys(gen).length) this.updateProject(p => ({ ...p, sections: p.sections.map(x => gen[x.id] ? { ...x, genHead: gen[x.id].head, genTail: gen[x.id].tail } : x) }));
       if(!files.length){ alert('Those cards are too short to export.'); return; }
       const song = ((this.state.project.meta.song || 'track')).replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-') || 'track';
       const name = files.length === 1 ? files[0].name.replace(/\.(mp3|wav)$/, '') : song + '-' + files.length + '-cards-' + fmt;
@@ -7218,7 +7244,7 @@ class Component extends DCLogic {
     }
     pick.sort((x, y) => x.n - y.n);
     const NAMES = { L: 'Large', M: 'Medium', S: 'Small' };
-    return pick.map(({ k, n }) => {
+    const out = pick.map(({ k, n }) => {
       const unit = unitOf[n] || '';
       let cuts = [];
       const F0 = Math.round(a * fps), F1 = Math.round(b * fps);
@@ -7237,11 +7263,79 @@ class Component extends DCLogic {
         : '~' + (Math.round(pd * 10) / 10) + 's';
       return { k, n, cuts, label: NAMES[k] + ' · ' + n + ' × ' + piece + (unit === 'beat' ? ' · on the beat' : (snapped ? ' · ' + snapped + '/' + (n - 1) + ' cuts on the beat' : '')) };
     });
+    return this._finishSplits(out, a, b, o);
+  }
+  // shared tail of _splitOptions: add the Song pace size, then move every cut out of sung words
+  _finishSplits(opts, a, b, o){
+    const minLen = o.minLen || 1.5, maxLen = o.maxLen || Infinity;
+    const pace = this._paceCuts(a, b, { minLen, maxLen });
+    if(pace) opts = [...opts, pace];   // kept even when it matches a size, so "Song pace" always exists
+    return opts.map(x => { const w = this._wordSafe(x.cuts, minLen); return w.moved ? { ...x, cuts: w.cuts, label: x.label + ' · ' + w.moved + ' cut' + (w.moved === 1 ? '' : 's') + ' moved off words' } : x; });
+  }
+  // the section a span sits in (macro section at its midpoint)
+  _macroAt(a, b){ const mid = (a + b) / 2; return sanitizeMacro(this.state.project.macro || []).find(x => mid >= x.start - 0.001 && mid < x.end) || null; }
+  // "Song pace": cut lengths follow the song's structure (lyric-driven shots on the beat).
+  //   Intro / verse / bridge / outro: every 2–4 bars (3.5–8 s) so vocals breathe
+  //   Pre-chorus / build: accelerate, 2 bars → 1 bar → half a bar, into the drop
+  //   Chorus / hook / drop: every bar (1.5–3 s; 2 bars when a bar is shorter than 1.5 s)
+  // Cuts land on the bar (or half-bar) grid from Beat 1; the last piece absorbs a short tail.
+  _paceCuts(a, b, o){
+    const p = this.state.project, barSec = this._barSeconds(), bpm = p.bpm || 0;
+    if(!barSec || !bpm) return null;
+    const beatSec = 60 / bpm, off = p.beatOffset || 0, d = b - a, minLen = o.minLen || 1.5, maxLen = o.maxLen || Infinity;
+    const m = this._macroAt(a, b), type = ((m && (m.type || m.label)) || '').toLowerCase();
+    const kind = /pre/.test(type) || /build/.test(type) ? 'pre' : /chorus|hook|refrain|drop/.test(type) ? 'chorus' : 'verse';
+    const fit = (bars) => { let x = bars; while(x * barSec > maxLen && x > 0.5) x /= 2; return x; };
+    const verseBars = fit(2 * barSec >= 3.5 ? 2 : 4), chorusBars = fit(barSec >= 1.5 ? 1 : 2);
+    const unitAt = (t) => {
+      if(kind === 'chorus') return chorusBars;
+      if(kind === 'verse') return verseBars;
+      const f = (t - a) / d;  // pre-chorus: accelerate through the span
+      const want = f < 1/3 ? 2 : f < 2/3 ? 1 : 0.5;
+      return fit(want * barSec >= minLen ? want : (want * 2 * barSec >= minLen ? want * 2 : 1));
+    };
+    if(d < 2 * minLen) return null;
+    const cuts = [a]; let t = a, guard = 0, units = [];
+    while(guard++ < 400){
+      const u = unitAt(t), step = u * barSec, grid = u >= 1 ? barSec : u * barSec;
+      let next = off + Math.round((t + step - off) / grid) * grid;
+      if(next - t < minLen - 1e-6) next += grid;
+      if(b - next < Math.max(minLen, step * 0.5)) break;   // short tail joins the last piece
+      cuts.push(round3(next)); units.push(u); t = next;
+    }
+    cuts.push(b);
+    if(cuts.length < 3) return null;
+    const name = (m && this._cleanSecName(m.label || m.type || '')) || 'Section';
+    const fmtU = (u) => (u === 0.5 ? '½ bar' : u + ' bar' + (u === 1 ? '' : 's'));
+    const uniq = [...new Set(units)];
+    const desc = kind === 'pre' && uniq.length > 1 ? uniq.map(fmtU).join(' → ') : fmtU(units[0]);
+    return { k: 'P', n: cuts.length - 1, cuts, pace: kind, label: 'Song pace · ' + name + ' · ' + (cuts.length - 1) + ' × ' + desc };
+  }
+  // never cut inside a sung word: a cut that lands in a word moves to the nearest beat
+  // that is between words (within a beat), else to the edge of that word; neighbours keep
+  // at least minLen. Needs word timing (prep.json / words.json).
+  _wordSafe(cuts, minLen){
+    const words = (this._alignment && this._alignment.words) || [];
+    if(!words.length || cuts.length < 3) return { cuts, moved: 0 };
+    const p = this.state.project, beatSec = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, M = 0.03;
+    const inWord = (t) => words.find(w => t > w.start + M && t < w.end - M) || null;
+    const out = [...cuts]; let moved = 0;
+    for(let i = 1; i < out.length - 1; i++){
+      const w = inWord(out[i]); if(!w) continue;
+      const ok = (t) => !inWord(t) && t - out[i-1] >= minLen - 1e-6 && out[i+1] - t >= minLen - 1e-6;
+      // a free beat within one beat wins (earlier on a tie); else the word's own edge
+      const byDist = (x, y) => (Math.abs(x - out[i]) - Math.abs(y - out[i])) || (x - y);
+      const beats = [];
+      if(beatSec){ const k = Math.round((out[i] - off) / beatSec); for(let j = -2; j <= 2; j++){ const t = off + (k + j) * beatSec; if(Math.abs(t - out[i]) <= beatSec + 1e-6) beats.push(t); } }
+      const best = beats.filter(ok).sort(byDist)[0] ?? [w.start, w.end].filter(ok).sort(byDist)[0];
+      if(best != null){ out[i] = round3(best); moved++; }
+    }
+    return { cuts: out, moved };
   }
   // size choice → option (falls back to the nearest size that exists)
   _pickSize(opts, size){
     if(!size || !opts.length) return null;
-    const pref = { L: ['L', 'M', 'S'], M: ['M', 'L', 'S'], S: ['S', 'M', 'L'] }[size] || [];
+    const pref = { L: ['L', 'M', 'S'], M: ['M', 'L', 'S'], S: ['S', 'M', 'L'], P: ['P', 'M', 'L', 'S'] }[size] || [];
     for(const k of pref){ const o = opts.find(x => x.k === k); if(o) return o; }
     return null;
   }
@@ -10013,6 +10107,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const vals = { t4PanelJL: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
           t4EnergyLabel: (S.energyScaled ? '✓ ' : '') + 'Energy sets shot length', t4EnergyStyle: chip(S.energyScaled),
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
+          t4HandleLabel: 'Handles: ' + (S.handleSec ? S.handleSec + 's' : 'off'), t4HandleStyle: chip(!!S.handleSec), onT4Handle: this.onT4Handle,
+          t4LeadLabel: (S.leadIn ? '✓ ' : '') + 'Lip-sync lead-in 1 beat', t4LeadStyle: chip(S.leadIn),
           onT4Fill: this.onT4Fill, onSendOneToCards: this.onSendOneToCards, onT4Profile: this.onT4Profile, onT4Toggle: this.onT4Toggle, onT4Slice: this.onT4Slice, onT4CheckJL: this.onT4CheckJL,
           onT4JLFrames: this.onT4JLFrames, onT4JLClear: this.onT4JLClear, onT4Pattern: this.onT4Pattern, onT4LipRoute: this.onT4LipRoute, onT4Cap: this.onT4Cap,
           onT4Route: this.onT4Route, onT4Jump: this.onT4Jump, onT4Export: this.onT4Export, onT4Copy: this.onT4Copy };

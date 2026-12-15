@@ -836,6 +836,8 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
             <sc-if value="{{ t4s2 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onT4CheckJL }}" title="Flag every card edge that sits just off a section line" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
+              <button sc-camel-on-click="{{ onT4Handle }}" title="Extra seconds before and after every card in generation audio and the export (click to change: off, 0.5, 1, 1.5, 2 s). Phase 3 trims them away again." style="{{ t4HandleStyle }}">{{ t4HandleLabel }}</button>
+              <button data-k="leadIn" sc-camel-on-click="{{ onT4Toggle }}" title="Lip sync audio starts one full beat before the first sung word, so the mouth opens naturally" style="{{ t4LeadStyle }}">{{ t4LeadLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s3 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onT4LockGaps }}" title="Lock every gap slice once you have checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">🔒 Lock all gap slices</button>
@@ -1976,6 +1978,7 @@ Hook line here
           <button data-s="L" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Large</button>
           <button data-s="M" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Medium</button>
           <button data-s="S" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Small</button>
+          <button data-s="P" sc-camel-on-click="{{ onSendPickSize }}" title="Cut lengths follow the song: verses every 2–4 bars, pre-chorus speeding up, chorus every bar — needs BPM, Beat 1 and macro sections" style="cursor:pointer;background:#211A28;border:1px solid #B77DFF;color:#E0C8FF;border-radius:6px;padding:4px 9px;font-size:11px;">Song pace</button>
           <span style="color:#33293C;">|</span>
           <button data-on="1" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 10px;font-size:11px;">All</button>
           <button data-on="0" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 10px;font-size:11px;">None</button>
