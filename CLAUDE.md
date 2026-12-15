@@ -14,6 +14,14 @@ Music-video shot planner. Started life as a Claude artifact (published single-fi
 - `tools/prep/prep.py` — Python audio prep (stems via audio-separator, Whisper word alignment via stable-ts against the pasted lyrics, librosa/allin1 beat grid). `run` writes `prep.json`; `serve` is the local service on :8766 the app calls (`_callPrep`). See tools/prep/README.md.
 - `tests/*.js` — Playwright scripts (need `npm i`, then `npx playwright install chromium`). `v4.js` currently times out (waits for a "Complete" label); the rest pass. `prep.js` covers word timing + the prep service (mocked); `pace.js` covers Song pace, word-safe cuts, handles/lead-in and Phase 3 auto-trim; `stems.js` covers stem chips, lanes, strip, playback sync; `tx.js` covers the Lyric Transcription page, word popup/nudge, close guard, auto prep on upload and pass 2; `sections.js` covers micro/macro sections from word timing; `genslice.js` covers hidden phases, ⚙ Generation rules, On the beat, lock → nested slices, undo.
 
+## Payments (★ Pro) — same design as VoxPass (denaejustine1113/slice-merge-master)
+- Free = 3 songs, counted in this browser (`sc_free_v1`, one slot per song id = audio name + length, `_songId`); exports (`onExport` PDF, `onT4Export`, `onExportCards`) call `_allowExport()`. Pro = unlimited ($9/mo, $79/yr; Denae 2026-12-15).
+- `api/index.ts` (one Vercel function; `vercel.json` rewrites `/api/*` to it) + `server/licence.ts`: `POST /api/checkout` (form, plan=monthly|annual), `GET /api/license?session_id=`, `POST /api/license/{activate,validate,deactivate}`, `POST /api/stripe-webhook`, `GET /api/config` → `{ checkout }` (Get Pro greyed until `STRIPE_CHECKOUT=1`; runtime, no rebuild). Keys `SCM-<pi_|sub_ id>-<HMAC>`; Stripe metadata `scm_key`, `scm_email`, `scm_act`. Product tag `shotcaller_pro`. Stripe API `2026-04-22.dahlia`.
+- Client: `_initLicense`, `_activateKey`, `_licRecheck` (daily, 7 days offline), `_claimPurchase` (`/?checkout=<session>`), Pro window `proOpen` (`_proVals`), header button `data-probtn`. Licence in `sc_license_v1`.
+- Env (Vercel, Production + Preview): `STRIPE_SECRET_KEY`, `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_ANNUAL`, `STRIPE_WEBHOOK_SECRET`, `LICENSE_SIGNING_SECRET` (never change after the first sale), `LICENSE_MAX_ACTIVATIONS` (default 3), `STRIPE_CHECKOUT=1`.
+- Pages: `src/pages/{pricing,refunds,privacy}.html` + `legal.css` + `logo.svg` → copied to `dist/` by build.sh (served at /pricing etc. via cleanUrls).
+- Tests: `npm run test:api` (Stripe mocked), `node tests/pro.js` (paywall UI, licence API mocked).
+
 ## Build
 `./build.sh` — syntax-checks dc.js, then rebuilds `dist/index.html`. Always edit `src/`, never `dist/`.
 Test pattern: build, then `node tests/<name>.js`. Tests grab the component via the React fiber (`window.__inst`).

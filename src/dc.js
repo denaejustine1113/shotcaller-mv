@@ -612,6 +612,11 @@ const LP_NEXT = {
   linux: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
   win: 'Next time: cd $HOME\\shotcaller-prep; .\\venv\\Scripts\\Activate.ps1; python prep.py serve',
 };
+// ★ Pro (Denae 2026-12-15): free = 3 songs (projects) with full exports, then Pro ($9/mo or $79/yr).
+// Same model as VoxPass: counted in this browser only (sc_free_v1); a key bought through Stripe
+// (api/index.ts) unlocks Pro on up to 3 browsers, re-checked daily, trusted offline for 7 days.
+const LIC_KEY = 'sc_license_v1', FREE_KEY = 'sc_free_v1', FREE_PROJECTS = 3, LIC_DAY = 86400000, LIC_OFFLINE_DAYS = 7;
+const PROJECTS_MSG = 'Free includes 3 songs. Pro removes the limit.';
 const SHOW_PHASES = (() => { try { return /[?&]phases=1\b/.test(location.search) || localStorage.getItem('sc_dev_phases') === '1'; } catch(err){ return false; } })();
 function isLeadBr(m){ return !!m && (!!m.leadIn || /^lead-?\s?(in|out)$/i.test(String(m.label || '').trim())); }
 function round3(n){ return Math.round(n*1000)/1000; }
@@ -735,6 +740,7 @@ class Component extends DCLogic {
   }
 
   componentDidMount(){
+    this._initLicense();
     // the published page blocks the browser's own alert / confirm / prompt boxes — use in-app ones
     try { window.alert = (m) => this._notice(m); } catch(err){}
     setTimeout(() => { if(this.state.project.sections.some(s => s.clipFile)) this._restoreClips(); }, 200);
@@ -3036,6 +3042,7 @@ class Component extends DCLogic {
     return 'saved';
   }
   onT4Export = async () => {
+    if(!this._allowExport()) return;
     const pl = this._t4Payload();
     const base = (pl.song || 'shot-cards').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-') || 'shot-cards';
     const r = await this._saveFile(base + '.shot_cards.json', JSON.stringify(pl, null, 2));
@@ -3266,6 +3273,7 @@ class Component extends DCLogic {
 
   // ---------- card pack export / import ----------
   onExportCards = () => {
+    if(!this._allowExport()) return;
     const t = this._mainTab();
     const cards = this._cardsOfTab(t);
     if(!cards.length){ alert('This list has no cards to export.'); return; }
@@ -4326,6 +4334,98 @@ class Component extends DCLogic {
   }
   // Tab 1: stems + word timing against the pasted lyrics + beat grid, in one go.
   // Cards and sections are left alone; only timing data is loaded.
+  // ── ★ Pro licence (client side of api/index.ts) ──
+  _readLic(){ try { const v = JSON.parse(localStorage.getItem(LIC_KEY) || 'null'); return v && v.key ? v : null; } catch(err){ return null; } }
+  _writeLic(l){ try { if(l) localStorage.setItem(LIC_KEY, JSON.stringify(l)); else localStorage.removeItem(LIC_KEY); } catch(err){} }
+  _licTrusted(l){ return !!l && Date.now() - l.okAt < LIC_OFFLINE_DAYS * LIC_DAY; }
+  _publishLic(l, note){ this.setState({ pro: this._licTrusted(l), licKey: l ? l.key : '', licNote: note || '' }); }
+  async _licCall(path, body){
+    const r = await fetch('/api/license/' + path, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return await r.json();
+  }
+  _initLicense(){
+    const l = this._readLic(); this._publishLic(l);
+    if(!/^https?:$/.test(location.protocol)) return;   // opened as a file: no licence server
+    if(l && Date.now() - l.checkedAt > LIC_DAY) this._licRecheck(l);
+    window.addEventListener('storage', (e) => { if(e.key === LIC_KEY) this._publishLic(this._readLic()); });
+    fetch('/api/config', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if(j) this.setState({ buyOn: !!j.checkout }); }).catch(() => {});
+    const sid = new URLSearchParams(location.search).get('checkout');
+    if(sid){ history.replaceState(null, '', location.pathname + location.hash); this._claimPurchase(sid); }
+  }
+  async _claimPurchase(sid){
+    this.setState({ proOpen: true, proMsg: '', licNote: 'Getting your licence key…' });
+    for(let i = 0; i < 6; i++){
+      try {
+        const r = await fetch('/api/license?session_id=' + encodeURIComponent(sid)); const j = await r.json();
+        if(j.key){ if(await this._activateKey(j.key)) this.setState({ proOpen: true, proMsg: 'Thank you! Keep the licence key below. You need it to unlock Pro on another browser, and the receipt email doesn’t include it.' }); return; }
+        if(r.status !== 409) break;
+      } catch(err){}
+      await new Promise(res => setTimeout(res, 2000));   // the payment may still be settling
+    }
+    this.setState({ licNote: 'Your payment went through, but the key isn’t ready yet. Reload this page in a minute, or email support@vantagecorp.biz with your receipt.' });
+  }
+  async _licRecheck(l){
+    try {
+      const j = await this._licCall('validate', { key: l.key, instance: l.instanceId });
+      const ok = !!j.valid, next = { ...l, checkedAt: Date.now(), okAt: ok ? Date.now() : 0 };
+      this._writeLic(next); this._publishLic(next, ok ? '' : 'This key is no longer active' + (j.error ? ': ' + String(j.error).replace(/\.$/, '') : '') + '.');
+    } catch(err){ this._publishLic(l, this._licTrusted(l) ? '' : 'Couldn’t reach the licence server. Pro needs a check at least every 7 days.'); }
+  }
+  async _activateKey(raw){
+    const key = String(raw || '').trim(); if(!key) return false;
+    this.setState({ licNote: 'Checking…' });
+    try {
+      const instanceId = uid().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+      const j = await this._licCall('activate', { key, instance: instanceId });
+      if(!j.valid){ this.setState({ licNote: j.error || 'That key wasn’t accepted.' }); return false; }
+      const l = { key, instanceId, okAt: Date.now(), checkedAt: Date.now() };
+      this._writeLic(l); this._publishLic(l, 'Pro unlocked. Thank you!'); return true;
+    } catch(err){ this.setState({ licNote: 'Couldn’t reach the licence server. Check the connection and try again.' }); return false; }
+  }
+  onProOpen = () => this.setState({ proOpen: true, proMsg: '', licNote: this.state.pro ? '' : this.state.licNote });
+  onProClose = () => this.setState({ proOpen: false });
+  onProKeyDraft = (e) => { this._proKeyDraft = e.target.value; }
+  onProActivate = () => this._activateKey(this._proKeyDraft || '');
+  onProRemove = async () => {
+    const l = this._readLic();
+    if(l){ try { await this._licCall('deactivate', { key: l.key, instance: l.instanceId }); } catch(err){} }
+    this._writeLic(null); this._publishLic(null, 'Key removed from this browser.');
+  }
+  onProBuy = () => { if(this.state.buyOn) window.open('/pricing', '_blank', 'noopener'); }
+  // one free slot per song: the same audio (name + length) never takes a second slot
+  _songId(){
+    const p = this.state.project, base = (p.audioName || (p.meta && p.meta.song) || 'untitled') + '|' + Math.round(p.duration || 0);
+    let h = 0; for(let i = 0; i < base.length; i++) h = (h * 31 + base.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  _readFree(){ try { const v = JSON.parse(localStorage.getItem(FREE_KEY) || 'null'); return v && v.songs ? v : { songs: {} }; } catch(err){ return { songs: {} }; } }
+  _freeUsed(){ return Object.keys(this._readFree().songs).length; }
+  // before an export: Pro, a song that already has a free slot, or a free slot left (taken now)
+  _allowExport(){
+    if(this.state.pro) return true;
+    const f = this._readFree(), id = this._songId();
+    if(f.songs[id]) return true;
+    if(Object.keys(f.songs).length >= FREE_PROJECTS){ this.setState({ proOpen: true, proMsg: PROJECTS_MSG, licNote: '' }); return false; }
+    f.songs[id] = { at: Date.now(), name: String(this.state.project.audioName || (this.state.project.meta || {}).song || '').slice(0, 80) };
+    try { localStorage.setItem(FREE_KEY, JSON.stringify(f)); } catch(err){}
+    this.setState({ freeTick: Date.now() });
+    return true;
+  }
+  _proVals(){
+    const pro = !!this.state.pro, used = Math.min(FREE_PROJECTS, this._freeUsed());
+    return {
+      onProOpen: this.onProOpen, onProClose: this.onProClose, onProKeyDraft: this.onProKeyDraft, onProActivate: this.onProActivate, onProRemove: this.onProRemove, onProBuy: this.onProBuy,
+      proOpen: !!this.state.proOpen, isPro: pro, notPro: !pro,
+      proBtnLabel: pro ? '★ Pro' : 'Get Pro',
+      proBtnStyle: 'cursor:pointer;border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:800;' + (pro ? 'background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--txt);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;box-shadow:0 0 14px rgba(255,79,163,.45);'),
+      proMsg: this.state.proMsg || '', hasProMsg: !!this.state.proMsg,
+      licNote: this.state.licNote || '', hasLicNote: !!this.state.licNote,
+      licKeyShown: this.state.licKey || '',
+      freeLine: used + ' of ' + FREE_PROJECTS + ' free songs used. A song gets its free slot the first time you export it, and it keeps it.',
+      buyOn: !!this.state.buyOn, buyOff: !this.state.buyOn,
+      buyStyle: 'cursor:' + (this.state.buyOn ? 'pointer' : 'not-allowed') + ';background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;border-radius:8px;padding:9px 16px;font-size:12.5px;font-weight:800;' + (this.state.buyOn ? '' : 'opacity:.45;'),
+    };
+  }
   _localPrep(){ return !!this.state.localPrep; }
   onOpenLocalPrep = () => {
     const ua = (navigator.userAgent || '').toLowerCase();
@@ -9773,6 +9873,7 @@ Return ONLY a JSON array like:
   // Export PDF — draws the shot list onto Letter pages (canvas) and writes a real .pdf
   // (the published page can't open the print dialog, so window.print() did nothing).
   onExport = async () => {
+    if(!this._allowExport()) return;
     this.logEvent('export_pdf');
     try {
       const v = this.renderVals();
@@ -11002,7 +11103,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
+      ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), ...this._proVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
       prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.21);border:1.5px solid #B77DFF;color:#E0C8FF;',

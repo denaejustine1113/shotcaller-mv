@@ -332,6 +332,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       
+      <button data-probtn="1" sc-camel-on-click="{{ onProOpen }}" title="ShotCaller MV Pro: unlimited songs" style="{{ proBtnStyle }}">{{ proBtnLabel }}</button>
       <button sc-camel-on-click="{{ onToggleCaps }}" title="Every tool &amp; capability, by name" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.8vw,12px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">💡 Tips</button>
       <button sc-camel-on-click="{{ onToggleKeys }}" title="Mouse &amp; keyboard commands" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.8vw,12px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">⌨ Keys</button>
       
@@ -2376,6 +2377,39 @@ Hook line here
           <button sc-camel-on-click="{{ onGrSkip }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;">Skip for now</button>
           <button sc-camel-on-click="{{ onGrSave }}" style="cursor:pointer;background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;">Save rules</button>
         </div>
+      </div>
+    </div>
+  </sc-if>
+  <!-- ============ ★ PRO / LICENCE ============ -->
+  <sc-if value="{{ proOpen }}" hint-placeholder-val="{{ false }}">
+    <div sc-camel-on-click="{{ onProClose }}" style="position:fixed;inset:0;z-index:395;background:rgba(14,11,18,.78);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;">
+      <div data-promodal="1" sc-camel-on-click="{{ stop }}" style="background:var(--panel);border:1px solid var(--accent,#FF4FA3);border-radius:14px;max-width:520px;width:100%;padding:22px 24px;box-shadow:0 0 40px rgba(255,79,163,.25),0 30px 80px rgba(0,0,0,.55);">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <div style="font-size:16px;font-weight:800;color:var(--txt);">★ ShotCaller MV Pro</div>
+          <div style="flex:1;"></div>
+          <button sc-camel-on-click="{{ onProClose }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;">✕ Close</button>
+        </div>
+        <sc-if value="{{ hasProMsg }}" hint-placeholder-val="{{ false }}"><div style="font-size:13.5px;color:var(--txt);font-weight:700;line-height:1.5;margin-bottom:10px;">{{ proMsg }}</div></sc-if>
+        <sc-if value="{{ notPro }}" hint-placeholder-val="{{ true }}">
+          <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:6px;">Pro removes the song limit: plan and export as many music videos as you like. <b style="color:var(--txt);">$9 a month</b>, or <b style="color:var(--txt);">$79 a year</b> (about $6.58 a month).</div>
+          <div style="font-size:11.5px;color:var(--dim);line-height:1.5;margin-bottom:14px;">{{ freeLine }}</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+            <button sc-camel-on-click="{{ onProBuy }}" style="{{ buyStyle }}">Get Pro</button>
+            <sc-if value="{{ buyOff }}" hint-placeholder-val="{{ false }}"><span style="font-size:11.5px;color:var(--dim);">Checkout opens soon.</span></sc-if>
+          </div>
+          <div style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:6px;">Already have a key?</div>
+          <div style="display:flex;gap:8px;">
+            <input data-prokey="1" sc-camel-on-change="{{ onProKeyDraft }}" placeholder="SCM-…" style="flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:12.5px;font-family:'JetBrains Mono',monospace;outline:none;">
+            <button sc-camel-on-click="{{ onProActivate }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;">Activate</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ isPro }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:8px;">Pro is on in this browser. Your key works on up to 3 browsers; press Remove key here to move it to another one.</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--txt);background:#0F0C14;border:1px solid var(--line);border-radius:8px;padding:8px 10px;word-break:break-all;margin-bottom:10px;user-select:all;">{{ licKeyShown }}</div>
+          <button sc-camel-on-click="{{ onProRemove }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:7px 12px;font-size:12px;font-weight:700;">Remove key</button>
+        </sc-if>
+        <sc-if value="{{ hasLicNote }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:var(--txt);margin-top:10px;">{{ licNote }}</div></sc-if>
+        <div style="font-size:11px;color:var(--dim);margin-top:14px;"><a href="/pricing" target="_blank" rel="noopener" style="color:var(--soft);">Pricing</a> · <a href="/refunds" target="_blank" rel="noopener" style="color:var(--soft);">Refunds</a> · <a href="/privacy" target="_blank" rel="noopener" style="color:var(--soft);">Privacy</a></div>
       </div>
     </div>
   </sc-if>

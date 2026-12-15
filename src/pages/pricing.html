@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pricing · ShotCaller MV</title>
+<link rel="icon" type="image/png" href="/og.png" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/legal.css" />
+</head>
+<body>
+<header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="ShotCaller MV" /></a><nav><a href="/">Open the app</a><a href="/pricing">Pricing</a><a href="/refunds">Refunds</a><a href="/privacy">Privacy</a></nav></header>
+<main>
+<h1>Pricing</h1>
+<p class="muted">ShotCaller MV runs in your browser. Your songs and shot plans stay on your computer.</p>
+<div class="plans">
+  <section class="plan">
+    <h2>Free</h2>
+    <div class="price">$0</div>
+    <ul>
+      <li>The full Phase 1 planner: sections, lip sync, special and B-roll shot cards, beat snapping</li>
+      <li>Up to 3 songs, each with full PDF and shot list exports</li>
+      <li>The same song never uses a second slot</li>
+      <li>Optional Auto prep on your own computer (word timing and stems)</li>
+      <li>Autosave in your browser and project files</li>
+    </ul>
+    <a class="btn btn-ghost" href="/">Open the app</a>
+  </section>
+  <section class="plan pro">
+    <h2>Pro</h2>
+    <div class="price">$9<small> / month</small></div>
+    <p class="muted">or <b>$79 / year</b>, which works out to about $6.58 a month (save 27%)</p>
+    <ul>
+      <li>Unlimited songs</li>
+      <li>Unlimited PDF and shot list exports</li>
+      <li>Everything in Free</li>
+      <li>Hosted auto prep when it launches</li>
+    </ul>
+    <div class="buy-row" id="buy">
+      <form method="post" action="/api/checkout"><input type="hidden" name="plan" value="annual" /><button class="btn" type="submit">Get Pro yearly</button></form>
+      <form method="post" action="/api/checkout"><input type="hidden" name="plan" value="monthly" /><button class="btn btn-ghost" type="submit">Get Pro monthly</button></form>
+    </div>
+    <p class="muted" id="soon" hidden>Checkout opens soon.</p>
+  </section>
+</div>
+<h2>How buying works</h2>
+<p>Checkout is run by Stripe. Your order is sold through Link, Stripe’s merchant of record service, so the receipt comes from Link and your statement shows <b>LINK.COM*</b>. Sales tax or VAT is worked out at checkout for your country.</p>
+<p>Pro is a subscription, billed monthly or yearly until you cancel. Cancel any time from your Link account (<a href="https://app.link.com" rel="noopener">app.link.com</a>) or the link in your receipt; Pro stays on until the end of the period you paid for.</p>
+<p>When the payment goes through you come straight back to ShotCaller MV, Pro switches on, and the app shows your licence key. Keep the key: it unlocks Pro on up to 3 browsers. Press <b>Remove key</b> in the Pro window to move it to another one.</p>
+<p>See the <a href="/refunds">refund policy</a> and the <a href="/privacy">privacy policy</a>.</p>
+<script>
+fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+  if (j && j.checkout) return;
+  document.querySelectorAll('#buy button').forEach(function (b) { b.disabled = true; });
+  document.getElementById('soon').hidden = false;
+}).catch(function () {});
+</script>
+</main>
+<footer>ShotCaller MV by Vantage Intelligence LLC · Questions: <a href="mailto:support@vantagecorp.biz">support@vantagecorp.biz</a></footer>
+</body>
+</html>

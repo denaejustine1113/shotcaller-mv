@@ -4,3 +4,4 @@ node_modules/
 /tmp/
 tests/out/
 __pycache__/
+.test-out/
