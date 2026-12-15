@@ -9715,7 +9715,7 @@ Return ONLY a JSON array like:
       ctx = cv.getContext('2d'); ctx.scale(S, S); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
       ctx.textBaseline = 'top'; pages.push(cv); y = M;
       font(8, 600); ctx.fillStyle = '#999';
-      ctx.fillText('SHOTCALLER MV · shot list', M, H - 26);
+      ctx.fillText('ShotCaller MV · shot list', M, H - 26);
       const ft = v.printFooter || ''; ctx.fillText(ft + '   ·   page ' + pages.length, W - M - ctx.measureText(ft + '   ·   page ' + pages.length).width, H - 26);
     };
     const need = (h) => { if(y + h > H - 44) newPage(); };

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SHOTCALLER MV audio prep: stems, word timing and beat grid for one song.
+"""ShotCaller MV audio prep: stems, word timing and beat grid for one song.
 
 The browser app can't run the ML models, so this script does the heavy audio work
 and hands the app one file it already knows how to load.

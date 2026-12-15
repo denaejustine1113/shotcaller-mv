@@ -5,3 +5,5 @@ cd "$(dirname "$0")"
 (echo 'class DCLogic{}'; cat src/dc.js) > /tmp/_c.js && node --check /tmp/_c.js   # syntax check
 cp dist/index.html /tmp/_index.prev.html
 python3 -I tools/repack2.py /tmp/_index.prev.html src/markup.html src/dc.js dist/index.html
+python3 -I tools/sethead.py src/head.html dist/index.html
+cp src/og.png dist/og.png

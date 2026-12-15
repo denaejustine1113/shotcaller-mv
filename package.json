@@ -1,3 +1,4 @@
 { "name": "shotcaller-mv", "private": true, "version": "1.0.0",
+  "description": "ShotCaller MV: music video shot list planner (https://shotcallermv.com)",
   "scripts": { "build": "./build.sh", "test:smoke": "node tests/mouth.js" },
   "devDependencies": { "playwright": "^1.48.0" } }

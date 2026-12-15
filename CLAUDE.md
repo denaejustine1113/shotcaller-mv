@@ -1,13 +1,15 @@
-# SHOTCALLER MV
+# ShotCaller MV
 
 **Shipping scope (Denae, 2026-12-15): Phase 1 only — shot card designation + PDF export.** `SHOW_PHASES` (dc.js) hides Phases 2–5; `?phases=1` or `localStorage.sc_dev_phases = '1'` brings them back for development (tests for those phases set it). No generation happens in Phase 1.
 
-Music-video shot planner. Started life as a Claude artifact (published single-file page); this repo is the source for moving it to its own hosting (shotcaller domain) and growing it.
+Music-video shot planner. Started life as a Claude artifact (published single-file page); this repo is the source for its own hosting at https://shotcallermv.com (Vercel, team VANTAGECORP) and growing it.
 
 ## Layout
 - `src/markup.html` — the whole UI template (dc-runtime markup: `{{ binding }}`, `<sc-if>`, `<sc-for>`, `<sc-raw-select>`, `sc-camel-on-click/change`). Contains the placeholder `@@DC_SCRIPT@@` where dc.js is injected.
 - `src/dc.js` — all logic. `class Component extends DCLogic`; `renderVals()` returns every binding the template uses. ~11k lines.
 - `dist/index.html` — the built, self-contained page (runtime + template + logic). This is what you host.
+- `src/head.html` — static `<head>` tags (title, canonical, Open Graph) that `tools/sethead.py` writes into the outer page of `dist/index.html`, where link-preview crawlers read them. `src/og.png` → `dist/og.png` (1200×630 share image). The name is **ShotCaller MV** everywhere users see it.
+- `vercel.json` — Vercel serves `dist/` as-is (no install or build step there; commit the rebuilt `dist/`), www → apex redirect. Push to `main` = production at https://shotcallermv.com.
 - `tools/repack2.py` — injects markup + dc.js into an existing bundle (`dist/index.html` is its own template). `tools/shots.js` — seed demo project for tests.
 - `tools/prep/prep.py` — Python audio prep (stems via audio-separator, Whisper word alignment via stable-ts against the pasted lyrics, librosa/allin1 beat grid). `run` writes `prep.json`; `serve` is the local service on :8766 the app calls (`_callPrep`). See tools/prep/README.md.
 - `tests/*.js` — Playwright scripts (need `npm i`, then `npx playwright install chromium`). `v4.js` currently times out (waits for a "Complete" label); the rest pass. `prep.js` covers word timing + the prep service (mocked); `pace.js` covers Song pace, word-safe cuts, handles/lead-in and Phase 3 auto-trim; `stems.js` covers stem chips, lanes, strip, playback sync; `tx.js` covers the Lyric Transcription page, word popup/nudge, close guard, auto prep on upload and pass 2; `sections.js` covers micro/macro sections from word timing; `genslice.js` covers hidden phases, ⚙ Generation rules, On the beat, lock → nested slices, undo.

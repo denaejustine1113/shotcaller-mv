@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo 'no install: dist/ is built and committed (./build.sh)'",
+  "buildCommand": "echo 'no build: dist/ is built and committed (./build.sh)'",
+  "outputDirectory": "dist",
+  "cleanUrls": true,
+  "redirects": [
+    { "source": "/(.*)", "has": [{ "type": "host", "value": "www.shotcallermv.com" }], "destination": "https://shotcallermv.com/$1", "permanent": true }
+  ]
+}
