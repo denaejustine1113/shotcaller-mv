@@ -1,0 +1,18 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }); const ctx = await b.newContext({ viewport: { width: 1600, height: 1100 } }); const pg = await ctx.newPage();
+  const errs = []; pg.on('pageerror', e => errs.push(String(e)));
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  const hook = () => pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500); await hook();
+  await pg.locator('button[data-view="cut"]').click(); await pg.waitForTimeout(800);
+  await pg.locator('label:has-text("Drop a video here") input').nth(0).setInputFiles(require('path').resolve(__dirname,'media/clip.mp4')); await pg.waitForTimeout(1500);
+  await pg.locator('label:has-text("Drop a video here") input').nth(0).setInputFiles(require('path').resolve(__dirname,'media/clipB.mp4')); await pg.waitForTimeout(1500);
+  await pg.locator('button[data-view="phase4"]').click(); await pg.waitForTimeout(2500);
+  console.log('shots', await pg.evaluate(() => __inst._fxShots().map(s => s.start+'-'+s.end+(__inst._fxVids[s.id]?'*':'')).join(' ')), 'dur', await pg.evaluate(() => __inst._fxDur()));
+  await pg.getByRole('button', { name: '⬇ Export video' }).click(); await pg.waitForTimeout(300);
+  console.log('ranges', await pg.locator('button[data-f="range"]').allInnerTexts());
+  await pg.getByRole('button', { name: 'Start export' }).click(); await pg.waitForTimeout(1500);
+  console.log('ex', await pg.evaluate(() => __inst._fxEx && (__inst._fxEx.from + ' → ' + __inst._fxEx.to)));
+  await pg.evaluate(() => { if(__inst._fxEx){ __inst._fxEx.cancelled = true; __inst._fxEx.finish(); } });
+  await pg.waitForTimeout(800);
+  console.log('errors', errs); await b.close(); })();

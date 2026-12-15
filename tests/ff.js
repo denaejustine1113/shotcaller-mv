@@ -1,0 +1,15 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1600, height: 1200 } });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e)));
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.locator('button[data-view="cut"]').click(); await pg.waitForTimeout(800);
+  await pg.locator('label:has-text("Drop a video here") input').first().setInputFiles(require('path').resolve(__dirname,'media/clipC.mp4')); await pg.waitForTimeout(3500);
+  const box = pg.locator('input[data-p3fd="b1"]'); await box.click(); await pg.waitForTimeout(100); await pg.keyboard.type('0000080'); await pg.keyboard.press('Enter'); await box.blur(); await pg.waitForTimeout(200);
+  const btn = pg.locator('button[data-id="b1"][title^="Frame —"], button[data-id="b1"][title^="Take the framed"]').first();
+  await btn.click(); await pg.waitForTimeout(200); console.log('label with frame on', await btn.innerText(), await pg.evaluate(() => JSON.stringify(__inst.state.p3frame.b1)));
+  await btn.click(); await pg.waitForTimeout(150); console.log('label just after', await btn.innerText(), await btn.evaluate(el => getComputedStyle(el).backgroundColor));
+  console.log('clips', await pg.evaluate(() => JSON.stringify(__inst.state.project.sections.find(x => x.id === 'b1').p3segs.map(g => [g.start, g.end]))));
+  await pg.waitForTimeout(900); console.log('label later', await btn.innerText());
+  console.log('errors', errs); await b.close(); })();

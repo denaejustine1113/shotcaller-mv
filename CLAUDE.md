@@ -1,0 +1,37 @@
+# SHOTCALLER MV
+
+Music-video shot planner. Started life as a Claude artifact (published single-file page); this repo is the source for moving it to its own hosting (shotcaller domain) and growing it.
+
+## Layout
+- `src/markup.html` — the whole UI template (dc-runtime markup: `{{ binding }}`, `<sc-if>`, `<sc-for>`, `<sc-raw-select>`, `sc-camel-on-click/change`). Contains the placeholder `@@DC_SCRIPT@@` where dc.js is injected.
+- `src/dc.js` — all logic. `class Component extends DCLogic`; `renderVals()` returns every binding the template uses. ~11k lines.
+- `dist/index.html` — the built, self-contained page (runtime + template + logic). This is what you host.
+- `tools/repack2.py` — injects markup + dc.js into an existing bundle (`dist/index.html` is its own template). `tools/shots.js` — seed demo project for tests.
+- `tests/*.js` — Playwright scripts (need `npm i`, then `npx playwright install chromium`). Several older ones are outdated (mask, p3adv, persist, v2); the rest pass.
+
+## Build
+`./build.sh` — syntax-checks dc.js, then rebuilds `dist/index.html`. Always edit `src/`, never `dist/`.
+Test pattern: build, then `node tests/<name>.js`. Tests grab the component via the React fiber (`window.__inst`).
+
+## Template quirks (learned the hard way)
+- `sc-camel-on-change` fires on every keystroke (React onChange). Controlled `value=` inputs revert typing unless state updates. Pattern for text/time boxes: `sc-camel-default-value` + `data-sync="1" data-v="{{...}}"`; componentDidUpdate syncs `el.value` when not focused. Commit on blur/Enter.
+- A `data:` image can't go in a style string; paint `data-p3th` / `data-fxth` elements in componentDidUpdate.
+- Time boxes `data-tmask="1"` auto-fill colons (mm:ss:mmm).
+- Use the in-app `_ask`, `_notice`, `measureWarn` — never native `alert/confirm` (blocked when hosted as an artifact; `alert` still exists in older code paths).
+
+## Artifact-sandbox leftovers to replace when self-hosting
+- `_saveFile(name, blob)` uses `claude.use('downloads')`, falls back to an `<a download>` click — fine outside Claude.
+- `_sampleFn()` / `_complete()` bridge to Claude's `sample` API (Auto subject & style, Auto-fill song details, ref-still analysis, cover prompts). Outside Claude these do nothing: replace with a server endpoint (your own API key, server side).
+- Project autosave is localStorage + IndexedDB (`mvp_project_v2`, idb keys `clip_<id>`, `ref_<id>_<n>`, `alignment`, `fcut_<id>`, `merged_<id>`). "Save file" writes a `.mvp.json` with audio.
+
+## Product model (so you can navigate dc.js)
+- Phase 1 Sections: Tab 1 Setup (audio + lyrics, stem separation placeholder, Beat 1, beat markers) · Tab 2 Micro & Macro (step 1 micro + check, step 2 macro + check, step 3 copy to shot cards with split sizes + destination tab) · Tab 3 Shot Cards (1 lip sync, 2 mouth: synced/vocalizing/no sync, 3 special, 4 check durations) · Tab 4 Gaps & ASL (slice gaps by Large/Medium/Small, optionally on the beat).
+- Phase 2 Video Prompt Builder (per-card prompt; mouth setting adds a Performance line). Phase 3 Video Shot Editor (clips, fill bar, final cuts). Phase 4 Effects (composite canvas, per-shot/per-clip effects, MediaRecorder export ending at the last clip). Phase 5 Cover Art.
+- Card lists are `cardTabs` (first = "All shot cards"); the active tab's cards live in `project.sections`. `_splitOptions()` is the shared split engine (copy step + gap slicing).
+- Naming rules: no a/b/c suffixes; verses numbered from the lyric sheet; Chorus/Pre-Chorus never numbered (`_normSecName`).
+
+## Next planned work
+1. Whisper/word timing: aligner script (Demucs vocal stem → stable-ts/faster-whisper forced alignment against the pasted lyrics) writing `words.json`; the app already loads it via "Load word timing" (`normAlignment`, `LyricsTimeline`). Then persist it in the project file, add confidence review, wire into micro boundaries, cut-on-word, split-lyric distribution, vocable → mouth=vocal.
+2. Stem separation step (Tab 1 step 2 is a placeholder).
+3. Move from artifact hosting to own domain; replace `sample` calls with a server endpoint.
+4. Optional: auto editing-pattern picker (Intensify / Isolate / Reveal / Opposition) — discussed, not approved.

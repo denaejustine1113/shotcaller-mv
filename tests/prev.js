@@ -1,0 +1,22 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }); const pg = await b.newPage({ viewport: { width: 1600, height: 1200 } });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e)));
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.evaluate(() => { __inst.audio = new Audio('file:///tmp/song.wav'); });
+  await pg.locator('button[data-view="cut"]').click(); await pg.waitForTimeout(800);
+  await pg.locator('label:has-text("Drop a video here") input').first().setInputFiles(require('path').resolve(__dirname,'media/clipC.mp4')); await pg.waitForTimeout(3500);
+  const segs = () => pg.evaluate(() => JSON.stringify(__inst.state.project.sections.find(x => x.id === 'b1').p3segs.map(g => g.speed)));
+  await pg.locator('input[type=range][data-id="b1"]').evaluate(el => { el.value = '0.5'; el.dispatchEvent(new Event('input', { bubbles: true })); }); await pg.waitForTimeout(200);
+  console.log('label', await pg.locator('button[data-id="b1"][title^="Back to normal preview"]').evaluate(el => el.parentElement.innerText.replace(/\s+/g, ' ')).catch(()=>'?'));
+  await pg.locator('button[data-id="b1"][title="Play / pause"]').click(); await pg.waitForTimeout(1500);
+  console.log('playing @0.5: video rate', await pg.evaluate(() => document.querySelector('video[data-p3vid="b1"]').playbackRate), 'song rate', await pg.evaluate(() => __inst.audio.playbackRate), 'clip speeds', await segs());
+  const t1 = await pg.evaluate(() => [document.querySelector('video[data-p3vid="b1"]').currentTime, __inst.audio.currentTime]); await pg.waitForTimeout(1000); const t2 = await pg.evaluate(() => [document.querySelector('video[data-p3vid="b1"]').currentTime, __inst.audio.currentTime]);
+  console.log('advance in 1s: video', (t2[0]-t1[0]).toFixed(2), 'song', (t2[1]-t1[1]).toFixed(2));
+  await pg.locator('button[data-id="b1"][title="Play / pause"]').click(); await pg.waitForTimeout(300);
+  console.log('after pause song rate restored', await pg.evaluate(() => __inst.audio.playbackRate));
+  // make a clip while at 0.5 → saved at 1x
+  const sec = pg.locator('input[data-p3sec="b1"]'); await sec.fill('00:00:000 - 00:01:000'); await sec.press('Enter'); await pg.waitForTimeout(300);
+  console.log('new clip speed', await segs());
+  console.log('errors', errs); await b.close(); })();

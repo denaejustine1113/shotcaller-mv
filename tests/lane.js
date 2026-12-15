@@ -1,0 +1,11 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1600, height: 1100 } });
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.evaluate(() => __inst.onSubTab({ currentTarget: { dataset: { subtab: 'design' } } })); await pg.waitForTimeout(600);
+  console.log('lane', await pg.evaluate(() => __inst._lyricGroups().map(g => g.name).join(' | ')));
+  console.log('cards', await pg.evaluate(() => [...document.querySelectorAll('input[title^="Rename this lyrical section"]')].map(i => i.value).join(' | ')));
+  const lane = await pg.evaluate(() => { const c = document.querySelector('canvas'); let host = c.parentElement.previousElementSibling; return host ? host.innerText.replace(/\n/g, ' | ') : 'none'; });
+  console.log('lane text', lane);
+  await b.close(); })();

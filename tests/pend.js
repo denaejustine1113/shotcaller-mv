@@ -1,0 +1,20 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1600, height: 1200 } });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e)));
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.locator('button[data-view="cut"]').click(); await pg.waitForTimeout(800);
+  await pg.locator('label:has-text("Drop a video here") input').first().setInputFiles(require('path').resolve(__dirname,'media/clipC.mp4')); await pg.waitForTimeout(3500);
+  const strip = pg.locator('div[data-id="b1"][style*="crosshair"]').first(); const sb = await strip.boundingBox();
+  // tiny selection, dragged right-to-left
+  await pg.mouse.move(sb.x + 300, sb.y + 20); await pg.mouse.down(); await pg.mouse.move(sb.x + 270, sb.y + 20, { steps: 4 }); await pg.mouse.up(); await pg.waitForTimeout(200);
+  const pend = () => pg.evaluate(() => JSON.stringify(__inst.state.p3pend.b1));
+  console.log('tiny R→L selection', await pend(), 'red?', await pg.evaluate(() => !!document.querySelector('[data-pend]') && getComputedStyle(document.querySelector('[data-pend]')).backgroundColor));
+  const r = await pg.locator('[data-pend] div[data-side="r"]').boundingBox();
+  await pg.mouse.move(r.x + 3, r.y + 10); await pg.mouse.down(); await pg.mouse.move(r.x + 250, r.y + 10, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(200);
+  console.log('after stretching its right end', await pend());
+  await pg.locator('[data-pend] button[title="Keep this section"]').click(); await pg.waitForTimeout(300);
+  console.log('clips', await pg.evaluate(() => JSON.stringify(__inst.state.project.sections.find(x => x.id === 'b1').p3segs.map(g => [+g.start.toFixed(2), +g.end.toFixed(2)]))));
+  console.log('delete btn colour', await pg.locator('button[title="Delete this clip"]').first().evaluate(el => getComputedStyle(el).backgroundColor));
+  console.log('errors', errs); await b.close(); })();

@@ -1,0 +1,26 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1100 } }); const pg = await ctx.newPage();
+  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('dialog', d => { errs.push('DIALOG'); d.dismiss(); });
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  const hook = () => pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500); await hook();
+  console.log('nav', await pg.locator('button[data-view]').evaluateAll(a => a.map(x => x.dataset.view)));
+  const id = await pg.evaluate(() => { const s = __inst.state.project.sections.find(x => x.kind === 'Lyrical'); __inst.updateProject(p => ({ ...p, sections: p.sections.map(x => x.id === s.id ? { ...x, lyrics: 'Ooh ooh ahh, la la la (yeah yeah)', lyricsInPrompt: true } : x) })); return s.id; });
+  //console.log('detect', await pg.evaluate(() => [ 'Ooh ooh ahh', 'na-na-na hey', 'I want you ooh', 'Falling slow falling fast', 'mmm yeah'].map(t => t + '=' + isVocables(t)).join(' | ')).catch(e => 'n/a ' + e));
+  await pg.waitForTimeout(500);
+  console.log('P1 selects', await pg.locator('select[data-field="mouth"]').count(), 'flags', await pg.locator('text=Vocalizing?').count());
+  await pg.locator('text=Vocalizing?').first().scrollIntoViewIfNeeded(); await pg.waitForTimeout(300);
+  { const r = await pg.locator('text=Vocalizing?').first().boundingBox(); await pg.screenshot({ path: '/tmp/sc-m1.png', clip: { x: 0, y: Math.max(0, r.y - 50), width: 1600, height: 160 } }); }
+  await pg.evaluate(() => window.scrollTo(0,0));
+  await pg.locator('button[data-view="shots"]').evaluate(el => el.click()); await pg.waitForTimeout(800); await pg.getByRole('button', { name: /Got it/ }).click().catch(()=>{}); await pg.waitForTimeout(300);
+  console.log('P2 selects', await pg.locator('select[data-field="mouth"]').count(), 'flags', await pg.locator('text=Vocalizing?').count());
+  await pg.locator('[data-p2card="' + id + '"]').scrollIntoViewIfNeeded(); await pg.locator('[data-p2card="' + id + '"]').screenshot({ path: '/tmp/sc-m2.png' });
+  await pg.locator('[data-p2card="' + id + '"] button[data-v="vocal"]').click(); await pg.waitForTimeout(300);
+  console.log('after yes', await pg.evaluate(id => { const s = __inst.state.project.sections.find(x => x.id === id); return s.mouth + ' asked=' + s.mouthAsked; }, id), 'flags', await pg.locator('text=Vocalizing?').count());
+  console.log('prompt:', await pg.evaluate(id => __inst._buildPrompt(id), id));
+  await pg.locator('[data-p2card="' + id + '"] select[data-field="mouth"]').selectOption('none'); await pg.waitForTimeout(300);
+  console.log('prompt none:', await pg.evaluate(id => __inst._buildPrompt(id), id));
+  await pg.locator('button[data-view="timeline"]').evaluate(el => el.click()); await pg.waitForTimeout(600);
+  console.log('P1 value', await pg.evaluate(id => document.querySelector('select[data-field="mouth"][data-id="' + id + '"]').value, id));
+  console.log('pdf type', await pg.evaluate(() => __inst.renderVals().printGroups.flatMap(g => g.rows.map(r => r.type)).join(',')));
+  console.log('errors', errs); await b.close(); })();

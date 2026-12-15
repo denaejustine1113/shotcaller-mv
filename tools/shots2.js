@@ -1,0 +1,30 @@
+const { chromium } = require('playwright');
+const { proj } = require('./shots.js');
+const file = process.argv[2];
+(async () => {
+  const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('dialog', d => d.dismiss());
+  const p2 = { ...proj, sliceGuides: [{ div: 'bar', color: '#FFC24B' }, { div: '4bar', color: '#C08CFF' }, { div: '16bar', color: '#7C9CFF' }], placedMarks: [24, 48] };
+  await pg.addInitScript(p => { if(!sessionStorage.getItem('seeded')){ localStorage.clear(); localStorage.setItem('mvp_project_v2', JSON.stringify(p)); sessionStorage.setItem('seeded','1'); } }, p2);
+  await pg.goto('file://' + file); await pg.waitForTimeout(2500);
+  await pg.evaluate(async () => { let inst = null;
+    for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue;
+      let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ inst = sn.logic; break; } f = f.return; } if(inst) break; }
+    window.__inst = inst; window.alert = () => {};
+    inst.setState({ view: 'timeline', wfStep: 3, subStep: 1, subTab: 'cards', activePane: 'cards', waveKind: 'Special' });
+    await new Promise(r => setTimeout(r, 300));
+    inst._spawnFromRange(61.5, 62.5); await new Promise(r => setTimeout(r, 200));
+    inst.onToggleLock({ currentTarget: { dataset: { id: 'b1' } } }); await new Promise(r => setTimeout(r, 200));
+    inst._spawnFromRange(58, 59);
+  });
+  await pg.waitForTimeout(700);
+  await pg.screenshot({ path: '/home/claude/sc/v3_tab3.png' });
+  await pg.evaluate(() => { const el = document.querySelector('[data-cardrow]'); if(el) el.scrollIntoView({ block: 'center' }); });
+  await pg.waitForTimeout(400);
+  await pg.screenshot({ path: '/home/claude/sc/v3_cards.png' });
+  await pg.evaluate(() => { window.scrollTo(0,0); __inst.setState({ wfStep: 1, subStep: 4, subTab: 'setup', measureWarn: '' }); });
+  await pg.waitForTimeout(700);
+  await pg.screenshot({ path: '/home/claude/sc/v3_tab1.png' });
+  console.log('errors', errs);
+  await b.close();
+})();

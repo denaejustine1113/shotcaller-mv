@@ -1,0 +1,13 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1600, height: 1100 } });
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.evaluate(() => __inst.onSubTab({ currentTarget: { dataset: { subtab: 'design' } } })); await pg.waitForTimeout(600);
+  const all = () => pg.evaluate(() => __inst.state.project.lyricGroups.map(g => g.id + ':' + g.start + '-' + g.end).join(' '));
+  console.log('before', await all());
+  const set = async (id, f, digits) => { const el = pg.locator('input[data-id="' + id + '"][data-field="' + f + '"]').first(); await el.scrollIntoViewIfNeeded(); await el.click(); await pg.waitForTimeout(120); await pg.keyboard.type(digits); await pg.keyboard.press('Enter'); await pg.waitForTimeout(300); return el.inputValue(); };
+  console.log('g1 start 00:09:250 ->', await set('g1', 'start', '0009123'), await all());
+  console.log('g1 end 00:35:000 (overlaps next) ->', await set('g1', 'end', '0035000'), await all());
+  console.log('g2 start 00:45:000 (past its end) ->', await set('g2', 'start', '0045000'), await all());
+  await b.close(); })();

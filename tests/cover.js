@@ -1,0 +1,38 @@
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+(async () => { const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1600, height: 1100 } });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('dialog', d => { errs.push('NATIVE ' + d.message()); d.dismiss(); });
+  await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); }
+    window.__calls = [];
+    const fn = async () => ({ text: '{}' });
+    fn.json = async (input, opts) => { window.__calls.push(opts && opts.images ? opts.images.length : 0); return /subject/.test(input) ? { subject: 'one woman in a red coat on an empty highway', style: 'faded 70s film, warm grain, sunset haze' } : { genre_instrumentation: 'indie pop, guitars and synth pads', context_mood: 'wistful, leaving home' }; };
+    fn.limits = async () => ({ images: { maxCount: 4 } });
+    window.claude = { use: async (n) => n === 'sample' ? fn : null };
+  }, proj);
+  await pg.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  // restart buttons on cards
+  await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 3, subTab: 'cards', activePane: 'cards' })); await pg.waitForTimeout(600);
+  console.log('⏮ buttons on cards', await pg.locator('button[title="Back to the start of this card"]').count());
+  await pg.evaluate(() => { __inst.marks = __inst.marks || {}; __inst.marks.b2 = 62; }); await pg.locator('button[data-id="b2"][title="Back to the start of this card"]').first().click(); await pg.waitForTimeout(200);
+  console.log('mark cleared', await pg.evaluate(() => __inst.marks.b2 === undefined), 'marker', await pg.evaluate(() => __inst.marker));
+  console.log('nav', await pg.locator('button[data-view]').allInnerTexts());
+  await pg.locator('button[data-view="cover"]').click(); await pg.waitForTimeout(800);
+  console.log('covers', await pg.evaluate(() => (__inst.state.project.covers||[]).length));
+  await pg.locator('input[type=file][accept="image/*"]').first().setInputFiles(require('path').resolve(__dirname,'media/still.png')); await pg.waitForTimeout(800);
+  const id = await pg.evaluate(() => __inst.state.project.covers[0].id);
+  await pg.locator('button', { hasText: 'Auto subject & style from the image' }).click(); await pg.waitForTimeout(500);
+  await pg.locator('button', { hasText: 'Auto-fill song details' }).click(); await pg.waitForTimeout(500);
+  await pg.locator('button', { hasText: 'Thumbnail 16:9' }).click();
+  await pg.locator('textarea[data-f="criteria"]').fill('-lighting: golden backlight\n-lens: 35mm\n-color palette: \n'); await pg.locator('textarea[data-f="criteria"]').blur();
+  await pg.locator('input[data-f="withText"]').check();
+  await pg.locator('button', { hasText: 'Get cover prompt' }).click(); await pg.waitForTimeout(300);
+  console.log('PROMPT:', await pg.locator('textarea[data-f="prompt"]').inputValue());
+  console.log('image calls', JSON.stringify(await pg.evaluate(() => window.__calls)));
+  await pg.locator('button', { hasText: '+ New cover' }).click(); await pg.waitForTimeout(300);
+  console.log('covers now', await pg.evaluate(() => __inst.state.project.covers.length));
+  await pg.reload(); await pg.waitForTimeout(2500);
+  await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+  await pg.locator('button[data-view="cover"]').click(); await pg.waitForTimeout(1200);
+  console.log('after reload: image shown', await pg.locator('button', { hasText: '✕ remove' }).count(), 'prompt kept', (await pg.locator('textarea[data-f="prompt"]').first().inputValue()).length > 50);
+  await pg.screenshot({ path: '/tmp/sc-cover.png' });
+  console.log('errors', errs); await b.close(); })();
