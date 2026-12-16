@@ -856,6 +856,10 @@ class Component extends DCLogic {
     });
   }
   componentDidUpdate(prevProps, prevState){
+    if(this._lyrCaret != null && this.state.showLyricsModal){
+      const ta = document.querySelector('textarea[data-field="lyrics"]');
+      if(ta && ta.value.length >= this._lyrCaret){ const c = this._lyrCaret; this._lyrCaret = null; try { ta.focus(); ta.setSelectionRange(c, c); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 24; ta.scrollTop = Math.max(0, ta.value.slice(0, c).split('\n').length * lh - ta.clientHeight / 2); } catch(err){} }
+    }
     { const pp = this._aaPrev; this._aaPrev = this.state.project; if(pp && pp !== this.state.project) this._autoAdvance(pp); }
     // status toast clears itself after a few seconds
     if(this.state.measureWarn && this.state.measureWarn !== this._mwShown){
@@ -4166,6 +4170,7 @@ class Component extends DCLogic {
     const p = this.state.project;
     this._mapModel = null; this._mapModelKey = null;   // drop the cached word model
     this._syncMacroNames(() => {
+      this._macrosForNewSections();
       this._autoRealign();
       this._reflowCardsToGroups(this.state.project.lyricGroups || []);
       this._mapSnapMacro = JSON.stringify(this.state.project.macro);
@@ -7452,7 +7457,7 @@ class Component extends DCLogic {
       this.setState({ lbDrag: null });
       const a = Math.min(cur.a, cur.b), b = Math.max(cur.a, cur.b);
       if(b - a < 0.12) return;
-      this.updateProject(p => ({ ...p, lyricGroups: [...(p.lyricGroups||[]), { id: uid(), start: round3(a), end: round3(b) }].sort((x,y)=>x.start-y.start) }), () => this._draw());
+      this._newMicroSection(a, b);
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   }
@@ -7524,7 +7529,41 @@ class Component extends DCLogic {
     const a = this._snapBeat(lo), b = this._snapBeat(hi);
     if(b - a < 0.05) return;
     this.logEvent('lyric_group_span');
-    this.updateProject(p => ({ ...p, lyricGroups: [...(p.lyricGroups||[]), { id: uid(), start: a, end: b }].sort((x,y)=>x.start-y.start) }), () => this._draw());
+    this._newMicroSection(a, b);
+  }
+  // A micro section drawn by hand. Early on (nothing locked, lyric blocks still free) it
+  // just joins the list and takes the next block. Once sections are locked or every block
+  // is taken, it's lyrics the sheet doesn't have yet (Denae, 2026-12-16): every existing
+  // section is pinned to its block so nothing shifts, a blank "[ ]" header is put into the
+  // sheet where the new section falls, and the lyric sheet opens on it. Name it inside the
+  // brackets, or leave it blank for "<previous section>_1".
+  _newMicroSection(a, b){
+    const p = this.state.project, cur = p.lyricGroups || [];
+    const text = p.meta.lyrics || '', blocks = this.parseLyrics(text);
+    const used = new Set(this._lyricGroups().map(g => g.blockIdx).filter(x => x != null));
+    const free = blocks.some((x, i) => !used.has(i));
+    const g = { id: uid(), start: round3(a), end: round3(b) };
+    if(!blocks.length || (!cur.some(x => x.locked) && free)){
+      this.updateProject(pr => ({ ...pr, lyricGroups: [...(pr.lyricGroups||[]), g].sort((x,y)=>x.start-y.start) }), () => this._draw());
+      return;
+    }
+    const pinned = this._pinBlocks(cur);
+    const before = pinned.filter(x => x.blk != null && x.start < g.start);
+    const at = before.length ? Math.max(...before.map(x => x.blk)) + 1 : 0;
+    const starts = this._blockLineStarts(text), lines = text.split('\n');
+    let ln = at < starts.length ? starts[at] : lines.length;
+    while(at >= starts.length && ln > 0 && !lines[ln - 1].trim()) ln--;    // append after the last line
+    const ins = (ln > 0 && lines[ln - 1].trim()) ? ['', '[ ]', ''] : ['[ ]', ''];
+    if(at < starts.length) ins.push('');
+    lines.splice(ln, 0, ...ins);
+    const caretLine = ln + ins.indexOf('[ ]') + 1;
+    const nt = lines.join('\n');
+    const groups = [...pinned.map(x => x.blk != null && x.blk >= at ? { ...x, blk: x.blk + 1 } : x), { ...g, blk: at, added: true }].sort((x,y)=>x.start-y.start);
+    this._lyrCaret = lines.slice(0, caretLine).join('\n').length + (caretLine > 0 ? 1 : 0);
+    this.updateProject(pr => ({ ...pr, lyricGroups: groups, meta: { ...pr.meta, lyrics: nt } }), () => {
+      this._draw();
+      this.setState({ showLyricsModal: true, lyrPage: 0, measureWarn: 'New micro section · type its lyrics under the new [ ] in the lyric sheet. Name it inside the brackets, or leave them empty to call it \u201c' + ((this._lyricGroups().find(x => x.id === g.id) || {}).name || 'the section before _1') + '\u201d. Save applies it.' });
+    });
   }
   _zoomForDiv(div){
     const p = this.state.project, pt = this._divPattern(div), el = this.scrollRef.current;
@@ -7577,9 +7616,56 @@ class Component extends DCLogic {
   // with the lyric sheet instead of being shifted a block early.
   _groupBlockMap(gsSorted){
     let b = 0;
-    // an extra micro section (a detached bit of the same header's vocals) shares its block
-    return gsSorted.map(g => /^(intro|outro)\b/i.test(g.nameOverride || '') ? null : (g.extraOf && b > 0 ? b - 1 : b++));
+    // a PINNED section (blk) keeps its lyric-sheet block whatever is added around it, so a
+    // new micro section never shifts the names or lyrics of the others (Denae, 2026-12-16).
+    // A section the user drew with no block yet (added) takes none. An extra micro section
+    // (a detached bit of the same header's vocals) shares its block.
+    return gsSorted.map(g => {
+      if(/^(intro|outro)\b/i.test(g.nameOverride || '')) return null;
+      if(g.blk != null){ b = g.blk + 1; return g.blk; }
+      if(g.added) return null;
+      return g.extraOf && b > 0 ? b - 1 : b++;
+    });
   }
+  // write each section's current block onto it (blk) so nothing can shift it later
+  _pinBlocks(groups){
+    const gs = [...(groups || [])].sort((a, b) => a.start - b.start), map = this._groupBlockMap(gs);
+    return gs.map((g, i) => map[i] != null && g.blk == null ? { ...g, blk: map[i] } : g);
+  }
+  // line index where each parsed block starts (mirrors parseLyrics)
+  _blockLineStarts(text){
+    const lines = String(text || '').split('\n'), out = []; let open = false;
+    lines.forEach((raw, i) => {
+      const line = raw.trim(), tm = line.match(TIME_RANGE_RE);
+      const hl = tm ? line.replace(tm[0], '').replace(/\s*[|:–—-]+\s*([\]\)\}])/g, '$1').replace(/\s*[|:–—-]+\s*$/, '').replace(/\s{2,}/g, ' ').trim() : line;
+      if(/^[\[\(\{]\s*[\]\)\}]$/.test(hl) || this.headerType(hl)){ out.push(i); open = true; }
+      else if(line && !open){ out.push(i); open = true; }
+    });
+    return out;
+  }
+  // lyric sheet edited → pinned blocks follow their text. Blocks that didn't change are
+  // matched first; edited ones pair up in order between them; a deleted block unpins.
+  _remapPins(groups, oldText, newText){
+    if(!(groups || []).some(g => g.blk != null)) return groups;
+    const key = (b) => (b.untitled ? '[]' : b.label) + '\n' + b.lines.join('\n');
+    const A = this.parseLyrics(oldText).map(key), B = this.parseLyrics(newText).map(key);
+    if(A.length === B.length && A.every((k, i) => k === B[i])) return groups;
+    const n = A.length, m = B.length, L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for(let i = n - 1; i >= 0; i--) for(let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i+1][j+1] + 1 : Math.max(L[i+1][j], L[i][j+1]);
+    const map = {}, anchors = []; let i = 0, j = 0;
+    while(i < n && j < m){ if(A[i] === B[j]){ map[i] = j; anchors.push([i, j]); i++; j++; } else if(L[i+1][j] >= L[i][j+1]) i++; else j++; }
+    anchors.push([n, m]);
+    let pi = -1, pj = -1;
+    anchors.forEach(([ai, aj]) => { for(let k = 1; pi + k < ai && pj + k < aj; k++) map[pi + k] = pj + k; pi = ai; pj = aj; });
+    return groups.map(g => {
+      if(g.blk == null) return g;
+      const to = map[g.blk];
+      return to == null ? { ...g, blk: null, added: true } : (to === g.blk ? g : { ...g, blk: to });
+    });
+  }
+  // a micro section is a SUB-section when its lyric-sheet header is left blank or ends in
+  // "_N" (Verse 1_1): it folds into the macro section before it. Detached bits too.
+  _isSubSection(g){ return !!g && (!!g.extraOf || !!g.untitled || /_\d+$/.test(String(g.name || g.label || ''))); }
   // groups → lyrics pulled from the sheet by position
   _lyricGroups(){
     const gs = [...(this.state.project.lyricGroups||[])].sort((a,b)=>a.start-b.start);
@@ -7596,13 +7682,23 @@ class Component extends DCLogic {
     const total = {};
     bases.forEach(b => { total[b] = (total[b]||0) + 1; });
     const seenN = {};
+    const outNames = [];
     return gs.map((g,i) => {
       const bi = map[i];
       const base = bases[i];
       let nm = base;   // the sheet's header, as written (a repeated [Chorus] stays "Chorus")
+      const untitled = bi != null && blocks[bi] && blocks[bi].untitled;
+      // a header left blank on the sheet: the section before it + "_1" (then _2, …)
+      if(untitled && !g.nameOverride){
+        const prev = [...outNames].reverse().find(x => x && !/^(intro|outro|section)$/i.test(x)) || 'Section';
+        const root = prev.replace(/_\d+$/, '');
+        let k = 1; while(outNames.includes(root + '_' + k)) k++;
+        nm = root + '_' + k;
+      } else if(g.added && bi == null && !g.nameOverride) nm = 'New section';
       if(g.nameOverride) nm = g.nameOverride;
-      nm = this._normSecName(nm);
-      return { ...g, macroName: nm, name: nm, blockIdx: bi,
+      nm = untitled && !g.nameOverride ? nm : this._normSecName(nm);
+      outNames.push(nm);
+      return { ...g, macroName: nm, name: nm, blockIdx: bi, untitled: !!untitled,
         label: nm,
         lyrics: (g.lyricsOverride != null) ? g.lyricsOverride : ((bi != null && blocks[bi] && blocks[bi].lines) ? blocks[bi].lines.join('\n') : '') };
     });
@@ -8514,6 +8610,8 @@ class Component extends DCLogic {
           .replace(/\s*[|:–—-]+\s*$/, '')
           .replace(/\s{2,}/g, ' ').trim();
       }
+      // "[ ]" / "[]" = a header the user left without a title (a sub-section of the one before)
+      if(/^[\[\(\{]\s*[\]\)\}]$/.test(headerLine)){ cur = { type: 'Verse', label: '', untitled: true, lines: [], color: COLOR_BY_TYPE.Verse, start: null, end: null }; blocks.push(cur); continue; }
       const h = this.headerType(headerLine);
       if(h){ cur = { type: h.type, label: h.label, lines: [], color: COLOR_BY_TYPE[h.type], start: times ? times.start : null, end: times ? times.end : null }; blocks.push(cur); }
       else if(line){ if(!cur){ cur = { type:'Verse', label:'Section 1', lines:[], color: COLOR_BY_TYPE.Verse, start: null, end: null }; blocks.push(cur); } cur.lines.push(line); }
@@ -9408,7 +9506,7 @@ class Component extends DCLogic {
     if((((st.subStepT || {})[2]) || 1) === 2 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
   }
   onMacrosFromLyricSections = async () => {
-    const allGs = this._lyricGroups().filter(g => !g.extraOf);   // a detached bit belongs to its header's macro
+    const allGs = this._lyricGroups().filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null));   // detached bits and "_1" / untitled sub-sections belong to the macro before them
     const pickedL = this._checkedIn(allGs);
     const gs = pickedL.length ? allGs.filter(g => pickedL.includes(g.id)) : allGs;
     if(!gs.length){ alert('Set some lyrical boundaries first.'); return; }
@@ -9483,13 +9581,15 @@ class Component extends DCLogic {
     // owner of a sung group: the macro made from its header (same lyric-sheet block),
     // else the macro holding most of it
     const byBlock = {}; ms.forEach((m, i) => { const g = m.microId && gById[m.microId]; if(g && g.blockIdx != null && byBlock[g.blockIdx] == null) byBlock[g.blockIdx] = i; });
-    const owner = (g) => {
+    const owner0 = (g) => {
       if(byBlock[g.blockIdx] != null) return byBlock[g.blockIdx];
       let best = -1, bo = 0;
       ms.forEach((m, i) => { if(isLeadBr(m)) return; const ov = Math.min(m.end, g.end) - Math.max(m.start, g.start); if(ov > bo){ bo = ov; best = i; } });
       return best;
     };
-    const own = sung.map(g => ({ g, k: owner(g) })).filter(x => x.k >= 0);
+    // a sub-section ("Verse 1_1", blank header) belongs to the macro of the section before it
+    let lastK = -1;
+    const own = sung.map(g => { const k = this._isSubSection(g) && lastK >= 0 ? lastK : owner0(g); if(!this._isSubSection(g) && k >= 0) lastK = k; return { g, k }; }).filter(x => x.k >= 0);
     const lastOn = (grid, a, b) => { if(!grid) return null; const t = off + Math.floor((b - off) / grid + 1e-6) * grid; return t >= a - 1e-6 ? round3(t) : null; };
     const firstOn = (grid, a, b) => { if(!grid) return null; const t = off + Math.ceil((a - off) / grid - 1e-6) * grid; return t <= b + 1e-6 ? round3(t) : null; };
     let moved = 0;
@@ -9554,6 +9654,32 @@ class Component extends DCLogic {
   }
   // Keep macro titles true to the lyric sheet without a button: re-derive them whenever
   // the boundaries that define them have just been set or are about to be reviewed.
+  // after a lyric save: a hand-drawn micro section named like a song section (Verse,
+  // Bridge, …) gets its own macro section, cut from the one it sits in on the bar line
+  // (else beat) before its first word. A blank or "_1" name folds into the macro before
+  // it instead — that macro reaches out to hold it. Existing lines move only as far as
+  // needed to keep sung words off them.
+  _macrosForNewSections(){
+    const p = this.state.project;
+    if(!(p.macro || []).length) return;
+    const gs = this._lyricGroups(), sung = gs.filter(g => g.blockIdx != null);
+    let ms = [...p.macro].sort((a, b) => a.start - b.start).map(m => ({ ...m })), made = 0;
+    gs.filter(g => g.added && g.blockIdx != null && !this._isSubSection(g) && !ms.some(m => m.microId === g.id)).forEach(g => {
+      const M = ms.find(m => !isLeadBr(m) && g.start > m.start + 0.25 && g.start < m.end - 0.05);
+      if(!M) return;
+      const prev = sung.filter(x => x.end <= g.start + 0.001 && x.id !== g.id).pop();
+      const lo = Math.max(M.start + 0.25, prev ? prev.end : M.start), hi = g.start;
+      const bar = this._barSeconds(), beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0;
+      const on = (grid) => { if(!grid) return null; const t = off + Math.floor((hi - off) / grid + 1e-6) * grid; return t >= lo - 1e-6 ? round3(t) : null; };
+      const t = lo > hi ? round3(hi) : (on(bar) ?? on(beat) ?? round3(hi));
+      const nm = this._cleanSecName(g.name), ty = (SECTION_TYPES.find(x => nm.toLowerCase().includes(x.type.toLowerCase())) || {}).type || 'Verse';
+      const N = { id: uid(), label: nm, type: ty, color: COLOR_BY_TYPE[ty] || '#9C90A6', start: t, end: M.end, locked: false, microId: g.id };
+      M.end = t; ms.push(N); ms.sort((a, b) => a.start - b.start); made++;
+    });
+    const fit = this._fitMacroLines(ms);
+    if(!made && !fit.moved) return;
+    this.updateProject(pr => ({ ...pr, macro: fit.macro }), () => this._draw());
+  }
   _syncMacroNames(cb){
     const p = this.state.project;
     if(!(p.macro||[]).length || !this._lyricGroups().length){ if(cb) cb(); return; }
@@ -9701,7 +9827,8 @@ class Component extends DCLogic {
     const id = e.currentTarget.dataset.id;
     const g0 = this._lyricGroups().find(x => x.id === id);
     if(g0 && !g0.locked && this._lyricIsEmpty(g0)){ this._flashLyric([id]); return; }
-    this.updateProject(p => ({ ...p, lyricGroups: (p.lyricGroups||[]).map(g => g.id === id ? { ...g, locked: !g.locked } : g) }), () => { this._draw(); this._maybeAutoMacros(); });
+    // locking pins the section to its lyric block, so later additions can't shift it
+    this.updateProject(p => ({ ...p, lyricGroups: this._pinBlocks(p.lyricGroups||[]).map(g => g.id === id ? { ...g, locked: !g.locked } : g) }), () => { this._draw(); this._maybeAutoMacros(); });
   }
   // when every lyrical section is locked, fill in any macros that don't exist yet
   _maybeAutoMacros(){
@@ -9983,7 +10110,8 @@ Return ONLY a JSON array like:
   // ---------- meta / callsheet ----------
   // the header shows song + artist only, so the song field also carries the project name
   onMeta = (e) => { const f = e.target.dataset.field; const v = e.target.value;
-    this.updateProject(p => ({ ...p, meta: { ...p.meta, [f]: v, ...(f === 'song' ? { name: v } : {}) } })); }
+    this.updateProject(p => ({ ...p, meta: { ...p.meta, [f]: v, ...(f === 'song' ? { name: v } : {}) },
+      ...(f === 'lyrics' ? { lyricGroups: this._remapPins(p.lyricGroups || [], p.meta.lyrics || '', v) } : {}) })); }
   // ---------- lyric vault ----------
   onSaveLyrics = () => {
     const text = (this.state.project.meta.lyrics || '').trim();
@@ -11233,7 +11361,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         // word-less sections (Intro / Outro) shade the waveform and become macros, but
         // they are not lyrical sections — the list starts at Verse 1
         const gsAll = this._lyricGroups();
-        const gs = gsAll.map((g,i) => ({ ...g, _i: i })).filter(g => g.blockIdx != null);
+        const gs = gsAll.map((g,i) => ({ ...g, _i: i })).filter(g => g.blockIdx != null || g.added);
         return {
           hasLyricCards: gs.length > 0, noLyricCards: gs.length === 0,
           ...(() => {
