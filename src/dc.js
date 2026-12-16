@@ -771,7 +771,7 @@ class Component extends DCLogic {
       }
       if(e.key === 'Escape' && this.state.pendingStart != null && !typing){
         e.preventDefault();
-        this._clearSel();
+        this._clearSel(); this._armHover(false);
         this.setState({ pendingStart: null });
         return;
       }
@@ -905,6 +905,7 @@ class Component extends DCLogic {
     }
   }
   componentWillUnmount(){
+    this._armHover(false);
     cancelAnimationFrame(this._raf); clearInterval(this._interval);
     window.removeEventListener('scroll', this._onScrollWave);
     window.removeEventListener('resize', this._onScrollWave);
@@ -2149,7 +2150,7 @@ class Component extends DCLogic {
       });
       return;
     }
-    if(e.ctrlKey || e.metaKey){
+    if((e.ctrlKey || e.metaKey) && this.state.pendingStart == null){
       // Ctrl/⌘-click ARMS the section: this point is the start and it stays armed — play,
       // pause, scrub, take as long as you like. The next plain click closes the section.
       this._selRect = rect;
@@ -2158,6 +2159,7 @@ class Component extends DCLogic {
       this._updateSel(t, t);
       this.marker = t; this.seek(t);
       this.setState({ pendingStart: t });
+      this._armHover(true);
       window.addEventListener('pointermove', this._onSelMove);
       window.addEventListener('pointerup', this._onSelUpArm);
       return;
@@ -2167,6 +2169,7 @@ class Component extends DCLogic {
       const a = this.state.pendingStart;
       if(Math.abs(t - a) >= 0.05){
         const lo = Math.min(a,t), hi = Math.max(a,t);
+        this._armHover(false);
         this.setState({ pendingStart: null, dragRange: null }, () => {
           this._clearSel();
           this._spawnFromRange(lo, hi);
@@ -2227,9 +2230,39 @@ class Component extends DCLogic {
       this.marker = hi;
       this._clearSel();
       this.setState({ pendingStart: null });
+      this._armHover(false);
       this._spawnFromRange(lo, hi);
+    } else this._clearSel();   // stays armed: the span shows while Ctrl/⌘ is held
+  }
+  // While a section is armed, holding Ctrl/⌘ shades the span from the armed start to the
+  // pointer (no mouse button needed); letting go of Ctrl/⌘ hides it. The next click — with
+  // or without Ctrl/⌘ — ends the section there (Denae, 2026-12-16).
+  _armHover(on){
+    if(on && !this._armHoverOn){
+      this._armHoverOn = true;
+      window.addEventListener('pointermove', this._onArmHover);
+      window.addEventListener('keydown', this._onArmKey);
+      window.addEventListener('keyup', this._onArmKey);
+      window.addEventListener('blur', this._onArmBlur);
+    } else if(!on && this._armHoverOn){
+      this._armHoverOn = false;
+      window.removeEventListener('pointermove', this._onArmHover);
+      window.removeEventListener('keydown', this._onArmKey);
+      window.removeEventListener('keyup', this._onArmKey);
+      window.removeEventListener('blur', this._onArmBlur);
     }
   }
+  _armPreview(ctrl){
+    const a = this.state.pendingStart, ov = this.overlayRef.current;
+    if(a == null || !ov){ this._armHover(false); this._clearSel(); return; }
+    if(!ctrl || this._armX == null){ this._clearSel(); return; }
+    const rect = ov.getBoundingClientRect(), dur = this.state.project.duration || 0;
+    const x = Math.max(0, Math.min(rect.width, this._armX - rect.left));
+    this._updateSel(a, this.snapTime(x / rect.width * dur));
+  }
+  _onArmHover = (e) => { this._armX = e.clientX; if(e.buttons) return; this._armPreview(e.ctrlKey || e.metaKey); }
+  _onArmKey = (e) => { if(e.key === 'Control' || e.key === 'Meta') this._armPreview(e.type === 'keydown'); }
+  _onArmBlur = () => this._clearSel();
   _clearSel(){ const el = this.selectionRef.current; if(el) el.style.display = 'none'; }
   _sectioningActive(){ const st = this.state; return !!(st.lbMode || st.mbMode || st.cardMode); }
   _spawnFromRange(lo, hi){
@@ -9302,7 +9335,7 @@ class Component extends DCLogic {
   _waveHint(){
     const st = this.state, tab = st.wfStep || 1;
     const KEYS = 'Ctrl-click start · Click end · Space play · Esc cancel';
-    if(st.pendingStart != null) return '● Armed at ' + fmtMs(st.pendingStart) + ' — click where it ends · Esc cancels';
+    if(st.pendingStart != null) return '● Armed at ' + fmtMs(st.pendingStart) + ' — hold Ctrl to see the span · click where it ends · Esc cancels';
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
