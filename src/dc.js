@@ -1845,6 +1845,7 @@ class Component extends DCLogic {
     if(!this.audio){ return; }
     if(this._ws){ const t = this._wsTime(); if(this._activeId != null) this.marks[this._activeId] = t; this._stopWS(); this._activeId = null; this.audio.currentTime = t; this.setState({ playing: false, activePlayId: null, currentTime: t }); return; }
     if(this.audio.paused){
+      this._lastRangeId = null;   // the song played → card ▶ buttons start from the top again
       // while manually sectioning, playback stops at the end of the section it starts in
       const sec = this._manualSecAt(this.audio.currentTime);
       if(sec){
@@ -1879,6 +1880,11 @@ class Component extends DCLogic {
       this.setState({ playing: false, activePlayId: null }); return;
     }
     this._stopWS();
+    // resume only the card that was just paused: once another card (or the song) has played,
+    // every card's ▶ starts from its own start again. A stale resume point made a card start
+    // part-way in, so the audio between two back-to-back cards went missing (Denae, 2026-12-16).
+    if(this._lastRangeId !== id) this.marks = {};
+    this._lastRangeId = id;
     let from = this.marks[id];
     this._resumedMidClip = (from != null && from > start + 0.001 && from < end - 0.02) ? id : null;
     if(from == null || from <= start + 0.001 || from >= end - 0.02) from = start;
@@ -8060,8 +8066,42 @@ class Component extends DCLogic {
       });
     });
     if(!cards.length){ this.setState({ measureWarn: '⚠ No micro sections to copy.' }); return; }
+    // no card hangs over a macro line: fix any line that cuts through sung words, then fit
+    // the cards inside their macro sections
+    const fit = this._fitMacroLines(this.state.project.macro || []);
+    if(fit.moved) this.updateProject(p => ({ ...p, macro: fit.macro }));
+    const fitted = this._fitCardsToMacro(cards, fit.macro);
     this.logEvent('cards_from_lyric_sections');
-    this._deliverCards(dest, cards, nSplit ? nSplit + ' section' + (nSplit === 1 ? '' : 's') + ' split' : '');
+    const notes = [nSplit ? nSplit + ' section' + (nSplit === 1 ? '' : 's') + ' split' : '', fit.moved ? fit.moved + ' macro line' + (fit.moved === 1 ? '' : 's') + ' moved off sung words' : ''].filter(Boolean).join(' · ');
+    this._deliverCards(dest, fitted, notes);
+  }
+  // Cards made from micro sections stay inside one macro section each. A card with no sung
+  // words (micro Intro / Outro / a word-less bit) is trimmed at the macro line it crosses;
+  // a sung card never crosses one once _fitMacroLines has run. A gap shorter than a bar
+  // left at a macro line is closed: the card before reaches the line, the card after
+  // starts on it, so the audio between them still belongs to a card.
+  _fitCardsToMacro(cards, macro){
+    const brs = sanitizeMacro(macro || []).filter(m => !isLeadBr(m));
+    if(!brs.length) return cards;
+    const words = (this._alignment && this._alignment.words) || [];
+    const sungIn = (c) => words.some(w => (w.start + w.end) / 2 > c.start && (w.start + w.end) / 2 < c.end) || !!String(c.lyrics || '').trim();
+    const homeOf = (c) => { let best = null, bo = 0; brs.forEach(m => { const ov = Math.min(m.end, c.end) - Math.max(m.start, c.start); if(ov > bo){ bo = ov; best = m; } }); return best; };
+    let out = cards.map(c => {
+      if(sungIn(c)) return c;
+      const m = homeOf(c); if(!m) return c;
+      const a = Math.max(c.start, m.start), b = Math.min(c.end, m.end);
+      return (a === c.start && b === c.end) || b - a < 0.05 ? c : { ...c, start: round3(a), end: round3(b) };
+    }).sort((x, y) => x.start - y.start);
+    const bar = this._barSeconds() || 2;
+    for(let i = 1; i < out.length; i++){
+      const A = out[i - 1], B = out[i], gap = B.start - A.end;
+      if(!(gap > 0.001 && gap < bar + 1e-6)) continue;
+      const line = brs.find(m => m.start >= A.end - 0.001 && m.start <= B.start + 0.001);
+      if(!line) continue;
+      out[i - 1] = { ...A, end: round3(line.start) };
+      out[i] = { ...B, start: round3(line.start) };
+    }
+    return out;
   }
   onMacroToCards = () => this._openSendPick('macro');
   _doMacroToCards = (keys, split, dest) => {
@@ -9392,8 +9432,49 @@ class Component extends DCLogic {
         }
       }
     }
-    const macro = this._nameMacrosFromLyrics(macro0);   // names copied straight from the micro sections
+    const macro = this._fitMacroLines(this._nameMacrosFromLyrics(macro0)).macro;   // names copied straight from the micro sections; no sung words hang over a line
     this.updateProject(p => ({ ...p, macro, macroSaved: true }), () => { this.setState(st => ({ subTab: 'design', wfStep: 2, subStepT: { ...(st.subStepT||{}), 2: 2 }, activePane: 'macro' })); this._draw(); });
+  }
+  // Every sung micro section (detached vocal bits included) sits wholly inside the macro
+  // section of its lyric-sheet header (Denae, 2026-12-16: no lyrics hang over a macro line,
+  // no J/L hang). A line that cuts through sung words moves to the latest bar line (else
+  // beat line) between the last word of the section before it and the first word of the
+  // section after; with no grid line in that window it sits on the next section's first
+  // word. Lead-in / Lead-out lines never move. Returns { macro (sorted copy), moved }.
+  _fitMacroLines(macro){
+    const p = this.state.project, bar = this._barSeconds(), beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0;
+    const gs = this._lyricGroups(), sung = gs.filter(g => g.blockIdx != null);
+    const ms = [...(macro || [])].sort((a, b) => a.start - b.start).map(m => ({ ...m }));
+    if(!sung.length || ms.length < 2) return { macro: ms, moved: 0 };
+    const gById = {}; gs.forEach(g => { gById[g.id] = g; });
+    // owner of a sung group: the macro made from its header (same lyric-sheet block),
+    // else the macro holding most of it
+    const byBlock = {}; ms.forEach((m, i) => { const g = m.microId && gById[m.microId]; if(g && g.blockIdx != null && byBlock[g.blockIdx] == null) byBlock[g.blockIdx] = i; });
+    const owner = (g) => {
+      if(byBlock[g.blockIdx] != null) return byBlock[g.blockIdx];
+      let best = -1, bo = 0;
+      ms.forEach((m, i) => { if(isLeadBr(m)) return; const ov = Math.min(m.end, g.end) - Math.max(m.start, g.start); if(ov > bo){ bo = ov; best = i; } });
+      return best;
+    };
+    const own = sung.map(g => ({ g, k: owner(g) })).filter(x => x.k >= 0);
+    const lastOn = (grid, a, b) => { if(!grid) return null; const t = off + Math.floor((b - off) / grid + 1e-6) * grid; return t >= a - 1e-6 ? round3(t) : null; };
+    const firstOn = (grid, a, b) => { if(!grid) return null; const t = off + Math.ceil((a - off) / grid - 1e-6) * grid; return t <= b + 1e-6 ? round3(t) : null; };
+    let moved = 0;
+    for(let i = 1; i < ms.length; i++){
+      const L = ms[i - 1], R = ms[i], x = R.start;
+      if(isLeadBr(L) || isLeadBr(R) || Math.abs(L.end - x) > 0.002) continue;
+      let lo = -Infinity, hi = Infinity;
+      own.forEach(({ g, k }) => { if(k <= i - 1) lo = Math.max(lo, g.end); else hi = Math.min(hi, g.start); });
+      if(!(lo > x + 0.02 || hi < x - 0.02)) continue;          // nothing sung crosses this line
+      const a = Math.max(lo, L.start + 0.25), b = Math.min(hi, R.end - 0.25);
+      let t;
+      if(a > b) t = round3(Math.max(L.start + 0.25, Math.min(R.end - 0.25, isFinite(hi) ? hi : lo)));
+      else if(isFinite(hi)) t = lastOn(bar, a, b) ?? lastOn(beat, a, b) ?? round3(b);
+      else t = firstOn(bar, a, b) ?? firstOn(beat, a, b) ?? round3(a);
+      if(Math.abs(t - x) < 0.001) continue;
+      L.end = t; R.start = t; moved++;
+    }
+    return { macro: ms, moved };
   }
   // Macro titles come from the uploaded lyric sheet by way of the lyrical boundaries:
   // whichever lyrical section sits inside a macro names it. Macros with no lyrical
