@@ -401,7 +401,31 @@ def _multipart(headers, body):
     return fields, files
 
 
+def _preflight():
+    """Import the heavy libraries once at startup. A failed first `import torch` leaves torch
+    half-loaded, and every later try only says "can only be initialized once per process",
+    which hides the real cause, so keep the FIRST error and show it in full."""
+    import traceback
+    for mod in ('numpy', 'torch', 'torchaudio', 'audio_separator.separator', 'stable_whisper', 'librosa'):
+        try:
+            __import__(mod)
+        except BaseException as e:  # noqa: BLE001  (DLL errors can be OSError / SystemError)
+            tb = traceback.format_exc()
+            log('=' * 60)
+            log('IMPORT FAILED: %s' % mod)
+            log(tb.rstrip())
+            log('=' * 60)
+            log('Copy the lines between the ==== bars and send them to support.')
+            return '%s: %s: %s' % (mod, type(e).__name__, str(e).strip().splitlines()[-1] if str(e).strip() else '')
+    return None
+
+
 def serve(port=8766, **opts):
+    import traceback
+    import_err = _preflight()
+    if not import_err:
+        log('libraries OK (python %s)' % sys.version.split()[0])
+
     class H(BaseHTTPRequestHandler):
         def _cors(self):
             self.send_header('Access-Control-Allow-Origin', '*')
@@ -427,7 +451,7 @@ def serve(port=8766, **opts):
             from urllib.parse import urlparse, parse_qs
             u = urlparse(self.path)
             if u.path.rstrip('/') in ('/pro/health', '/health'):
-                return self._json(200, {'ok': True, 'service': 'shotcaller-prep'})
+                return self._json(200, {'ok': True, 'service': 'shotcaller-prep', 'import_error': import_err})
             if u.path.rstrip('/') == '/pro/stem':
                 # stem audio for the app's stem lanes; only files inside DEFAULT_OUT/<job>/stems
                 q = parse_qs(u.query)
@@ -450,6 +474,8 @@ def serve(port=8766, **opts):
         def do_POST(self):
             if self.path.rstrip('/') != '/pro/transcribe':
                 return self._json(404, {'error': 'not found'})
+            if import_err:
+                return self._json(500, {'error': 'library failed to load at startup: ' + import_err + ' (the full error is in the prep window)'})
             try:
                 n = int(self.headers.get('Content-Length') or 0)
                 fields, files = _multipart(self.headers, self.rfile.read(n))
@@ -475,11 +501,12 @@ def serve(port=8766, **opts):
                 bundle['song'] = fname
                 bundle['out_dir'] = str(out)
                 bundle['job'] = out.name
-                bundle['stem_urls'] = {k: 'http://localhost:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
+                bundle['stem_urls'] = {k: 'http://127.0.0.1:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
                                        for k in bundle.get('stems', {})}
                 self._json(200, bundle)
             except Exception as e:  # report to the app instead of dropping the connection
                 log('error:', repr(e))
+                log(traceback.format_exc().rstrip())
                 self._json(500, {'error': str(e)})
 
         def log_message(self, fmt, *a):

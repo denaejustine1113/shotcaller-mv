@@ -29,7 +29,7 @@ python3 -m venv ~/.venvs/shotcaller-prep
 source ~/.venvs/shotcaller-prep/bin/activate
 pip install --upgrade pip
 # CPU-only PyTorch first, otherwise pip pulls ~3 GB of CUDA libraries you can't use
-pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
+pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio
 pip install -r tools/prep/requirements.txt
 ```
 
