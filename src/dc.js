@@ -4546,7 +4546,7 @@ class Component extends DCLogic {
       const msg = String((err && err.message) || err), miss = (msg.match(/No module named '([^']+)'/) || [])[1];
       const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
       const act = win ? '.\\venv\\Scripts\\Activate.ps1' : 'source venv/bin/activate', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
-      const pkg = miss ? ({ audio_separator: '"audio-separator[cpu]"', stable_whisper: 'stable-ts', beat_this: 'beat-this' })[miss] || miss.replace(/_/g, '-') : '';
+      const pkg = miss ? ({ audio_separator: '"audio-separator[cpu]"', stable_whisper: 'stable-ts', beat_this: 'beat-this', torch: '--index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio', torchaudio: '--index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio' })[miss] || miss.replace(/_/g, '-') : '';
       if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection: click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.' : 'The prep service hit an error: ' + msg) +
         (miss ? '\n\nA library is missing from the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  python -m pip install ' + pkg + '\n  python prep.py serve'
           : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + '\n  ' + act + '\n  python prep.py serve\n\nor process the song offline:\n  python prep.py run song.wav --lyrics lyrics.txt') +
