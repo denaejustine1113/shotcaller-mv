@@ -157,11 +157,27 @@ def _default_model(device):
 def _device(pref):
     if pref != 'auto':
         return pref
+    # No silent fallback: a torch that fails to load here used to be swallowed, and the next
+    # import (audio-separator, whisper) then said only "can only be initialized once per
+    # process", hiding the real cause. Fail with the real error instead.
     try:
         import torch
-        return 'cuda' if torch.cuda.is_available() else 'cpu'
-    except Exception:
-        return 'cpu'
+    except Exception as e:
+        raise RuntimeError('PyTorch did not load in this python: %r. Fix that first '
+                           '(on Windows: install the Microsoft Visual C++ Redistributable, '
+                           'open a NEW PowerShell, activate the venv, restart prep.py serve).' % (e,)) from e
+    return 'cuda' if torch.cuda.is_available() else 'cpu'
+
+
+def _torch_in_process():
+    """Import torch once, in THIS process, at start-up. The fresh-python checks in _preflight
+    can pass while this process still fails, and a half-loaded torch can't be retried in the
+    same process, so the service would then keep returning that error until restarted."""
+    try:
+        import torch  # noqa: F401
+        return None
+    except Exception as e:
+        return repr(e)
 
 
 def words_from_result(d):
@@ -519,6 +535,12 @@ def serve(port=8766, **opts):
         if not libs['err']:
             log('libraries OK (python %s at %s)' % (sys.version.split()[0], sys.executable))
     recheck()
+    torch_err = _torch_in_process()
+    if torch_err:
+        print('ERROR: PyTorch fails to load inside this running python, so the service cannot run jobs.\n  '
+              + torch_err + '\nFix: install the Microsoft Visual C++ Redistributable (Windows), open a NEW '
+              'PowerShell, activate the venv, then run: python prep.py serve', file=sys.stderr)
+        sys.exit(1)
 
     class H(BaseHTTPRequestHandler):
         def _cors(self):
