@@ -589,6 +589,9 @@ function makeZip(files){
 // own computer. Off by default on the hosted app, so nothing calls localhost and no
 // button needs it; the ⚙ Auto prep setup popup turns it on (localStorage sc_local_prep).
 const LP_URL = 'https://shotcallermv.com/prep/';
+// the local prep service binds 127.0.0.1 only; "localhost" can resolve to ::1 first on
+// Windows, so the app calls the IPv4 address directly
+const PREP_BASE = 'http://127.0.0.1:8766';
 const LP_STEPS = {
   mac: [
     ['Install Python 3.11 and ffmpeg (needs Homebrew from brew.sh)', 'brew install python@3.11 ffmpeg'],
@@ -4532,7 +4535,7 @@ class Component extends DCLogic {
     if(o.job) fd.append('job', o.job);
     if(o.grid === false) fd.append('grid', '0');
     try {
-      const res = await fetch('http://localhost:8766/pro/transcribe', { method: 'POST', body: fd });
+      const res = await fetch(PREP_BASE + '/pro/transcribe', { method: 'POST', body: fd });
       const data = await res.json().catch(() => null);
       if(!res.ok) throw new Error((data && data.error) || ('service responded ' + res.status));
       this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepdown') }));
@@ -4544,7 +4547,7 @@ class Component extends DCLogic {
       const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
       const act = win ? '.\\venv\\Scripts\\Activate.ps1' : 'source venv/bin/activate', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
       const pkg = miss ? ({ audio_separator: '"audio-separator[cpu]"', stable_whisper: 'stable-ts', beat_this: 'beat-this' })[miss] || miss.replace(/_/g, '-') : '';
-      if(await this._ask((down ? 'The prep service isn’t running on this computer.' : 'The prep service hit an error: ' + msg) +
+      if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection: click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.' : 'The prep service hit an error: ' + msg) +
         (miss ? '\n\nA library is missing from the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  python -m pip install ' + pkg + '\n  python prep.py serve'
           : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + '\n  ' + act + '\n  python prep.py serve\n\nor process the song offline:\n  python prep.py run song.wav --lyrics lyrics.txt') +
         '\n\nLoad a prep.json / words.json file now instead?')){
@@ -4718,7 +4721,7 @@ class Component extends DCLogic {
     this.setState({ lpCopied: i }); clearTimeout(this._lpCopyT); this._lpCopyT = setTimeout(() => this.setState({ lpCopied: null }), 1400);
   }
   _lpPing = async () => {
-    try { const r = await fetch('http://localhost:8766/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); return !!(r.ok && d && d.ok); } catch(err){ return false; }
+    try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); return !!(r.ok && d && d.ok); } catch(err){ return false; }
   }
   onLpTest = async () => {
     this.setState({ lpTest: 'Checking…' });

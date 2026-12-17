@@ -30,11 +30,11 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
 
   // mocked prep service: words + stem urls; stems served from generated test tones
   const ids = ['drums', 'bass', 'other', 'vocals_lead', 'vocals_backing'];
-  await pg.route('http://localhost:8766/**', async route => {
+  await pg.route('http://127.0.0.1:8766/**', async route => {
     const u = new URL(route.request().url());
     if(u.pathname === '/pro/stem'){ const f = path.join(STEM_DIR, 'stem_' + u.searchParams.get('name') + '.wav'); return route.fulfill({ status: 200, contentType: 'audio/wav', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(f) }); }
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ words: [{ word: 'hello', start: 9, end: 9.4, score: 0.9 }], meta: { mode: 'align', model: 'whisper-small' },
-      stems: Object.fromEntries(ids.map(i => [i, '/x/' + i + '.wav'])), stem_urls: Object.fromEntries(ids.map(i => [i, 'http://localhost:8766/pro/stem?job=t&name=' + i])) }) });
+      stems: Object.fromEntries(ids.map(i => [i, '/x/' + i + '.wav'])), stem_urls: Object.fromEntries(ids.map(i => [i, 'http://127.0.0.1:8766/pro/stem?job=t&name=' + i])) }) });
   });
   await pg.evaluate(() => __inst.setState({ subStep: 2 })); await pg.waitForTimeout(300);
   await pg.locator('button[title^="Runs the local prep service"]').click(); await pg.waitForTimeout(4000);
