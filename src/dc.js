@@ -585,7 +585,7 @@ function makeZip(files){
 }
 // shipping Phase 1 only (shot card designation + PDF export). Phases 2–5 stay in the code and come back for
 // development with ?phases=1 or localStorage sc_dev_phases = '1' (the tests for those phases use it).
-// Auto prep (local): stems + word timing come from tools/prep/prep.py running on the user's
+// Auto prep (local): stems + word timing come from prep.py (tools/prep, downloaded to ~/shotcaller-prep) running on the user's
 // own computer. Off by default on the hosted app, so nothing calls localhost and no
 // button needs it; the ⚙ Auto prep setup popup turns it on (localStorage sc_local_prep).
 const LP_URL = 'https://shotcallermv.com/prep/';
@@ -4540,8 +4540,14 @@ class Component extends DCLogic {
     } catch(err){
       const down = err instanceof TypeError;   // fetch could not connect at all
       if(o.quiet){ if(down) this._pushDock('PREP SERVICE NOT RUNNING — START IT, THEN PRESS ✦ PREP', 'prepdown'); else this._pushDock('PREP ERROR: ' + String((err && err.message) || err).toUpperCase().slice(0, 60), 'prepdown'); return null; }
-      if(await this._ask((down ? 'The prep service isn’t running on this computer.' : 'The prep service hit an error: ' + ((err && err.message) || err)) +
-        '\n\nStart it in a terminal (see tools/prep/README.md):\n  python tools/prep/prep.py serve\n\nor process the song offline:\n  python tools/prep/prep.py run song.wav --lyrics lyrics.txt\n\nLoad a prep.json / words.json file now instead?')){
+      const msg = String((err && err.message) || err), miss = (msg.match(/No module named '([^']+)'/) || [])[1];
+      const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
+      const act = win ? '.\\venv\\Scripts\\Activate.ps1' : 'source venv/bin/activate', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
+      const pkg = miss ? ({ audio_separator: '"audio-separator[cpu]"', stable_whisper: 'stable-ts', beat_this: 'beat-this' })[miss] || miss.replace(/_/g, '-') : '';
+      if(await this._ask((down ? 'The prep service isn’t running on this computer.' : 'The prep service hit an error: ' + msg) +
+        (miss ? '\n\nA library is missing from the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  python -m pip install ' + pkg + '\n  python prep.py serve'
+          : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + '\n  ' + act + '\n  python prep.py serve\n\nor process the song offline:\n  python prep.py run song.wav --lyrics lyrics.txt') +
+        '\n\nLoad a prep.json / words.json file now instead?')){
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = '.json,application/json';
         inp.onchange = () => { const f = inp.files && inp.files[0]; if(f) this.onLoadAlignment({ target: { files: [f], value: '' } }); };
