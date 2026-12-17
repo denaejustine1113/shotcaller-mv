@@ -4835,7 +4835,9 @@ class Component extends DCLogic {
     data = normAlignment(data);
     const hasWords = data && Array.isArray(data.words) && data.words.length;
     const hasGrid = data && data.grid && data.grid.bpm;
-    if(!hasWords && !hasGrid){ this._notice('No timed words in that file — expected a prep.json or words.json (each word needs a start and end).'); return; }
+    if(!hasWords && !hasGrid){ this._notice('No timed words in that file (found: ' + Object.keys(data || {}).slice(0, 8).join(', ') + '). Pick prep.json or words.json from the song’s prep folder — each word needs a start and end.'); return; }
+    // grid.json only has the beat grid: loading it looked like "nothing happened" (Denae, 2026-12-17)
+    if(!hasWords && how === 'file') this._notice('That file only holds the beat grid (grid.json). For the lyric word timing, pick prep.json (or words.json) from the same song folder.');
     if(hasWords) await this._storeAlignment(data);
     const gridDone = hasGrid ? await this._applyGrid(data.grid) : false;
     this.logEvent(how === 'prep' ? 'prep_service' : 'lyra_alignment_loaded');
