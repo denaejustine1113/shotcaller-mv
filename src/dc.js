@@ -597,21 +597,21 @@ const LP_STEPS = {
     ['Install Python 3.11 and ffmpeg (needs Homebrew from brew.sh)', 'brew install python@3.11 ffmpeg'],
     ['Make a folder and download the prep script', 'mkdir -p ~/shotcaller-prep && cd ~/shotcaller-prep\ncurl -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
     ['Create a Python environment for it', 'python3.11 -m venv venv\nsource venv/bin/activate\npip install --upgrade pip'],
-    ['Install the audio models’ libraries (a few minutes, about 1 GB)', 'pip install torch torchvision torchaudio\npip install -r requirements.txt'],
+    ['Install the audio models’ libraries (a few minutes, about 1 GB). It installs them one by one and checks each.', 'python prep.py setup'],
     ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
   ],
   linux: [
     ['Install Python and ffmpeg (Ubuntu, Pop!_OS, Debian)', 'sudo apt install python3-venv python3-dev ffmpeg'],
     ['Make a folder and download the prep script', 'mkdir -p ~/shotcaller-prep && cd ~/shotcaller-prep\ncurl -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
     ['Create a Python environment for it', 'python3 -m venv venv\nsource venv/bin/activate\npip install --upgrade pip'],
-    ['Install the libraries, CPU build first (a few minutes, about 1 GB)', 'pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio\npip install -r requirements.txt'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB). It installs them one by one and checks each.', 'python prep.py setup'],
     ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
   ],
   win: [
-    ['Install Python 3.11 and ffmpeg (PowerShell)', 'winget install Python.Python.3.11 Gyan.FFmpeg'],
+    ['Install Python 3.11, ffmpeg and the Microsoft C++ runtime (PowerShell)', 'winget install Python.Python.3.11 Gyan.FFmpeg Microsoft.VCRedist.2015+.x64'],
     ['Close and reopen PowerShell, then make a folder and download the prep script', 'mkdir $HOME\\shotcaller-prep; cd $HOME\\shotcaller-prep\ncurl.exe -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
     ['Create a Python environment for it', 'py -3.11 -m venv venv\n.\\venv\\Scripts\\Activate.ps1\npython -m pip install --upgrade pip'],
-    ['Install the libraries, CPU build first (a few minutes, about 1 GB)', 'pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio\npip install -r requirements.txt'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB). It installs them one by one and checks each.', 'python prep.py setup'],
     ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
   ],
 };
@@ -4546,9 +4546,8 @@ class Component extends DCLogic {
       const msg = String((err && err.message) || err), miss = (msg.match(/No module named '([^']+)'/) || [])[1];
       const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
       const act = win ? '.\\venv\\Scripts\\Activate.ps1' : 'source venv/bin/activate', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
-      const pkg = miss ? ({ audio_separator: '"audio-separator[cpu]"', stable_whisper: 'stable-ts', beat_this: 'beat-this', torch: '--index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio', torchaudio: '--index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio' })[miss] || miss.replace(/_/g, '-') : '';
       if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection: click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.' : 'The prep service hit an error: ' + msg) +
-        (miss ? '\n\nA library is missing from the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  python -m pip install ' + pkg + '\n  python prep.py serve'
+        ((miss || /prep\.py setup/.test(msg)) ? '\n\nA library is missing or broken in the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  curl' + (win ? '.exe' : '') + ' -fLO ' + LP_URL + 'prep.py\n  python prep.py setup\n  python prep.py serve\n\nIf setup still reports a problem, copy what it prints between the ==== bars and send it to us.'
           : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + '\n  ' + act + '\n  python prep.py serve\n\nor process the song offline:\n  python prep.py run song.wav --lyrics lyrics.txt') +
         '\n\nLoad a prep.json / words.json file now instead?')){
         const inp = document.createElement('input');

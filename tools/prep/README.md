@@ -27,11 +27,15 @@ words around it get squeezed, so keep the sheet complete.
 sudo apt install python3-venv python3-dev ffmpeg
 python3 -m venv ~/.venvs/shotcaller-prep
 source ~/.venvs/shotcaller-prep/bin/activate
-pip install --upgrade pip
-# CPU-only PyTorch first, otherwise pip pulls ~3 GB of CUDA libraries you can't use
-pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio
-pip install -r tools/prep/requirements.txt
+# installs the CPU PyTorch set first (no 3 GB of CUDA), then each library one by one,
+# checking every import; anything still broken is printed with its fix
+python tools/prep/prep.py setup
 ```
+
+On Windows install Python 3.11, ffmpeg and the Microsoft C++ runtime first
+(`winget install Python.Python.3.11 Gyan.FFmpeg Microsoft.VCRedist.2015+.x64`); torch
+can't load its DLLs without the runtime. `serve` checks every library when it starts and
+prints the first real error of any that fail, with the fix.
 
 The first run downloads the models (about 1–1.5 GB in total) into
 `~/.cache/shotcaller-prep/models` and the Whisper cache. After that it works offline.
