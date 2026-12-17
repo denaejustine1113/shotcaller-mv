@@ -401,30 +401,124 @@ def _multipart(headers, body):
     return fields, files
 
 
+TORCH_CPU = 'https://download.pytorch.org/whl/cpu'
+# (import name, pip args, what it does). Order matters: the CPU torch set goes in first so
+# nothing later pulls a mismatched torch / torchvision from the normal package index.
+DEPS = [
+    ('numpy', ['numpy'], 'arrays'),
+    ('torch', ['--index-url', TORCH_CPU, 'torch', 'torchvision', 'torchaudio'], 'PyTorch, CPU build'),
+    ('torchvision', ['--index-url', TORCH_CPU, 'torch', 'torchvision', 'torchaudio'], 'PyTorch, CPU build'),
+    ('torchaudio', ['--index-url', TORCH_CPU, 'torch', 'torchvision', 'torchaudio'], 'PyTorch, CPU build'),
+    ('soundfile', ['soundfile'], 'reading audio'),
+    ('audioread', ['audioread'], 'reading audio'),
+    ('librosa', ['librosa>=0.10'], 'audio analysis'),
+    ('audio_separator.separator', ['audio-separator[cpu]>=0.49'], 'stems'),
+    ('stable_whisper', ['stable-ts>=2.19'], 'word timing'),
+    ('beat_this.inference', ['beat-this>=1.1'], 'beat grid'),
+]
+DLL_HINT = ('Windows: install the Microsoft Visual C++ runtime, then close and reopen PowerShell:\n'
+            '    winget install Microsoft.VCRedist.2015+.x64')
+
+
+def _import_check(mod):
+    """Import in a FRESH python so one half-loaded torch can't poison the next check.
+    Returns None when it imports, else the last lines of the error."""
+    import subprocess
+    r = subprocess.run([sys.executable, '-c', 'import %s' % mod], capture_output=True, text=True)
+    if r.returncode == 0:
+        return None
+    lines = [l for l in (r.stderr or r.stdout or '').strip().splitlines() if l.strip()]
+    return '\n'.join(lines[-6:]) or 'exit code %d' % r.returncode
+
+
+def setup():
+    """Install everything prep needs into THIS python, one library at a time, in a working
+    order, then check each import. A failure in one library no longer stops the rest."""
+    import subprocess
+    pip = [sys.executable, '-m', 'pip', 'install']
+    log('python %s at %s' % (sys.version.split()[0], sys.executable))
+    subprocess.run(pip + ['--upgrade', 'pip', 'wheel', 'setuptools'])
+    done = set()
+    for mod, args, what in DEPS:
+        if _import_check(mod) is None:
+            log('ok      %-28s (%s)' % (mod, what))
+            continue
+        key = ' '.join(args)
+        if key not in done:
+            done.add(key)
+            log('install %-28s (%s) ...' % (mod, what))
+            subprocess.run(pip + args)
+        if _import_check(mod) is None:
+            log('ok      %-28s (%s)' % (mod, what))
+    # a later library can still drag in a different torch: make sure the CPU set loads together
+    if _import_check('torch, torchvision, torchaudio'):
+        log('fixing the torch set (CPU build, matching versions) ...')
+        subprocess.run(pip + ['--force-reinstall', '--no-deps', '--index-url', TORCH_CPU, 'torch', 'torchvision', 'torchaudio'])
+    still = [(mod, args, _import_check(mod)) for mod, args, _ in DEPS]
+    still = [x for x in still if x[2]]
+    if still:
+        log('=' * 60)
+        for mod, args, err in still:
+            log('STILL MISSING: %s' % mod)
+            log(err)
+            if 'DLL' in err or 'WinError' in err:
+                log(DLL_HINT)
+            log('  try:  python -m pip install %s' % ' '.join('"%s"' % x if '[' in x or '>' in x else x for x in args))
+            log('-' * 60)
+        log('Copy everything between the ==== bars and send it to support.')
+        log('=' * 60)
+        return 1
+    log('All set. Start the service with:  python prep.py serve')
+    return 0
+
+
+def _pipcmd(args):
+    return 'python -m pip install ' + ' '.join('"%s"' % a if any(c in a for c in '[]<>=') else a for a in args)
+
+
 def _preflight():
-    """Import the heavy libraries once at startup. A failed first `import torch` leaves torch
+    """Check every library, each in a fresh python. A failed first `import torch` leaves torch
     half-loaded, and every later try only says "can only be initialized once per process",
-    which hides the real cause, so keep the FIRST error and show it in full."""
-    import traceback
-    for mod in ('numpy', 'torch', 'torchaudio', 'audio_separator.separator', 'stable_whisper', 'librosa'):
-        try:
-            __import__(mod)
-        except BaseException as e:  # noqa: BLE001  (DLL errors can be OSError / SystemError)
-            tb = traceback.format_exc()
-            log('=' * 60)
-            log('IMPORT FAILED: %s' % mod)
-            log(tb.rstrip())
-            log('=' * 60)
-            log('Copy the lines between the ==== bars and send them to support.')
-            return '%s: %s: %s' % (mod, type(e).__name__, str(e).strip().splitlines()[-1] if str(e).strip() else '')
-    return None
+    which hides the real cause, so show each FIRST error and its own fix.
+    Returns (message or None, list of {module, what, error, fix})."""
+    bad = []
+    for mod, args, what in DEPS:
+        err = _import_check(mod)
+        if err:
+            last = err.splitlines()[-1]
+            fix = _pipcmd(args)
+            if 'DLL' in err or 'WinError' in err:
+                fix = 'winget install Microsoft.VCRedist.2015+.x64  (then reopen PowerShell), then ' + fix
+            bad.append({'module': mod, 'what': what, 'error': last, 'fix': fix, 'full': err})
+    if not bad:
+        return None, []
+    log('=' * 60)
+    log('python used: %s' % sys.executable)
+    for b in bad:
+        log('MISSING OR BROKEN: %s (%s)' % (b['module'], b['what']))
+        log(b['full'])
+        log('fix: ' + b['fix'])
+        log('-' * 60)
+    log('Or fix everything at once: stop this (Ctrl+C), then run:  python prep.py setup')
+    log('If that still fails, copy everything between the ==== bars and send it to support.')
+    log('=' * 60)
+    msg = ('Missing or broken in the prep folder\'s Python (%s):\n' % sys.executable +
+           '\n'.join('  %s (%s): %s\n    fix: %s' % (b['module'], b['what'], b['error'], b['fix']) for b in bad) +
+           '\nOr fix everything at once with: python prep.py setup')
+    for b in bad:
+        b.pop('full', None)
+    return msg, bad
 
 
 def serve(port=8766, **opts):
     import traceback
-    import_err = _preflight()
-    if not import_err:
-        log('libraries OK (python %s)' % sys.version.split()[0])
+    libs = {}
+
+    def recheck():
+        libs['err'], libs['missing'] = _preflight()
+        if not libs['err']:
+            log('libraries OK (python %s at %s)' % (sys.version.split()[0], sys.executable))
+    recheck()
 
     class H(BaseHTTPRequestHandler):
         def _cors(self):
@@ -451,7 +545,8 @@ def serve(port=8766, **opts):
             from urllib.parse import urlparse, parse_qs
             u = urlparse(self.path)
             if u.path.rstrip('/') in ('/pro/health', '/health'):
-                return self._json(200, {'ok': True, 'service': 'shotcaller-prep', 'import_error': import_err})
+                return self._json(200, {'ok': True, 'service': 'shotcaller-prep', 'python': sys.executable,
+                                       'import_error': libs['err'], 'missing': libs['missing']})
             if u.path.rstrip('/') == '/pro/stem':
                 # stem audio for the app's stem lanes; only files inside DEFAULT_OUT/<job>/stems
                 q = parse_qs(u.query)
@@ -474,8 +569,10 @@ def serve(port=8766, **opts):
         def do_POST(self):
             if self.path.rstrip('/') != '/pro/transcribe':
                 return self._json(404, {'error': 'not found'})
-            if import_err:
-                return self._json(500, {'error': 'library failed to load at startup: ' + import_err + ' (the full error is in the prep window)'})
+            if libs['err']:
+                recheck()   # libraries installed while the service runs count without a restart
+            if libs['err']:
+                return self._json(500, {'error': libs['err'], 'missing': libs['missing']})
             try:
                 n = int(self.headers.get('Content-Length') or 0)
                 fields, files = _multipart(self.headers, self.rfile.read(n))
@@ -547,11 +644,15 @@ def main(argv=None):
     r.add_argument('-o', '--out', help='output folder (default ~/shotcaller-prep/<song>)')
     common(r)
 
+    sub.add_parser('setup', help='install everything prep needs into this python, one library at a time')
+
     s = sub.add_parser('serve', help='run a local service on port 8766 for the app buttons')
     s.add_argument('--port', type=int, default=8766)
     common(s)
 
     a = ap.parse_args(argv)
+    if a.cmd == 'setup':
+        sys.exit(setup())
     opts = dict(stems=not a.no_stems, dry=not a.no_dry, quality=a.quality, model=a.model,
                 device=a.device, language=a.language, words=not a.no_words, grid=not a.no_grid, meter=a.meter, grid_model=a.grid_model)
     if a.cmd == 'run':
