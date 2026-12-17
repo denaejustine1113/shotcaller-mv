@@ -8,9 +8,9 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 2, subStepT: { 2: 1 }, subTab: 'design', activePane: 'lyricbounds' }));
   await pg.waitForTimeout(500);
   console.log('T2 rail', await pg.locator('button[data-sub]').allInnerTexts().then(a => a.map(x => x.replace(/\n/g,' | '))));
-  await pg.locator('button[data-sub="3"]').evaluate(el => el.click()); await pg.waitForTimeout(400);
-  console.log('T2 s3 buttons', await pg.locator('button:has-text("Copy micro sections"), button:has-text("Copy macro sections")').allInnerTexts());
-  await pg.getByRole('button', { name: /Copy macro sections/ }).click(); await pg.waitForTimeout(400);
+  await pg.locator('button[data-sub="4"]').evaluate(el => el.click()); await pg.waitForTimeout(400);
+  console.log('T2 s3 buttons', await pg.locator('button:has-text("Send micro sections"), button:has-text("Send macro sections")').allInnerTexts());
+  await pg.getByRole('button', { name: /Send macro sections/ }).click(); await pg.waitForTimeout(400);
   console.log('popup', await pg.locator('text=Copy macro sections to shot cards').count());
   const rows = await pg.evaluate(() => { const sp = __inst.state.sendPick; return __inst._sendItemsOf('macro').map(it => it.label + ' ' + (it.end-it.start).toFixed(1) + 's: ' + __inst._sendOptsFor('macro', it).map(o => o.label).join(' / ')); });
   console.log(rows.join('\n'));

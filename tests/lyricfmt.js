@@ -41,13 +41,37 @@ const path = require('path');
   const ti = cards.findIndex(c => c.trail === 'true');
   check('trailing card right under the Chorus card, same bracket colour, no title box', ti > 0 && cards.every(c => c.w > 2) && cards[ti].col === cards[ti-1].col && cards[ti].col !== cards[ti+1].col && !cards[ti].title && cards[ti-1].title, cards);
   if(process.env.SHOT_DIR) await pg.locator('[data-lbcardlist]').screenshot({ path: path.join(process.env.SHOT_DIR, 'sc-trailing-card.png') });
+  // one colour per section everywhere: waveform shading (canvas), title lane, card list
+  const colz = await pg.evaluate(() => { const v = __inst.renderVals(), slots = __inst._blockColSlots(__inst.parseLyrics(__inst.state.project.meta.lyrics));
+    return __inst._lyricGroups().filter(g => g.blockIdx != null).map(g => { const lane = v.lyricLaneBlocks.find(x => x.id === g.id), card = v.lyricCards.find(x => x.id === g.id);
+      return [g.name, __inst._microColor(g, slots), lane && (lane.style.match(/border-left:2px solid (#[0-9A-Fa-f]{6})/) || [])[1], card && card.color]; }); });
+  check('canvas, lane and card share one colour per section', colz.every(c => c[1] === c[2] && c[1] === c[3]), colz);
+  // Tab 2 has 4 steps; check step 2 puts the pink send button at the far right of the dock
+  const rail = await pg.evaluate(() => __inst.renderVals().railSteps.map(r => r.label));
+  check('Tab 2 steps: micro set up, micro check, macro set up, macro check', rail.length === 4 && /Micro set up/.test(rail[0]) && /Micro check/.test(rail[1]) && /Macro set up/.test(rail[2]) && /Macro check/.test(rail[3]), rail);
+  await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '2' } } })); await pg.waitForTimeout(400);
+  const far = await pg.evaluate(() => { const b = document.querySelector('[data-send="micro"]'); if(!b) return null; const r = b.getBoundingClientRect();
+    const others = [...b.parentElement.querySelectorAll('button')].filter(x => x !== b && x.offsetParent).map(x => x.getBoundingClientRect().right);
+    return { right: r.right, maxOther: Math.max(0, ...others), bg: getComputedStyle(b).color }; });
+  check('micro send button is the far-right one, in pink', far && far.right >= far.maxOther && far.bg === 'rgb(255, 79, 163)', far);
+  if(process.env.SHOT_DIR){ const el = pg.locator('[data-send="micro"]').locator('xpath=..'); await el.scrollIntoViewIfNeeded(); await pg.screenshot({ path: path.join(process.env.SHOT_DIR, 'sc-tab2-step2.png'), clip: await (async () => { const bb = await el.boundingBox(); return { x: 0, y: Math.max(0, bb.y - 120), width: 1600, height: bb.height + 140 }; })() }); }
+  // manual creation under way: can't leave until Done
+  await pg.evaluate(() => { __inst.onSubStep({ currentTarget: { dataset: { sub: '1' } } }); __inst.setState({ lbMode: true }); }); await pg.waitForTimeout(200);
+  await pg.evaluate(() => __inst.onWfStep({ currentTarget: { dataset: { step: '3' } } })); await pg.waitForTimeout(200);
+  const stay = await pg.evaluate(() => [__inst.state.wfStep, ((__inst.state.subStepT || {})[2])]);
+  await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '3' } } })); await pg.waitForTimeout(200);
+  const stay2 = await pg.evaluate(() => ((__inst.state.subStepT || {})[2]));
+  const dlg = await pg.evaluate(() => __inst.state.dlg && __inst.state.dlg.msg);
+  check('manual micro on → can\'t leave the step or tab', stay[0] === 2 && stay2 === 1 && /Done/.test(dlg || ''), [stay, stay2, dlg]);
+  await pg.evaluate(() => __inst._closeDlg(true));
+  await pg.evaluate(() => __inst.onDoneLyricBounds()); await pg.waitForTimeout(300);
   // ↻ Align sections to lyrics pairs by sung words: an order-scrambled pin is fixed
   await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, lyricGroups: p.lyricGroups.map(g => g.blk === 1 ? { ...g, blk: 3 } : g.blk === 3 ? { ...g, blk: 1 } : g) }), r)));
   const scr = await pg.evaluate(() => __inst._lyricGroups().find(g => g.start === 40.6).name);
   await pg.evaluate(() => { const o = __inst._ask; __inst._ask = async () => true; return __inst.onAlignSectionsToLyrics().then(() => { __inst._ask = o; }); }); await pg.waitForTimeout(300);
   const fixd = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.start, g.name, g.blk]));
   check('Align puts chorus words back on the Chorus card', scr === 'Verse 2' && fixd.some(m => m[0] === 40.6 && m[1] === 'Chorus' && m[2] === 1) && fixd.some(m => m[0] === 52.2 && m[1] === 'Verse 2'), [scr, fixd]);
-  await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '2' } } })); await pg.waitForTimeout(800);
+  await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '3' } } })); await pg.waitForTimeout(800);
   const mac = await pg.evaluate(() => [...__inst.state.project.macro].sort((a,b)=>a.start-b.start).map(m => [m.label, m.start, m.end]));
   console.log('macro', JSON.stringify(mac));
   const ch = mac.filter(m => m[0] === 'Chorus');
