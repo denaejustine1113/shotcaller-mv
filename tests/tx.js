@@ -82,7 +82,7 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
 
   // saving the lyric sheet runs pass 2 (prep job re-used) and points at the transcription page
   let posted = null;
-  await pg.route('http://localhost:8766/**', async route => { posted = route.request().postData() || ''; await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
+  await pg.route('http://127.0.0.1:8766/**', async route => { posted = route.request().postData() || ''; await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
     body: JSON.stringify({ job: 'song-1', words: words.map(x => ({ ...x, score: 0.95 })), meta: { mode: 'align', model: 'whisper-small' } }) }); });
   await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, prepJob: 'song-1' }), r)));
   await pg.locator('label:has(input[accept="audio/*"]) input').first().setInputFiles(path.resolve(__dirname, 'media/song.wav')).catch(() => {});

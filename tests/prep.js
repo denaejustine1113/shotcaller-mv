@@ -42,7 +42,7 @@ const path = require('path');
   await pg.locator('label:has(input[accept="audio/*"]) input').first().setInputFiles(path.resolve(__dirname, 'media/song.wav')); await pg.waitForTimeout(2500);
   await pg.evaluate(() => new Promise(res => __inst.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: '[Verse 1]\nhello there\n\n[Chorus]\nmy love' } }), res)));
   let posted = null;
-  await pg.route('http://localhost:8766/pro/transcribe', async route => { posted = route.request().postData() || ''; await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
+  await pg.route('http://127.0.0.1:8766/pro/transcribe', async route => { posted = route.request().postData() || ''; await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
     body: JSON.stringify({ version: 1, words: [{ word: 'hello', start: 1, end: 1.3, score: 0.9 }, { word: 'there', start: 1.4, end: 1.8, score: 0.9 }, { word: 'my', start: 2, end: 2.2, score: 0.2 }, { word: 'love', start: 2.3, end: 2.9, score: 0.9 }],
       meta: { model: 'whisper-small', mode: 'align' }, grid: { bpm: 96.5, beat_offset: 0.84 }, stems: { drums: '/x/drums.wav' }, out_dir: '/home/me/shotcaller-prep/song' }) }); });
   await pg.evaluate(() => __inst.setState({ subStep: 2 })); await pg.waitForTimeout(300);
@@ -57,7 +57,7 @@ const path = require('path');
   check('Tab 1 label shows word count', await pg.locator('label:has-text("4 words · 1 shaky")').count() === 1, await pg.evaluate(() => __inst.renderVals().alignLabel));
 
   // 5. service down → in-app question (no native dialog), offering to load a file
-  await pg.unroute('http://localhost:8766/pro/transcribe'); await pg.route('http://localhost:8766/pro/transcribe', route => route.abort());
+  await pg.unroute('http://127.0.0.1:8766/pro/transcribe'); await pg.route('http://127.0.0.1:8766/pro/transcribe', route => route.abort());
   const p5 = pg.evaluate(() => __inst.onRunPrep()); await pg.waitForTimeout(800);
   check('down → explains how to start it', /prep\.py serve/.test(await pg.evaluate(() => (__inst.state.dlg || {}).msg || '')), null);
   await pg.evaluate(() => __inst.onDlgCancel()); await p5;

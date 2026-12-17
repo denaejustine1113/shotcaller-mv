@@ -486,7 +486,7 @@ def serve(port=8766, **opts):
             log(fmt % a)
 
     srv = HTTPServer(('127.0.0.1', port), H)
-    log('listening on http://localhost:%d  (POST /pro/transcribe, GET /pro/health). Ctrl+C to stop.' % port)
+    log('listening on http://127.0.0.1:%d  (POST /pro/transcribe, GET /pro/health). Ctrl+C to stop.' % port)
     log('results are saved under', DEFAULT_OUT)
     try:
         srv.serve_forever()
