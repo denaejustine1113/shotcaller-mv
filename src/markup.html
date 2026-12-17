@@ -2526,6 +2526,7 @@ Hook line here
             <button data-p="0" sc-camel-on-click="{{ onLyrPage }}" title="Back to the lyric sheet" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:7px 11px;font-size:12px;font-weight:700;">&lt;-- Lyrics</button>
             <span style="font-size:15px;font-weight:700;letter-spacing:-.01em;">Lyric Transcription</span>
             <span style="font-size:11px;color:var(--dim);">{{ txNote }}</span>
+            <sc-if value="{{ txHasApproved }}" hint-placeholder-val="{{ false }}"><span data-approved="1" title="Words whose timing you've approved (✓ Approve, or by nudging / resizing them)" style="font-size:11px;font-weight:800;color:#3DFFB0;white-space:nowrap;">{{ txApproved }}</span></sc-if>
           </sc-if>
           <sc-if value="{{ lyrPage0 }}" hint-placeholder-val="{{ true }}">
           <span style="font-size:15px;font-weight:700;letter-spacing:-.01em;">Lyrics</span>
@@ -2596,7 +2597,7 @@ First line…
                 <sc-if value="{{ wordShaky }}" hint-placeholder-val="{{ false }}"><span style="font-size:10px;font-weight:800;color:#FF6B8B;letter-spacing:.06em;">SHAKY</span></sc-if>
                 <span style="font-size:10.5px;color:var(--dim);">{{ wordConf }}</span>
                 <div style="flex:1;"></div>
-                <sc-if value="{{ wordShaky }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onWordApprove }}" title="The timing is right — clear the red flag" style="cursor:pointer;background:#3DFFB0;color:#0F0C14;border:none;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:800;">✓ Approve</button></sc-if>
+                <button data-wapprove="1" sc-camel-on-click="{{ onWordApprove }}" title="{{ wordApproveTitle }}" style="{{ wordApproveStyle }}">{{ wordApproveLabel }}</button>
                 <button sc-camel-on-click="{{ onWordClose }}" title="Close" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:7px;width:28px;height:28px;font-size:12px;">✕</button>
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap;">
@@ -2604,9 +2605,15 @@ First line…
                 <button data-wide="1" sc-camel-on-click="{{ onWordPlay }}" title="Play it with the words either side, to check the neighbours too" style="flex:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:7px 10px;font-size:11px;font-weight:700;">▶ With neighbours</button>
                 <div style="flex:1;"></div>
                 <button data-dir="-1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Nudge sooner: click = 1 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">◀ Nudge sooner</button>
-                <span style="flex:none;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--txt);white-space:nowrap;min-width:210px;text-align:center;">{{ wordTimes }}</span>
+                <span style="flex:none;display:flex;align-items:center;gap:5px;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--txt);white-space:nowrap;">
+                  <input data-tmask="1" data-wtime="start" data-field="start" sc-camel-on-change="{{ onWordTimeDraft }}" sc-camel-on-blur="{{ onWordTime }}" sc-camel-on-key-down="{{ onWordTimeKey }}" data-sync="1" data-v="{{ wordStart }}" sc-camel-default-value="{{ wordStart }}" title="Word start — type a time (mm:ss:mmm), Enter to set. Moves this word's start only." style="width:92px;background:var(--panel2);border:1px solid #B77DFF;color:var(--txt);border-radius:6px;padding:5px 6px;outline:none;font-family:'JetBrains Mono';font-size:12px;text-align:center;">
+                  <span style="color:var(--dim);">→</span>
+                  <input data-tmask="1" data-wtime="end" data-field="end" sc-camel-on-change="{{ onWordTimeDraft }}" sc-camel-on-blur="{{ onWordTime }}" sc-camel-on-key-down="{{ onWordTimeKey }}" data-sync="1" data-v="{{ wordEnd }}" sc-camel-default-value="{{ wordEnd }}" title="Word end — type a time (mm:ss:mmm), Enter to set. Moves this word's end only." style="width:92px;background:var(--panel2);border:1px solid #B77DFF;color:var(--txt);border-radius:6px;padding:5px 6px;outline:none;font-family:'JetBrains Mono';font-size:12px;text-align:center;">
+                  <span data-wdur="1" style="color:var(--soft);min-width:62px;">· {{ wordDur }}</span>
+                </span>
                 <button data-dir="1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Nudge later: click = 1 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">Nudge later ▶</button>
               </div>
+              <sc-if value="{{ hasWordTimeNote }}" hint-placeholder-val="{{ false }}"><div data-wtnote="1" style="font-size:11px;color:#FFC24D;">{{ wordTimeNote }}</div></sc-if>
             </div>
           </sc-if>
         </div>
