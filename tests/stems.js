@@ -32,7 +32,7 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   const ids = ['drums', 'bass', 'other', 'vocals_lead', 'vocals_backing'];
   await pg.route('http://127.0.0.1:8766/**', async route => {
     const u = new URL(route.request().url());
-    if(u.pathname === '/pro/stem'){ const f = path.join(STEM_DIR, 'stem_' + u.searchParams.get('name') + '.wav'); return route.fulfill({ status: 200, contentType: 'audio/wav', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(f) }); }
+    if(u.pathname === '/pro/stem'){ const f = path.join(STEM_DIR, 'stem_' + u.searchParams.get('name') + '.wav'); if(!fs.existsSync(f)) return route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }); return route.fulfill({ status: 200, contentType: 'audio/wav', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(f) }); }
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ words: [{ word: 'hello', start: 9, end: 9.4, score: 0.9 }], meta: { mode: 'align', model: 'whisper-small' },
       stems: Object.fromEntries(ids.map(i => [i, '/x/' + i + '.wav'])), stem_urls: Object.fromEntries(ids.map(i => [i, 'http://127.0.0.1:8766/pro/stem?job=t&name=' + i])) }) });
   });
@@ -40,8 +40,23 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   await pg.locator('button[title^="Runs the local prep service"]').click(); await pg.waitForTimeout(4000);
   if(await pg.evaluate(() => !!__inst.state.dlg)){ await pg.evaluate(() => __inst.onDlgOk()); await pg.waitForTimeout(1500); }
 
+  // word timing against the sheet → the Lyric Transcription page opens on its own
+  check('Lyric Transcription page opened after prep', await pg.evaluate(() => __inst.state.showLyricsModal && __inst.state.lyrPage === 1), null);
+  await pg.evaluate(() => { __inst._txCloseOk = true; __inst._closeLyricsModal(); __inst.setState({ subStep: 2 }); }); await pg.waitForTimeout(500);
+  // first load: drums, bass, other and the lead vocal show as lanes straight away (Denae 2026-12-17)
+  let r0 = await pg.evaluate(() => ({ lanes: __inst._stemView().lanes, rows: __inst.renderVals().stemRows.length, warn: __inst.state.measureWarn }));
+  check('stems show under the master on their own', r0.lanes.join() === 'drums,bass,other,vocals_lead' && r0.rows === 5 && /5 stems loaded/.test(r0.warn), r0);
+  check('5 stem chips in the dock', await pg.locator('button[data-id][title*="Drums"], button[data-id][title*="Bass"], button[data-id][title*="Other"], button[data-id][title*="Lead vocal"], button[data-id][title*="Backing"]').count() >= 5, null);
+  const wave0 = pg.locator('canvas').first(), bb0 = await wave0.boundingBox();
+  await pg.screenshot({ path: shot('sc-stems-auto.png'), clip: { x: 0, y: Math.max(0, bb0.y - 120), width: 1600, height: bb0.height + 200 } });
+  // a stem that can't be fetched is reported, not dropped silently
+  r0 = await pg.evaluate(async () => { __inst.setState({ measureWarn: '' }); const n = await __inst._loadStemsFromPrep({ stems: { drums: 'x' }, stem_urls: { drums: 'http://127.0.0.1:8766/pro/stem?job=t&name=missing' }, out_dir: '/home/me/shotcaller-prep/x' }); await new Promise(r => setTimeout(r, 200)); return { n, warn: __inst.state.measureWarn, note: (__inst.state.dockNotes || []).map(x => x.kind) }; });
+  check('failed stem load is reported', r0.n === 0 && /1 stem did not load: Drums/.test(r0.warn) && /shotcaller-prep\/x\/stems/.test(r0.warn) && r0.note.includes('stemfail'), r0);
+  await pg.evaluate(() => __inst.setState({ measureWarn: '', dockNotes: (__inst.state.dockNotes || []).filter(x => x.kind !== 'stemfail') }));
+  // clear the lanes with ✕, then build them up again from the chips
+  for(const id of ['drums', 'bass', 'other', 'vocals_lead']){ await pg.locator('button[data-id="' + id + '"][title="Remove from view"]').click(); await pg.waitForTimeout(200); }
   const chips = pg.locator('button[data-id][title*="click to show under the waveform"]');
-  check('5 stem chips in the dock', await chips.count() === 5, await chips.count());
+  check('✕ hides every lane, chips offer them again', await chips.count() === 5, await chips.count());
   check('stems notice', await pg.locator('button:has-text("STEM SEPARATION COMPLETE:")').count() === 1, null);
   const dock = pg.locator('button:has-text("STEM SEPARATION COMPLETE:")').locator('xpath=ancestor::div[contains(@style,"height: 48px")]').first();
   const dockH = await dock.evaluate(d => [d.offsetHeight, d.scrollHeight]);

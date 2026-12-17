@@ -4591,7 +4591,10 @@ class Component extends DCLogic {
         await new Promise(r => this.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: '[Verse 1]\n' + out.join('\n') } }), r));
         this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
         this.setState({ flashLyrics: true });
-      } else if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+      } else {
+        if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+        if(hadLyrics && al) this._openTxPage(al);
+      }
     } finally { this.setState({ txBusy: false }); }
   }
   // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
@@ -4603,8 +4606,16 @@ class Component extends DCLogic {
       const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
       if(!data) return;
       const al = normAlignment(data);
-      if(al && al.words && al.words.length){ await this._storeAlignment(al); this.setState({ flashTxPage: true }); }
+      if(al && al.words && al.words.length){ await this._storeAlignment(al); this._openTxPage(al, true); }
     } finally { this.setState({ txBusy: false, alignPending: false }); }
+  }
+  // word timing against the lyric sheet just finished → open the Lyric Transcription page
+  // (the lyric sheet's 2nd page) on its own, wherever you are
+  _openTxPage(al, force){
+    const ws = (al && al.words) || [];
+    if(!ws.length || (!force && ((al.meta || {}).mode === 'transcribe' || !(this.state.project.meta.lyrics || '').trim()))) return;
+    this._txCloseOk = false;
+    this.setState({ showLyricsModal: true, lyrPage: 1, wordEdit: null, flashTxPage: false, flashLyrics: false });
   }
   // no lyric sheet yet: transcribe, then build the sheet and sections from the words
   onTranscribeLyrics = async () => {
@@ -4767,7 +4778,9 @@ class Component extends DCLogic {
       const data = await this._callPrep();
       if(data){
         await this._loadAlignmentData(data, 'prep');
-        if(await this._loadStemsFromPrep(data)) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+        const ns = await this._loadStemsFromPrep(data);
+        if(ns){ this._pushDock('STEM SEPARATION COMPLETE:', 'stems'); this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + ns + ' stem' + (ns === 1 ? '' : 's') + ' loaded — they show as lanes under the waveform (stem chips in Tab 1 step 2 add or hide them).' })); }
+        this._openTxPage(this._alignment);
       }
     } finally { this.setState({ txBusy: false }); }
   }
@@ -4839,7 +4852,9 @@ class Component extends DCLogic {
     if(hasWords) await this._storeAlignment(data);
     const gridDone = hasGrid ? await this._applyGrid(data.grid) : false;
     this.logEvent(how === 'prep' ? 'prep_service' : 'lyra_alignment_loaded');
-    const st = data.stems && Object.keys(data.stems).length ? ' Stems saved to ' + (data.out_dir || 'the prep folder') + '.' : '';
+    // from the service the stems load on their own (onRunPrep adds the count); a prep.json
+    // from `prep.py run` only names files on disk, so say where they are and how to load them
+    const st = data.stems && Object.keys(data.stems).length && !data.stem_urls ? ' Stems are on disk' + (data.out_dir ? ' in ' + data.out_dir + '/stems' : ' in the prep folder (~/shotcaller-prep/<song>/stems)') + ' — press \uff0b Stems in Tab 1 step 2 and pick the .wav files to see them under the waveform.' : '';
     this.setState({ measureWarn: '✴ ' + (hasWords ? 'Word timing loaded — ' + data.words.length + (data.words.length === 1 ? ' word' : ' words') + ((data.meta && data.meta.mode) === 'align' ? ' aligned to your lyric sheet' : '') + '.' : '') +
       (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + st +
       (hasWords ? ' Auto Section Map now cross-checks against word timing (Method C), and “Fill lyrics from alignment” can populate every card. ' + this._alignmentReport(data) : '') });
@@ -8886,19 +8901,38 @@ class Component extends DCLogic {
   // lane view: stemView = { lanes: [ids shown under the master], off: { id|master: true },
   // solo: id|'master'|null }. Each stem is an <audio> element kept in step with whatever
   // is playing (the master <audio> or the sample-exact Web Audio path) in _syncStems.
+  // Every stem the bundle lists is fetched from the service; one that can't be fetched or
+  // decoded is reported (never silently dropped) with the folder to pick it from by hand.
   async _loadStemsFromPrep(data){
-    const urls = data && data.stem_urls; if(!urls) return 0;
-    let n = 0;
+    if(!(data && data.stem_urls)) return 0;   // a prep.json from `prep.py run`: stems are on disk only (＋ Stems)
+    const urls = data.stem_urls, listed = Object.keys((data && data.stems) || {}).filter(id => STEM_DEF[id]);
+    let n = 0; const bad = [];
     for(const d of STEM_DEFS){
-      const u = urls[d.id]; if(!u) continue;
-      try { const r = await fetch(u); if(!r.ok) continue; const blob = await r.blob(); await idbPut('stem_' + d.id, blob); await this._initStem(d.id, blob); n++; } catch(err){}
+      const u = urls[d.id]; if(!u){ if(listed.includes(d.id)) bad.push(d.name + ' (no link from the service)'); continue; }
+      try {
+        const r = await fetch(u); if(!r.ok){ bad.push(d.name + ' (service answered ' + r.status + ')'); continue; }
+        const blob = await r.blob(); await idbPut('stem_' + d.id, blob);
+        if(await this._initStem(d.id, blob)) n++; else bad.push(d.name + ' (the browser could not decode it)');
+      } catch(err){ bad.push(d.name + ' (' + ((err && err.message) || err) + ')'); }
     }
     if(n) await this._setStemNames(Object.keys(this._stems || {}));
+    if(bad.length){
+      const dir = (data && data.out_dir) ? data.out_dir + '/stems' : 'the prep folder (~/shotcaller-prep/<song>/stems)';
+      this._pushDock('STEMS: ' + bad.length + ' DID NOT LOAD — CLICK FOR DETAILS', 'stemfail');
+      this._stemFail = bad.length + ' stem' + (bad.length === 1 ? '' : 's') + ' did not load: ' + bad.join(', ') + '. Pick the .wav files from ' + dir + ' with \uff0b Stems in Tab 1 step 2.';
+      this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + this._stemFail }));
+    }
     return n;
   }
+  // First time stems arrive they show straight away as lanes under the master (drums, bass,
+  // other, lead vocal); after that the lanes are whatever the chips / ✕ leave in view.
   async _setStemNames(ids){
     const order = STEM_DEFS.map(d => d.id).filter(id => ids.includes(id));
-    await new Promise(r => this.updateProject(p => ({ ...p, stemNames: order, stemView: { lanes: [], off: {}, solo: null, ...(p.stemView || {}) } }), r));
+    const lead = order.includes('vocals_lead') ? 'vocals_lead' : order.includes('vocals') ? 'vocals' : null;
+    const first = ['drums', 'bass', 'other', lead].filter(id => id && order.includes(id));
+    await new Promise(r => this.updateProject(p => { const v = { lanes: [], off: {}, solo: null, ...(p.stemView || {}) };
+      return { ...p, stemNames: order, stemView: v.shown ? v : { ...v, lanes: [...new Set([...v.lanes, ...first])], shown: true } }; }, r));
+    try { this._measure(); this._draw(); } catch(err){}
   }
   async _initStem(id, blob){
     this._stems = this._stems || {};
@@ -8921,6 +8955,7 @@ class Component extends DCLogic {
       st.peaks = peaks;
     } catch(err){ st.peaks = []; }
     this._draw();
+    return st.peaks.length > 0;
   }
   async _restoreStems(){
     const ids = this.state.project.stemNames || [];
@@ -8937,6 +8972,7 @@ class Component extends DCLogic {
       await idbPut('stem_' + d.id, f); await this._initStem(d.id, f); n++;
     }
     if(!n){ this._notice('No stems found in those files — pick drums.wav, bass.wav, other.wav, vocals*.wav from the prep folder.'); return; }
+    this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(x => x.kind !== 'stemfail') }));
     await this._setStemNames(Object.keys(this._stems || {}));
     this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
   }
@@ -8973,8 +9009,8 @@ class Component extends DCLogic {
     const blocks = this.parseLyrics(this.state.project.meta.lyrics || ''), rows = [];
     const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
     const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
-      return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 checked' : ''),
-        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
+      return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 approved' : ''),
+        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : w.approved ? 'rgba(61,255,176,.55)' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
     let k = 0;
     const counted = blocks.reduce((t, b) => t + b.lines.reduce((u, l) => u + l.split(/\s+/).filter(Boolean).length, 0), 0);
     if(words.length && Math.abs(counted - words.length) <= Math.max(2, words.length * 0.03)){
@@ -8992,7 +9028,7 @@ class Component extends DCLogic {
     return rows;
   }
   onLyrPage = (e) => { const n = Number(e.currentTarget.dataset.p) || 0; this.setState({ lyrPage: n, wordEdit: null, ...(n === 1 ? { flashTxPage: false } : {}) }); }
-  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); this.setState({ wordEdit: this.state.wordEdit === i ? null : i }); }
+  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); this._wtDraft = null; this.setState({ wordEdit: this.state.wordEdit === i ? null : i, wordTimeNote: '' }); }
   onWordClose = () => this.setState({ wordEdit: null });
   onWordPlay = (e) => {
     const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return;
@@ -9001,7 +9037,50 @@ class Component extends DCLogic {
     if(this.marks) delete this.marks.wordplay;
     this.playRange('wordplay', Math.max(0, a - (wide ? 0 : 0.03)), b + (wide ? 0 : 0.03));
   }
-  onWordApprove = () => { const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return; w[i].approved = true; this._storeAlignment(this._alignment); this.setState({ wordEdit: null }); }
+  // ✓ Approve works on every word, red or not (Denae 2026-12-17): the timing is right as it
+  // is. The popup then moves to the next word that isn't approved yet. Click again to un-approve.
+  onWordApprove = () => {
+    const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return;
+    if(w[i].approved){ w[i].approved = false; this._storeAlignment(this._alignment); this.setState({ wordTick: (this.state.wordTick || 0) + 1 }); return; }
+    w[i].approved = true; this._storeAlignment(this._alignment);
+    let nx = i + 1; while(nx < w.length && w[nx].approved) nx++;
+    this.setState({ wordTimeNote: "", wordEdit: nx < w.length ? nx : null, wordTick: (this.state.wordTick || 0) + 1 });
+  }
+  // Start / end boxes in the word popup: typing a time resizes THAT word only. It can't
+  // overlap its neighbours (it stops 1 ms short of them), and stays at least 10 ms long.
+  onWordTimeDraft = (e) => { this._wtDraft = this._wtDraft || {}; this._wtDraft[e.currentTarget.dataset.field] = e.target.value; }
+  onWordTimeKey = (e) => { if(e.key === 'Enter'){ e.preventDefault(); this.onWordTime(e); e.currentTarget.blur(); } else if(e.key === 'Escape'){ const el = e.currentTarget; if(this._wtDraft) delete this._wtDraft[el.dataset.field]; el.value = el.dataset.v || ''; el.blur(); } }
+  onWordTime = (e) => {
+    const el = e.currentTarget, f = el.dataset.field, i = this.state.wordEdit, ws = this._alignment && this._alignment.words;
+    const raw = (this._wtDraft || {})[f] != null ? this._wtDraft[f] : el.value; if(this._wtDraft) delete this._wtDraft[f];
+    if(i == null || !ws || !ws[i] || (f !== 'start' && f !== 'end')) return;
+    const r = this._setWordTime(i, f, parseClock(raw));
+    if(r == null){ el.value = el.dataset.v || ''; return; }
+    this.setState({ wordTick: (this.state.wordTick || 0) + 1, wordTimeNote: r });
+    this._storeAlignment(this._alignment);
+  }
+  // returns '' when the time went in as typed, a short note when it had to be held back, null if unreadable
+  _setWordTime(i, f, t){
+    const ws = this._alignment.words, x = ws[i], prev = ws[i-1], next = ws[i+1], GAP = 0.001, MIN = 0.01;
+    if(!isFinite(t)) return null;
+    t = round3(t); let note = '';
+    if(f === 'start'){
+      const lo = prev ? round3(prev.end + GAP) : 0, hi = round3(x.end - MIN);
+      if(t < lo){ t = lo; note = prev ? 'Start held at ' + fmtClock(lo) + ' — \u201c' + prev.word + '\u201d ends there (shorten it first to go earlier).' : 'Start held at 00:00:000.'; }
+      if(t > hi){ t = hi; note = 'Start held 10 ms before the end.'; }
+      if(t === x.start) return note;
+      x.start = t;
+    } else {
+      const dur = this.state.project.duration || Infinity, lo = round3(x.start + MIN), hi = next ? round3(next.start - GAP) : dur;
+      if(t > hi){ t = round3(hi); note = next ? 'End held at ' + fmtClock(t) + ' — \u201c' + next.word + '\u201d starts there (shorten it first to go later).' : 'End held at the end of the song.'; }
+      if(t < lo){ t = lo; note = 'End held 10 ms after the start.'; }
+      if(t === x.end) return note;
+      x.end = t;
+    }
+    x.edited = true; x.approved = true;
+    this._timeline = new LyricsTimeline(this._alignment);
+    return note;
+  }
   // move the whole word (start + end) by dms milliseconds; it stops 1 ms short of its
   // neighbours, which never move
   _nudgeWord(i, dms){
@@ -9034,7 +9113,14 @@ class Component extends DCLogic {
       txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : ''),
       txRows: page === 1 ? this._txRows() : [],
       txEmpty: page === 1 && !ws.length,
-      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to play or nudge it' : '',
+      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to play, resize or approve it' : '',
+      txApproved: ws.length ? '\u2713 ' + ws.filter(x => x.approved).length + ' / ' + ws.length + ' approved' : '', txHasApproved: !!ws.length,
+      wordStart: w ? fmtClock(w.start) : '', wordEnd: w ? fmtClock(w.end) : '', wordDur: w ? Math.round((w.end - w.start) * 1000) + ' ms' : '',
+      wordApproved: !!(w && w.approved), wordApproveLabel: w && w.approved ? '\u2713 Approved' : '\u2713 Approve',
+      wordApproveStyle: 'cursor:pointer;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:800;' + (w && w.approved ? 'background:transparent;border:1px solid #3DFFB0;color:#3DFFB0;' : 'background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;'),
+      wordApproveTitle: w && w.approved ? 'Approved \u2014 click to take the approval back' : 'The timing is right \u2014 approve it and go to the next word',
+      wordTimeNote: this.state.wordTimeNote || '', hasWordTimeNote: !!this.state.wordTimeNote,
+      onWordTimeDraft: this.onWordTimeDraft, onWordTime: this.onWordTime, onWordTimeKey: this.onWordTimeKey,
       txEmptyNote: this.state.txBusy ? 'Working on it\u2026 the prep service is running.' : 'No word timing yet. It fills in after the prep runs (\u2726 Prep in Tab 1 step 2) and you save the lyric sheet.',
       wordOn: !!w, wordText: w ? w.word : '', wordTimes: w ? fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + '  \u00b7  ' + Math.round((w.end - w.start) * 1000) + ' ms' : '',
       wordShaky: !!(w && w.conf != null && w.conf < SHAKY_CONF && !w.approved), wordConf: w && w.conf != null ? 'confidence ' + Math.round(w.conf * 100) + '%' : '',
@@ -9241,6 +9327,7 @@ class Component extends DCLogic {
     const q = [...(st.dockNotes || [])], cur = q.shift();
     // the lyrics notice can't be clicked away: it clears when the lyric sheet is reviewed
     if(cur && cur.kind === 'lyrics'){ return { showLyricsModal: true }; }
+    if(cur && cur.kind === 'stemfail' && this._stemFail) return { dockNotes: q, measureWarn: this._stemFail };
     return { dockNotes: q };
   });
   // closing the lyric sheet after a transcription = reviewed → show the stems notice

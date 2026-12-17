@@ -35,7 +35,9 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
 
   // popup for the shaky word
   await pg.locator('button[data-i="8"][title*="→"]').click(); await pg.waitForTimeout(300);
-  check('popup shows times + duration', await pg.locator('text=00:41:700 → 00:42:200  ·  500 ms').count() === 1, await pg.evaluate(() => __inst.renderVals().wordTimes));
+  const wtS = pg.locator('input[data-wtime="start"]'), wtE = pg.locator('input[data-wtime="end"]');
+  const pv = await Promise.all([wtS.inputValue(), wtE.inputValue(), pg.locator('[data-wdur]').innerText()]);
+  check('popup shows start / end boxes + duration', pv[0] === '00:41:700' && pv[1] === '00:42:200' && /500 ms/.test(pv[2]), pv);
   await pg.screenshot({ path: shot('sc-tx-popup.png') });
   const later = pg.locator('button:has-text("Nudge later")'), sooner = pg.locator('button:has-text("Nudge sooner")');
   await later.click(); await pg.waitForTimeout(150);
@@ -60,6 +62,42 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   w = await pg.evaluate(() => __inst._alignment.words[8]);
   check('stops 1 ms before the next word', w.end === 42.299, w);
   check('nudged word no longer red', !/255, 51, 102/.test(await pg.locator('button[data-i="8"][title*="→"]').getAttribute('style')), null);
+
+  // start / end boxes resize THIS word only (Denae 2026-12-17)
+  const typeTime = async (loc, digits) => { await loc.click(); await pg.keyboard.press('Control+A'); await pg.keyboard.type(digits); await pg.keyboard.press('Enter'); await pg.waitForTimeout(200); };
+  const approvedTxt = () => pg.locator('[data-approved]').innerText();
+  check('approved count shown', /✓ 2 \/ 10 approved/.test(await approvedTxt()), await approvedTxt());
+  await pg.locator('button[data-i="5"][title*="→"]').click(); await pg.waitForTimeout(250);
+  check('approve button on a word that is not red', await pg.locator('button[data-wapprove]').innerText() === '✓ Approve', await pg.locator('button[data-wapprove]').innerText());
+  await typeTime(wtS, '0012100');
+  w = await pg.evaluate(() => __inst._alignment.words.slice(4, 7));
+  check('typed start moves only the start', w[1].start === 12.1 && w[1].end === 12.5 && w[2].start === 12.55 && w[2].end === 12.9, w);
+  check('duration follows', /400 ms/.test(await pg.locator('[data-wdur]').innerText()) && await wtS.inputValue() === '00:12:100', await pg.locator('[data-wdur]').innerText());
+  await typeTime(wtE, '0012450');
+  w = await pg.evaluate(() => __inst._alignment.words[5]);
+  check('typed end shrinks the back end', w.start === 12.1 && w.end === 12.45, w);
+  await typeTime(wtE, '0012900');
+  w = await pg.evaluate(() => [__inst._alignment.words[5], __inst._alignment.words[6]]);
+  check('end stops 1 ms short of the next word, which stays put', w[0].end === 12.549 && w[1].start === 12.55, w);
+  check('held-back time is explained', /starts there/.test(await pg.locator('[data-wtnote]').innerText()), null);
+  await typeTime(wtS, '0011000');
+  w = await pg.evaluate(() => [__inst._alignment.words[4], __inst._alignment.words[5]]);
+  check('start stops 1 ms after the word before', Math.abs(w[1].start - (w[0].end + 0.001)) < 0.0005, w);
+  await typeTime(wtS, '0012200');
+  await wtE.click(); await pg.keyboard.press('Control+A'); await pg.keyboard.type('0099'); await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+  w = await pg.evaluate(() => __inst._alignment.words[5]);
+  check('Escape leaves the end as it was', w.end === 12.549 && await wtE.inputValue() === '00:12:549', { w, v: await wtE.inputValue() });
+  check('resized word counts as approved', w.approved === true && w.edited === true && /✓ 3 \/ 10 approved/.test(await approvedTxt()), await approvedTxt());
+  await pg.screenshot({ path: shot('sc-tx-popup-edit.png') });
+  // ✓ Approve on any word → next word not yet approved; click again to take it back
+  await pg.locator('button[data-i="6"][title*="→"]').click(); await pg.waitForTimeout(200);
+  await pg.locator('button[data-wapprove]').click(); await pg.waitForTimeout(250);
+  check('approve moves to the next word', await pg.evaluate(() => __inst._alignment.words[6].approved === true && __inst.state.wordEdit === 7), await pg.evaluate(() => __inst.state.wordEdit));
+  check('count goes up', /✓ 4 \/ 10 approved/.test(await approvedTxt()), await approvedTxt());
+  await pg.locator('button[data-i="6"][title*="→"]').click(); await pg.waitForTimeout(200);
+  check('approved word says so', await pg.locator('button[data-wapprove]').innerText() === '✓ Approved', null);
+  await pg.locator('button[data-wapprove]').click(); await pg.waitForTimeout(200);
+  check('click again un-approves', await pg.evaluate(() => !__inst._alignment.words[6].approved) && /✓ 3 \/ 10 approved/.test(await approvedTxt()), await approvedTxt());
 
   // close guard: make another word shaky, try to close
   await pg.evaluate(() => { __inst._alignment.words[2].conf = 0.1; __inst._storeAlignment(__inst._alignment); __inst.setState({ lyrPage: 0, wordEdit: null }); }); await pg.waitForTimeout(200);
@@ -95,6 +133,10 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   await pg.evaluate(() => __inst.setState({ showLyricsModal: true, lyrPage: 0 })); await pg.waitForTimeout(300);
   await pg.locator('button:has-text("✓ Save changes")').click(); await pg.waitForTimeout(2000);
   check('pass 2 re-uses the stems (job) and skips the grid', posted && /name="job"\r\n\r\nsong-1/.test(posted) && /name="grid"\r\n\r\n0/.test(posted), posted && posted.slice(-400));
-  check('sheet stays open, arrow flashing', await pg.evaluate(() => __inst.state.showLyricsModal && __inst.state.flashTxPage), null);
+  check('pass 2 done → Lyric Transcription page opens on its own', await pg.evaluate(() => __inst.state.showLyricsModal && __inst.state.lyrPage === 1), null);
+  // even when the sheet was closed while pass 2 ran
+  await pg.evaluate(() => { __inst._txCloseOk = true; __inst._closeLyricsModal(); }); await pg.waitForTimeout(300);
+  await pg.evaluate(() => __inst._alignPass2()); await pg.waitForTimeout(1500);
+  check('…also after the sheet was closed', await pg.evaluate(() => __inst.state.showLyricsModal && __inst.state.lyrPage === 1), null);
 
   console.log('errors', errs); console.log(fails ? fails + ' FAILED' : 'all passed'); await b.close(); process.exit(fails ? 1 : 0); })();
