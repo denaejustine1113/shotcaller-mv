@@ -1,7 +1,8 @@
-// Lyric sheet format (Denae, 2026-12-17): an empty line between lyric lines under one header
-// makes its own micro section (Chorus_1), folded into that header's macro; deleting a micro
-// section (✕ or check + Clear) leaves the others' names and lyrics alone; Tips shows the
-// example sheet with the break marked in red.
+// Lyric-tied micro sections (Denae, 2026-12-17): every micro section is tied to its own lyric
+// block, never by order. An empty line between lyric lines under one header makes a TRAILING
+// card (no title, under the header's card, same bracket colour, same macro). Undrawn blocks
+// are blank cards in sheet order; drawing in manual micro fills the next blank one; Done fills
+// macro timings. Deleting a micro section leaves the others alone. Tips shows the example.
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 const path = require('path');
 (async () => { const b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
@@ -11,12 +12,12 @@ const path = require('path');
   await pg.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500); await hook();
   let fails = 0; const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ' → ' + JSON.stringify(got))); if(!ok) fails++; };
 
-  // the example sheet → 13 blocks with Chorus_1 and Pre-Chorus_1
+  // the example sheet → 13 blocks; the trailing ones carry no title and sit in their header's macro
   const ex = await pg.evaluate(() => { __inst.onOpenExample({ currentTarget: { dataset: { i: '0' } } }); return __inst._exampleVals(); });
   console.log('example', ex.exOut.map(o => o.micro + '→' + o.macro).join(' | '));
   check('example makes 13 micro sections', ex.exOut.length === 13, ex.exOut.length);
-  check('Chorus_1 in the Chorus macro', ex.exOut.some(o => o.micro === 'Chorus_1' && o.macro === 'Chorus'), ex.exOut);
-  check('Pre-Chorus_1 in the Pre-Chorus macro', ex.exOut.some(o => o.micro === 'Pre-Chorus_1' && o.macro === 'Pre-Chorus'), ex.exOut);
+  check('no _1 names anywhere', !ex.exOut.some(o => /_\d/.test(o.micro)), ex.exOut);
+  check('trailing Chorus lines in the Chorus macro', ex.exOut.some(o => o.sub && /Chorus/.test(o.micro) && o.macro === 'Chorus'), ex.exOut);
   check('break marked in red', ex.exRows.filter(r => r.text === '(SEPARATED BY A SPACE)').length === 2, ex.exRows.filter(r => /SEPARATED/.test(r.text)).length);
   await pg.waitForTimeout(300);
   check('example sheet modal shows', await pg.locator('[data-exsheet]').count() === 1, null);
@@ -31,32 +32,65 @@ const path = require('path');
     meta: { ...p.meta, lyrics: l } }), () => __inst._storeAlignment({ words: w, meta: { mode: 'align' } }).then(r, r))), [lyrics, words]);
   await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 1, subStepT: { 2: 1 } })); await pg.waitForTimeout(300);
   await pg.evaluate(() => __inst.onWfStep({ currentTarget: { dataset: { step: '2' } } })); await pg.waitForTimeout(800);
-  const micro = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.name, g.start, g.end, (g.lyrics || '').split('\n')[0]]));
+  const micro = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.name, g.start, g.end, (g.lyrics || '').split('\n')[0], g.trailing, g.blk]));
   console.log('micro', JSON.stringify(micro));
-  check('break → Chorus and Chorus_1 micro sections', micro.some(m => m[0] === 'Chorus' && m[1] === 40.6 && m[2] === 43) && micro.some(m => m[0] === 'Chorus_1' && m[1] === 46.1 && m[3] === 'stay with me'), micro);
+  check('Chorus + trailing card (same name, no _1, own lyrics)', micro.some(m => m[0] === 'Chorus' && m[1] === 40.6 && !m[4]) && micro.some(m => m[0] === 'Chorus' && m[4] && m[1] === 46.1 && m[3] === 'stay with me'), micro);
+  check('every sung section pinned to its block', micro.filter(m => m[3]).every(m => m[5] != null), micro);
+  const cards = await pg.evaluate(() => [...document.querySelectorAll('[data-lbcard]')].map(el => ({ id: el.dataset.lbcard, trail: el.dataset.trail, pend: el.dataset.pend, col: getComputedStyle(el).borderLeftColor, w: parseFloat(getComputedStyle(el).borderLeftWidth), title: !!el.querySelector('input[placeholder="Section name"]') })));
+  console.log('cards', JSON.stringify(cards));
+  const ti = cards.findIndex(c => c.trail === 'true');
+  check('trailing card right under the Chorus card, same bracket colour, no title box', ti > 0 && cards.every(c => c.w > 2) && cards[ti].col === cards[ti-1].col && cards[ti].col !== cards[ti+1].col && !cards[ti].title && cards[ti-1].title, cards);
+  if(process.env.SHOT_DIR) await pg.locator('[data-lbcardlist]').screenshot({ path: path.join(process.env.SHOT_DIR, 'sc-trailing-card.png') });
+  // ↻ Align sections to lyrics pairs by sung words: an order-scrambled pin is fixed
+  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, lyricGroups: p.lyricGroups.map(g => g.blk === 1 ? { ...g, blk: 3 } : g.blk === 3 ? { ...g, blk: 1 } : g) }), r)));
+  const scr = await pg.evaluate(() => __inst._lyricGroups().find(g => g.start === 40.6).name);
+  await pg.evaluate(() => { const o = __inst._ask; __inst._ask = async () => true; return __inst.onAlignSectionsToLyrics().then(() => { __inst._ask = o; }); }); await pg.waitForTimeout(300);
+  const fixd = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.start, g.name, g.blk]));
+  check('Align puts chorus words back on the Chorus card', scr === 'Verse 2' && fixd.some(m => m[0] === 40.6 && m[1] === 'Chorus' && m[2] === 1) && fixd.some(m => m[0] === 52.2 && m[1] === 'Verse 2'), [scr, fixd]);
   await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '2' } } })); await pg.waitForTimeout(800);
   const mac = await pg.evaluate(() => [...__inst.state.project.macro].sort((a,b)=>a.start-b.start).map(m => [m.label, m.start, m.end]));
   console.log('macro', JSON.stringify(mac));
-  const ch = mac.find(m => m[0] === 'Chorus');
-  check('one Chorus macro holding Chorus_1', ch && ch[2] >= 47.6 && !mac.some(m => /_1$/.test(m[0])), mac);
+  const ch = mac.filter(m => m[0] === 'Chorus');
+  check('one Chorus macro holding the trailing lines', ch.length === 1 && ch[0][2] >= 47.6, mac);
 
-  // ✕ on the Chorus: Verse 2 keeps its name and lyrics
+  // ✕ on the Chorus: Verse 2 and the trailing card keep their lyrics; Chorus becomes a blank card in place
   await pg.evaluate(() => __inst.onWfStep({ currentTarget: { dataset: { step: '2' } } }));
   await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '1' } } })); await pg.waitForTimeout(400);
-  const chId = await pg.evaluate(() => __inst._lyricGroups().find(g => g.name === 'Chorus').id);
+  const chId = await pg.evaluate(() => __inst._lyricGroups().find(g => g.name === 'Chorus' && !g.trailing).id);
   await pg.locator(`[data-lbcard="${chId}"] button[data-id="${chId}"]`, { hasText: '✕' }).click(); await pg.waitForTimeout(400);
   const m2 = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.name, g.start, (g.lyrics || '').split('\n')[0]]));
   console.log('after ✕', JSON.stringify(m2));
-  check('Chorus gone', !m2.some(m => m[0] === 'Chorus'), m2);
-  check('Verse 2 and Chorus_1 keep their names and lyrics', m2.some(m => m[0] === 'Verse 2' && m[2] === 'Back again') && m2.some(m => m[0] === 'Chorus_1' && m[2] === 'stay with me'), m2);
-  // check + Clear on Verse 1
-  const v1 = await pg.evaluate(() => __inst._lyricGroups().find(g => g.name === 'Verse 1').id);
-  await pg.evaluate(id => __inst.setState(st => ({ checked: { ...(st.checked || {}), [id]: true } })), v1);
-  const ask = pg.evaluate(() => { const o = __inst._ask; __inst._ask = async () => true; return __inst.onClearLyricGroups().then(() => { __inst._ask = o; }); });
-  await ask; await pg.waitForTimeout(400);
-  const m3 = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.name, (g.lyrics || '').split('\n')[0]]));
-  console.log('after Clear', JSON.stringify(m3));
-  check('checked Verse 1 cleared, Verse 2 unchanged', !m3.some(m => m[0] === 'Verse 1') && m3.some(m => m[0] === 'Verse 2' && m[1] === 'Back again'), m3);
+  check('Verse 2 and the trailing card keep their lyrics', m2.some(m => m[0] === 'Verse 2' && m[2] === 'Back again') && m2.some(m => m[2] === 'stay with me') && !m2.some(m => m[2] === 'Ooh baby stay'), m2);
+  const order = await pg.evaluate(() => [...document.querySelectorAll('[data-lbcard]')].map(el => el.dataset.pend + ':' + el.textContent.replace(/\s+/g, ' ').slice(0, 40)));
+  console.log('list', JSON.stringify(order));
+  check('Chorus now a blank card in its place (2nd)', /^true:.*Chorus/.test(order[1] || ''), order);
+
+  // drawing in manual micro fills the blank Chorus card, never a verse
+  await pg.evaluate(() => __inst._newMicroSection(40.5, 43.1)); await pg.waitForTimeout(300);
+  const m3 = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.name, g.start, (g.lyrics || '').split('\n')[0]]));
+  check('drawn section = Chorus with chorus lyrics', m3.some(m => m[0] === 'Chorus' && m[1] === 40.5 && m[2] === 'Ooh baby stay'), m3);
+  const w0 = await pg.evaluate(() => { __inst.setState({ measureWarn: '' }); __inst._newMicroSection(55, 56); return [__inst.state.measureWarn, __inst.state.project.lyricGroups.length]; });
+  check('no blank card left → nothing made, warning shown', /lyric sheet/.test(w0[0]), w0);
+
+  // editing the sheet makes a trailing card: blank times until drawn, others unchanged
+  const L2 = lyrics + '\n\nback for good';
+  await pg.evaluate(L => { __inst.onMeta({ target: { dataset: { field: 'lyrics' }, value: L } }); }, L2); await pg.waitForTimeout(200);
+  await pg.evaluate(() => __inst.onSaveLyricsSheet()); await pg.waitForTimeout(600);
+  const m4 = await pg.evaluate(() => __inst._lyricGroups().map(g => [g.name, (g.lyrics || '').split('\n')[0]]));
+  check('existing sections unchanged after the edit', m4.some(m => m[0] === 'Verse 2' && m[1] === 'Back again') && m4.some(m => m[0] === 'Chorus' && m[1] === 'Ooh baby stay'), m4);
+  const pendT = await pg.evaluate(() => [...document.querySelectorAll('[data-lbcard][data-pend="true"]')].map(el => [el.dataset.trail, el.textContent.replace(/\s+/g, ' ')]));
+  console.log('pending', JSON.stringify(pendT));
+  if(process.env.SHOT_DIR) await pg.locator('[data-lbcardlist]').screenshot({ path: path.join(process.env.SHOT_DIR, 'sc-blank-trailing-card.png') });
+  check('blank trailing card appears for the new lines', pendT.length === 1 && pendT[0][0] === 'true' && /back for good/.test(pendT[0][1]) && /— → —/.test(pendT[0][1]), pendT);
+  await pg.evaluate(() => __inst.setState({ lbMode: true }));
+  await pg.evaluate(() => __inst._newMicroSection(55, 57.2)); await pg.waitForTimeout(300);
+  await pg.evaluate(() => __inst.onDoneLyricBounds()); await pg.waitForTimeout(600);
+  const g5 = await pg.evaluate(() => __inst._lyricGroups().find(g => (g.lyrics || '').startsWith('back for good')));
+  check('drawn trailing card takes the new lines', g5 && g5.trailing && g5.name === 'Verse 2', g5);
+  const mac2 = await pg.evaluate(() => [...__inst.state.project.macro].sort((a,b)=>a.start-b.start).map(m => [m.label, m.start, m.end]));
+  console.log('macro after Done', JSON.stringify(mac2));
+  const v2 = mac2.find(m => m[0] === 'Verse 2');
+  check('Verse 2 macro holds its trailing card after Done', v2 && v2[2] >= 57.2, mac2);
   check('no page errors', !errs.length, errs);
   console.log(fails ? fails + ' failed' : 'all passed'); await b.close(); process.exit(fails ? 1 : 0);
 })();

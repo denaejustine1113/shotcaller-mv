@@ -1853,14 +1853,21 @@ class Component extends DCLogic {
   }
   onTogglePlay = () => {
     if(!this.audio){ return; }
-    if(this._ws){ const t = this._wsTime(); if(this._activeId != null) this.marks[this._activeId] = t; this._stopWS(); this._activeId = null; this.audio.currentTime = t; this.setState({ playing: false, activePlayId: null, currentTime: t }); return; }
+    // a card is playing (Web Audio) → this press stops it. A finished card whose end was
+    // never reported (no onended / no tick) used to leave _ws behind, so every later press
+    // only "stopped" it and the song never played (Denae, 2026-12-17)
+    if(this._ws){
+      const w = this._ws, t = this._wsTime(), live = this.state.playing && t < w.end - 0.01;
+      if(live){ if(this._activeId != null && this._activeId !== '__song') this.marks[this._activeId] = t; this._stopWS(); this._activeId = null; this.audio.currentTime = t; this.setState({ playing: false, activePlayId: null, currentTime: t }); return; }
+      this._stopWS(); this._activeId = null;
+    }
     if(this.audio.paused){
       this._lastRangeId = null;   // the song played → card ▶ buttons start from the top again
       // while manually sectioning, playback stops at the end of the section it starts in
       const sec = this._manualSecAt(this.audio.currentTime);
       if(sec){
         this._playUntil = sec.end; this._activeId = null; this._liveSecId = sec.id;
-        this.audio.play(); this.setState({ playing: true, activePlayId: null });
+        this._playSong(sec.end); this.setState({ playing: true, activePlayId: null });
         return;
       }
       this._liveSecId = null;
@@ -1868,11 +1875,27 @@ class Component extends DCLogic {
       // at whatever span the marker sat in, so starting at 0:00 stopped at the Intro's
       // end.) Per-card play buttons still audition a single span via playRange().
       this._playUntil = null; this._activeId = null;
-      this.audio.play(); this.setState({ playing: true, activePlayId: this._activeId });
+      this._playSong(null); this.setState({ playing: true, activePlayId: this._activeId });
     } else {
       this._playUntil = null; this._activeId = null;
       this.audio.pause(); this.setState({ playing: false, activePlayId: null });
     }
+  }
+  // the transport plays the <audio> element; if the browser refuses it (a broken source,
+  // a blocked play), the song plays from the decoded audio instead, like the cards do
+  _playSong(until){
+    const el = this.audio; if(!el) return;
+    const fallback = (err) => {
+      if(!this._dlBuf || this._ws || !el.paused) return;
+      console.warn('song playback fell back to Web Audio', err);
+      const from = el.currentTime || 0, end = until != null ? until : (this.state.project.duration || this._dlBuf.duration);
+      if(end - from < 0.05) return;
+      const keep = this._lastRangeId;
+      this.playRange('__song', from, end);
+      this._lastRangeId = keep;
+    };
+    if(el.error && this._dlBuf){ fallback(el.error); return; }
+    try { const pr = el.play(); if(pr && pr.catch) pr.catch(fallback); } catch(err){ fallback(err); }
   }
   // play/pause a single range (card or bracket). Resumes from where it last stopped —
   // so after extending the end, pressing play picks up at the previous end and finishes out.
@@ -2457,9 +2480,9 @@ class Component extends DCLogic {
     const blocks = this.parseLyrics(ex.text), out = []; let lastName = '', k = 0, macro = '';
     blocks.forEach(b => {
       let nm;
-      if(b.untitled){ k++; nm = lastName + '_' + k; }
+      if(b.untitled){ k++; nm = '\u21b3 (no title) \u00b7 trailing ' + lastName + ' lines'; }
       else { k = 0; nm = this._normSecName(b.label || b.type); lastName = nm; macro = nm; }
-      out.push({ micro: nm, macro, sub: !!b.untitled, style: b.untitled ? 'color:#FF3366;font-weight:700;' : 'color:var(--txt);font-weight:700;' });
+      out.push({ micro: nm, macro, sub: !!b.untitled, style: b.untitled ? 'color:#FF3366;font-weight:700;padding-left:14px;' : 'color:var(--txt);font-weight:700;' });
     });
     const shots = (ex.shots || []).map(src => ({ src }));
     return { exShow: true, exTitle: ex.title, exRows: rows, exOut: out, exShots: shots, exNoShots: !shots.length };
@@ -7563,39 +7586,30 @@ class Component extends DCLogic {
     this.logEvent('lyric_group_span');
     this._newMicroSection(a, b);
   }
-  // A micro section drawn by hand. Early on (nothing locked, lyric blocks still free) it
-  // just joins the list and takes the next block. Once sections are locked or every block
-  // is taken, it's lyrics the sheet doesn't have yet (Denae, 2026-12-16): every existing
-  // section is pinned to its block so nothing shifts, a blank "[ ]" header is put into the
-  // sheet where the new section falls, and the lyric sheet opens on it. Name it inside the
-  // brackets, or leave it blank for "<previous section>_1".
+  // A micro section drawn by hand (Denae, 2026-12-17). Every micro card comes from the lyric
+  // sheet and is tied to ITS lyrics (blk), never to its place in the list, so Chorus lyrics
+  // can't land on a Verse card. Drawing gives times to the next card that has none: the
+  // first blank one on the sheet after the section before this span. With no blank card
+  // left, nothing is made: new micro cards come only from lyric lines added to the sheet.
   _newMicroSection(a, b){
     const p = this.state.project, cur = p.lyricGroups || [];
-    const text = p.meta.lyrics || '', blocks = this.parseLyrics(text);
-    const used = new Set(this._lyricGroups().map(g => g.blockIdx).filter(x => x != null));
-    const free = blocks.some((x, i) => !used.has(i));
+    const blocks = this.parseLyrics(p.meta.lyrics || '');
     const g = { id: uid(), start: round3(a), end: round3(b) };
-    if(!blocks.length || (!cur.some(x => x.locked) && free)){
+    if(!blocks.length){
       this.updateProject(pr => ({ ...pr, lyricGroups: [...(pr.lyricGroups||[]), g].sort((x,y)=>x.start-y.start) }), () => this._draw());
       return;
     }
     const pinned = this._pinBlocks(cur);
+    const used = new Set(pinned.map(x => x.blk).filter(x => x != null));
     const before = pinned.filter(x => x.blk != null && x.start < g.start);
-    const at = before.length ? Math.max(...before.map(x => x.blk)) + 1 : 0;
-    const starts = this._blockLineStarts(text), lines = text.split('\n');
-    let ln = at < starts.length ? starts[at] : lines.length;
-    while(at >= starts.length && ln > 0 && !lines[ln - 1].trim()) ln--;    // append after the last line
-    const ins = (ln > 0 && lines[ln - 1].trim()) ? ['', '[ ]', ''] : ['[ ]', ''];
-    if(at < starts.length) ins.push('');
-    lines.splice(ln, 0, ...ins);
-    const caretLine = ln + ins.indexOf('[ ]') + 1;
-    const nt = lines.join('\n');
-    const groups = [...pinned.map(x => x.blk != null && x.blk >= at ? { ...x, blk: x.blk + 1 } : x), { ...g, blk: at, added: true }].sort((x,y)=>x.start-y.start);
-    this._lyrCaret = lines.slice(0, caretLine).join('\n').length + (caretLine > 0 ? 1 : 0);
-    this.updateProject(pr => ({ ...pr, lyricGroups: groups, meta: { ...pr.meta, lyrics: nt } }), () => {
-      this._draw();
-      this.setState({ showLyricsModal: true, lyrPage: 0, measureWarn: 'New micro section · type its lyrics under the new [ ] in the lyric sheet. Name it inside the brackets, or leave them empty to call it \u201c' + ((this._lyricGroups().find(x => x.id === g.id) || {}).name || 'the section before _1') + '\u201d. Save applies it.' });
-    });
+    const after = before.length ? Math.max(...before.map(x => x.blk)) : -1;
+    const free = blocks.map((x, i) => i).filter(i => !used.has(i) && (blocks[i].lines || []).length);
+    const bi = free.find(i => i > after) ?? free[0];
+    if(bi == null){
+      this.setState({ measureWarn: '\u26a0 Every lyric section on the sheet already has its micro card. To add one, put the lines in the lyric sheet (after an empty line under their header) and Save \u2014 a blank card appears, then draw it here.' });
+      return;
+    }
+    this.updateProject(pr => ({ ...pr, lyricGroups: [...pinned, { ...g, blk: bi }].sort((x,y)=>x.start-y.start) }), () => this._draw());
   }
   _zoomForDiv(div){
     const p = this.state.project, pt = this._divPattern(div), el = this.scrollRef.current;
@@ -7701,9 +7715,15 @@ class Component extends DCLogic {
       return to == null ? { ...g, blk: null, added: true } : (to === g.blk ? g : { ...g, blk: to });
     });
   }
-  // a micro section is a SUB-section when its lyric-sheet header is left blank or ends in
-  // "_N" (Verse 1_1): it folds into the macro section before it. Detached bits too.
-  _isSubSection(g){ return !!g && (!!g.extraOf || !!g.untitled || /_\d+$/.test(String(g.name || g.label || ''))); }
+  // a TRAILING micro section (lines after an empty line under a header) and a detached
+  // vocal bit belong to the header above them: same macro section, no macro of their own
+  _isSubSection(g){ return !!g && (!!g.extraOf || !!g.untitled); }
+  // bracket colour slot per lyric block: a titled block takes the next colour, a trailing
+  // (untitled) block shares the colour of the header above it
+  _blockColSlots(blocks){
+    let k = -1;
+    return (blocks || []).map(b => { if(!b.untitled || k < 0) k++; return k; });
+  }
   // groups → lyrics pulled from the sheet by position
   _lyricGroups(){
     const gs = [...(this.state.project.lyricGroups||[])].sort((a,b)=>a.start-b.start);
@@ -7726,17 +7746,17 @@ class Component extends DCLogic {
       const base = bases[i];
       let nm = base;   // the sheet's header, as written (a repeated [Chorus] stays "Chorus")
       const untitled = bi != null && blocks[bi] && blocks[bi].untitled;
-      // a header left blank on the sheet, or lines after a music break under one header:
-      // the titled section before it on the sheet + "_1" (then _2, …)
+      // lines after an empty line under a header (a music break): a TRAILING micro card with
+      // no title of its own. It belongs to the header above it, shares its bracket colour
+      // and macro section, and becomes its own lip sync card (Denae, 2026-12-17)
       if(untitled && !g.nameOverride){
-        let j = bi, k = 0; while(j >= 0 && blocks[j] && blocks[j].untitled){ j--; k++; }
-        const root = (j >= 0 ? this._normSecName(names[j] || (blocks[j] && blocks[j].label) || 'Section') : 'Section').replace(/_\d+$/, '');
-        nm = root + '_' + k;
+        let j = bi; while(j >= 0 && blocks[j] && blocks[j].untitled) j--;
+        nm = j >= 0 ? this._normSecName(names[j] || (blocks[j] && blocks[j].label) || 'Section') : 'Section';
       } else if(g.added && bi == null && !g.nameOverride) nm = 'New section';
       if(g.nameOverride) nm = g.nameOverride;
       nm = untitled && !g.nameOverride ? nm : this._normSecName(nm);
       outNames.push(nm);
-      return { ...g, macroName: nm, name: nm, blockIdx: bi, untitled: !!untitled,
+      return { ...g, macroName: nm, name: nm, blockIdx: bi, untitled: !!untitled, trailing: !!untitled,
         label: nm,
         lyrics: (g.lyricsOverride != null) ? g.lyricsOverride : ((bi != null && blocks[bi] && blocks[bi].lines) ? blocks[bi].lines.join('\n') : '') };
     });
@@ -8413,11 +8433,20 @@ class Component extends DCLogic {
     if(!gs.length){ alert('Make some micro sections first.'); return; }
     const keepName = (g) => /^(intro|outro)\b/i.test(g.nameOverride || '');
     const edited = gs.filter(g => g.lyricsOverride != null || (g.nameOverride && !keepName(g))).length;
-    if(edited && !await this._ask('Re-pair every micro section with the lyric sheet, in order?\n\n' + edited + ' section(s) have lyrics or a name you typed by hand \u2014 those edits will be replaced by the sheet.')) return;
+    // with word timing, each section is paired with the lyric block whose sung words it
+    // holds (chorus words can never land on a verse card); without it, in order
+    const spans = this._wordBlockSpans();
+    if(edited && !await this._ask((spans ? 'Re-pair every micro section with the lyric sheet by its sung words?' : 'Re-pair every micro section with the lyric sheet, in order?') + '\n\n' + edited + ' section(s) have lyrics or a name you typed by hand \u2014 those edits will be replaced by the sheet.')) return;
     this._mapModel = null; this._mapModelKey = null;
     this.logEvent('align_sections_to_lyrics');
     this.updateProject(pr => ({ ...pr, lyricGroups: (pr.lyricGroups || []).map(g => {
-      const n = { ...g }; delete n.lyricsOverride; delete n.blk; delete n.added; if(!keepName(g)) delete n.nameOverride; return n; }) }), () => {
+      const n = { ...g }; delete n.lyricsOverride; delete n.blk; delete n.added; if(!keepName(g)) delete n.nameOverride;
+      if(spans && !keepName(g)){
+        let best = null, bo = 0.05;
+        spans.forEach((sp, bi) => { if(!sp) return; sp.parts.forEach(q => { const ov = Math.min(q.end, g.end) - Math.max(q.start, g.start); if(ov > bo){ bo = ov; best = bi; } }); });
+        if(best != null) n.blk = best;
+      }
+      return n; }) }), () => {
       this._mapModel = null; this._draw();
       const sung = this._lyricGroups().filter(g => g.blockIdx != null).length, blocks = this.parseLyrics(this.state.project.meta.lyrics || '').length;
       this.setState({ measureWarn: '\u21bb Aligned ' + sung + ' micro section' + (sung === 1 ? '' : 's') + ' to the lyric sheet' +
@@ -8637,8 +8666,8 @@ class Component extends DCLogic {
     for(const raw of lines){
       const line = raw.trim();
       // a blank line between lyric lines under one header = a break where only music plays:
-      // the lines after it are their own micro section ("Chorus_1"), in the same macro
-      // section (Denae, 2026-12-17). Blank lines before a header change nothing.
+      // the lines after it are a TRAILING micro card with no title, under the header's card
+      // and in its macro section (Denae, 2026-12-17). Blank lines before a header change nothing.
       if(!line){ if(cur && cur.lines.length) gap = true; continue; }
       // optional time-slot tag on a header line, e.g. [Chorus] 0:45.250 - 1:02.100
       const tm = line.match(TIME_RANGE_RE);
@@ -9465,7 +9494,8 @@ class Component extends DCLogic {
     if(this.audio) this.audio.pause();
     this._playUntil = null; this._activeId = null;
     const n = this._reflowCardsToGroups(this.state.project.lyricGroups || []);
-    this._syncMacroNames();
+    // macro timings follow the rules once the micro sections are drawn (Denae, 2026-12-17)
+    this._syncMacroNames(() => this._macrosForNewSections());
     this._autoRealign();
     this.setState({ lbMode: false, playing: false, activePlayId: null,
       ...(n ? { measureWarn: 'Re-timed ' + n + ' shot card(s) into their lyrical sections.' } : {}) },
@@ -9493,8 +9523,9 @@ class Component extends DCLogic {
   // Before the first word = Intro, after the last = Outro (word-less, named so).
   _wordBlockSpans(){
     const ws = (this._alignment && this._alignment.words) || [];
-    const blocks = this.parseLyrics(this.state.project.meta.lyrics || '').filter(b => b.lines.length);
-    if(!ws.length || !blocks.length) return null;
+    // indexed like parseLyrics' blocks (blk), so each span ties to its own lyric block
+    const blocks = this.parseLyrics(this.state.project.meta.lyrics || '');
+    if(!ws.length || !blocks.some(b => b.lines.length)) return null;
     const counts = blocks.map(b => b.lines.reduce((t, l) => t + l.split(/\s+/).filter(Boolean).length, 0));
     const total = counts.reduce((a, b) => a + b, 0) || 1;
     // a few extra/missing tokens (contractions, hyphens) are spread proportionally
@@ -9502,7 +9533,8 @@ class Component extends DCLogic {
     let k = 0, acc = 0;
     return blocks.map((b, i) => {
       acc += counts[i];
-      const to = i === blocks.length - 1 ? ws.length : Math.min(ws.length, Math.round(acc * scale));
+      if(!counts[i]) return null;
+      const to = i === blocks.length - 1 || !counts.slice(i + 1).some(c => c) ? ws.length : Math.min(ws.length, Math.round(acc * scale));
       const part = ws.slice(k, Math.max(k, to)); k = Math.max(k, to);
       if(!part.length) return null;
       // a detached bit of this header's vocals (a long rest first) is its own micro section
@@ -9514,12 +9546,14 @@ class Component extends DCLogic {
   }
   _microFromWords(quiet){
     const spans = this._wordBlockSpans();
-    if(!spans || spans.some(s => !s)){
+    if(!spans || !spans.some(s => s)){
       if(!quiet) this._notice(spans ? 'Some lyric sections have no timed words yet. Check the Lyric Transcription page, or use Manual create micro sections.' : 'Micro sections need word timing: upload the audio with the prep service running, save the lyric sheet, then try again.');
       return false;
     }
     const songEnd = round3(this.state.project.duration || spans[spans.length - 1].end);
-    const groups = spans.flatMap(s => s.parts.map((q, j) => ({ id: uid(), start: q.start, end: Math.max(q.end, round3(q.start + 0.05)), locked: false, fromWords: true, ...(j ? { extraOf: true } : {}) })));
+    // each micro section is tied to its own lyric block (blk); a block with no timed words
+    // yet stays a blank card to draw by hand
+    const groups = spans.flatMap((s, bi) => s ? s.parts.map((q, j) => ({ id: uid(), blk: bi, start: q.start, end: Math.max(q.end, round3(q.start + 0.05)), locked: false, fromWords: true, ...(j ? { extraOf: true } : {}) })) : []);
     // neighbouring blocks may not overlap: a block ends where the next one's first word starts
     for(let i = 0; i < groups.length - 1; i++) if(groups[i].end > groups[i+1].start) groups[i].end = groups[i+1].start;
     // the Intro starts at Beat 1 and the Outro stops at the last full bar line, so they never
@@ -9550,7 +9584,7 @@ class Component extends DCLogic {
     if((((st.subStepT || {})[2]) || 1) === 2 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
   }
   onMacrosFromLyricSections = async () => {
-    const allGs = this._lyricGroups().filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null));   // detached bits and "_1" / untitled sub-sections belong to the macro before them
+    const allGs = this._lyricGroups().filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null));   // trailing cards and detached bits belong to the macro of the header above them
     const pickedL = this._checkedIn(allGs);
     const gs = pickedL.length ? allGs.filter(g => pickedL.includes(g.id)) : allGs;
     if(!gs.length){ alert('Set some lyrical boundaries first.'); return; }
@@ -9631,7 +9665,7 @@ class Component extends DCLogic {
       ms.forEach((m, i) => { if(isLeadBr(m)) return; const ov = Math.min(m.end, g.end) - Math.max(m.start, g.start); if(ov > bo){ bo = ov; best = i; } });
       return best;
     };
-    // a sub-section ("Verse 1_1", blank header) belongs to the macro of the section before it
+    // a trailing card (untitled block) or detached bit belongs to the macro of the header above it
     let lastK = -1;
     const own = sung.map(g => { const k = this._isSubSection(g) && lastK >= 0 ? lastK : owner0(g); if(!this._isSubSection(g) && k >= 0) lastK = k; return { g, k }; }).filter(x => x.k >= 0);
     const lastOn = (grid, a, b) => { if(!grid) return null; const t = off + Math.floor((b - off) / grid + 1e-6) * grid; return t >= a - 1e-6 ? round3(t) : null; };
@@ -9698,19 +9732,23 @@ class Component extends DCLogic {
   }
   // Keep macro titles true to the lyric sheet without a button: re-derive them whenever
   // the boundaries that define them have just been set or are about to be reviewed.
-  // after a lyric save: a hand-drawn micro section named like a song section (Verse,
-  // Bridge, …) gets its own macro section, cut from the one it sits in on the bar line
-  // (else beat) before its first word. A blank or "_1" name folds into the macro before
-  // it instead — that macro reaches out to hold it. Existing lines move only as far as
-  // needed to keep sung words off them.
+  // after a lyric save or Done in manual micro: a titled micro section with no macro of
+  // its own gets one, cut from the earlier section's macro it sits in on the bar line
+  // (else beat) before its first word. A trailing (untitled) card folds into the macro of
+  // the header above it — that macro reaches out to hold it. Existing lines move only as
+  // far as needed to keep sung words off them.
   _macrosForNewSections(){
     const p = this.state.project;
     if(!(p.macro || []).length) return;
     const gs = this._lyricGroups(), sung = gs.filter(g => g.blockIdx != null);
     let ms = [...p.macro].sort((a, b) => a.start - b.start).map(m => ({ ...m })), made = 0;
-    gs.filter(g => g.added && g.blockIdx != null && !this._isSubSection(g) && !ms.some(m => m.microId === g.id)).forEach(g => {
+    const gById = {}; gs.forEach(g => { gById[g.id] = g; });
+    gs.filter(g => g.blockIdx != null && !this._isSubSection(g) && !ms.some(m => m.microId === g.id)).forEach(g => {
       const M = ms.find(m => !isLeadBr(m) && g.start > m.start + 0.25 && g.start < m.end - 0.05);
-      if(!M) return;
+      // only cut a macro that belongs to an EARLIER lyric section; one you drew by hand
+      // (no micro section behind it) is left alone
+      const own = M && M.microId && gById[M.microId];
+      if(!M || !own || own.blockIdx == null || own.blockIdx >= g.blockIdx) return;
       const prev = sung.filter(x => x.end <= g.start + 0.001 && x.id !== g.id).pop();
       const lo = Math.max(M.start + 0.25, prev ? prev.end : M.start), hi = g.start;
       const bar = this._barSeconds(), beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0;
@@ -10155,7 +10193,7 @@ Return ONLY a JSON array like:
   // the header shows song + artist only, so the song field also carries the project name
   onMeta = (e) => { const f = e.target.dataset.field; const v = e.target.value;
     this.updateProject(p => ({ ...p, meta: { ...p.meta, [f]: v, ...(f === 'song' ? { name: v } : {}) },
-      ...(f === 'lyrics' ? { lyricGroups: this._remapPins(p.lyricGroups || [], p.meta.lyrics || '', v) } : {}) })); }
+      ...(f === 'lyrics' ? { lyricGroups: this._remapPins(this._pinBlocks(p.lyricGroups || []), p.meta.lyrics || '', v) } : {}) })); }
   // ---------- lyric vault ----------
   onSaveLyrics = () => {
     const text = (this.state.project.meta.lyrics || '').trim();
@@ -10673,7 +10711,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         if(ws.length){
           lines.push({ words: ws, firstIdx: gi - ws.length, bi,
             secLabel: firstOfBlock ? (b.label || b.type || '') : '',
-            secColor: LYRIC_LANE_COLS[bi % LYRIC_LANE_COLS.length] });
+            secColor: LYRIC_LANE_COLS[(this._blockColSlots(blocks)[bi] || 0) % LYRIC_LANE_COLS.length] });
           firstOfBlock = false;
         }
       });
@@ -10847,9 +10885,10 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     // the lane draws from the SAME sorted, macro-named source as the cards below, so a
     // block on the waveform and its card are always the same section (no intro/outro logic)
     const _lgSrc = this._lyricGroups();
+    const _lgSlots = this._blockColSlots(this.parseLyrics(p.meta.lyrics || ''));
     const lyricLaneBlocks = dur ? _lgSrc.map((g,i) => {
       const left = g.start/dur*100, w = Math.max(0.4,(g.end-g.start)/dur*100);
-      const c = lgCols2[i % lgCols2.length];
+      const c = lgCols2[(g.blockIdx != null && _lgSlots[g.blockIdx] != null ? _lgSlots[g.blockIdx] : i) % lgCols2.length];
       // overlap with the NEXT section (decay tail) — drawn as a striped tail, never trimmed
       const nx = _lgSrc[i+1];
       const ovl = nx && nx.start < g.end - 0.01 ? (g.end - nx.start) : 0;
@@ -11074,7 +11113,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           badgeStyle: `flex:none;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:${done ? 'rgba(31,227,154,.21)' : col + '30'};border:1px solid ${done ? LOCK_GREEN : col + 'BE'};color:${done ? LOCK_GREEN : col};`,
           lyrics: (par.lyrics || '').trim() || 'No lyrics on the original card.',
           ids: kids.map(x => x.id).join(','), chk: kids.length > 0 && kids.every(x => chkd[x.id]),
-          wrapStyle: `display:flex;flex-direction:column;gap:8px;border:1px solid ${rail}${done ? '' : '66'};border-left:5px solid ${rail};border-radius:10px;padding:8px 8px 8px 10px;background:${col}12;`,
+          wrapStyle: `display:flex;flex-direction:column;gap:8px;border-top:1px solid ${rail}${done ? '' : '66'};border-right:1px solid ${rail}${done ? '' : '66'};border-bottom:1px solid ${rail}${done ? '' : '66'};border-left:5px solid ${rail};border-radius:10px;padding:8px 8px 8px 10px;background:${col}12;`,
           headStyle: 'padding:2px 2px 0;',
           kidsStyle: 'display:flex;flex-direction:column;gap:10px;margin-left:22px;' };
       });
@@ -11407,48 +11446,72 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const gsAll = this._lyricGroups();
         const gs = gsAll.map((g,i) => ({ ...g, _i: i })).filter(g => g.blockIdx != null || g.added);
         return {
-          hasLyricCards: gs.length > 0, noLyricCards: gs.length === 0,
+          noLyricCards: gs.length === 0,
           ...(() => {
+            // ONE list in lyric-sheet order: every lyric block is a card. A block with no
+            // drawn section yet is a blank card (times "— → —") until you draw it in manual
+            // micro; a trailing block (lines after an empty line under a header) has no
+            // title, tucks under the card above it and shares its bracket colour.
             const blocks = this.parseLyrics(p.meta.lyrics || '');
             const names = (typeof this._lyricSectionNames === 'function') ? this._lyricSectionNames() : [];
+            const slots = this._blockColSlots(blocks);
+            const colOf = (bi, i) => cols[((bi != null && slots[bi] != null) ? slots[bi] : i) % cols.length];
             const used = new Set(gs.map(g => g.blockIdx));
-            const pend = blocks.map((b, bi) => ({ b, bi })).filter(o => !used.has(o.bi) && (o.b.lines||[]).length).map(o => {
-              const c = o.b.color || '#6E8BFF';
-              return { name: names[o.bi] || o.b.label || ('Section ' + (o.bi+1)), color: c, lyrics: o.b.lines.join('\n'),
-                style: `background:var(--panel2);border:1px dashed var(--line);border-left:4px solid ${c};border-radius:10px;padding:10px 12px;opacity:.9;` };
+            const pendAll = blocks.map((b, bi) => ({ b, bi })).filter(o => !used.has(o.bi) && (o.b.lines||[]).length);
+            const order = [];
+            let pi = 0;
+            gs.forEach(g => {
+              if(g.blockIdx != null) while(pi < pendAll.length && pendAll[pi].bi < g.blockIdx) order.push({ pend: pendAll[pi++] });
+              order.push({ g });
             });
-            return { sheetPending: pend, hasSheetPending: pend.length > 0, noLyricAtAll: gs.length === 0 && pend.length === 0 };
+            while(pi < pendAll.length) order.push({ pend: pendAll[pi++] });
+            let num = 0;
+            const items = order.map((o, oi) => {
+              num++;
+              const prevBi = oi > 0 ? (order[oi-1].g ? order[oi-1].g.blockIdx : order[oi-1].pend.bi) : null;
+              if(o.pend){
+                const { b, bi } = o.pend, c = colOf(bi, bi), tr = !!b.untitled;
+                let j = bi; while(j >= 0 && blocks[j] && blocks[j].untitled) j--;
+                const nm = tr ? '' : (names[bi] || b.label || ('Section ' + (bi+1)));
+                return { pend: true, dated: false, trailing: tr, titled: !tr, id: 'pend' + bi, i: -1, color: c, num: String(num).padStart(2,'0'),
+                  name: nm, lyricsText: b.lines.join('\n'), lyrics: b.lines.join('\n'),
+                  trailNote: tr ? ('↳ ' + (j >= 0 ? this._normSecName(names[j] || blocks[j].label || 'Section') : 'Section') + ' · after the break') : '',
+                  cardStyle: `background:var(--panel2);border-top:1px dashed var(--line);border-right:1px dashed var(--line);border-bottom:1px dashed var(--line);border-left:4px solid ${c};border-radius:10px;padding:10px 12px;opacity:.9;${tr ? `margin-left:22px;${prevBi != null && prevBi === bi - 1 ? 'margin-top:-5px;' : ''}` : ''}` };
+              }
+              const g = o.g, i = g._i;
+              const c = colOf(g.blockIdx, i), lk = !!g.locked, tr = !!g.trailing && !g.nameOverride;
+              const empty = this._lyricIsEmpty(g);
+              const fl = this.state.flashOn && (this.state.flashIds||[]).includes(g.id);
+              let j = g.blockIdx; while(j != null && j >= 0 && blocks[j] && blocks[j].untitled) j--;
+              return {
+              pend: false, dated: true, trailing: tr, titled: !tr,
+              trailNote: tr ? ('↳ ' + (j != null && j >= 0 ? this._normSecName(names[j] || blocks[j].label || 'Section') : 'Section') + ' · after the break') : '',
+              i, id: g.id, title: g.label, color: c, locked: lk, unlocked: !lk,
+              chk: !!(this.state.checked||{})[g.id],
+              name: g.name,
+              titleStyle: `flex:none;min-width:90px;max-width:210px;background:transparent;border:1px solid transparent;color:${c};font-weight:700;font-size:13px;font-family:inherit;border-radius:6px;padding:3px 6px;outline:none;`,
+              lyricsText: g.lyrics || '',
+              lyricsRows: Math.max(3, (g.lyrics || '').split('\n').length),
+              lyricsBoxStyle: `width:100%;box-sizing:border-box;margin-top:7px;background:var(--panel);border:1px solid ${empty ? '#FFB02055' : 'var(--line)'};color:var(--soft);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.55;font-family:inherit;font-style:italic;resize:vertical;overflow-y:hidden;outline:none;`,
+              num: String(num).padStart(2,'0'),
+              times: fmtClock(g.start) + ' → ' + fmtClock(g.end),
+              start: fmtClock(g.start), end: fmtClock(g.end),
+              startSec: g.start, endSec: g.end,
+              durLabel: fmtDurPad(g.end - g.start).padStart(9,' '),
+              durVal: (this.durDrafts||{})[g.id] !== undefined ? this.durDrafts[g.id] : fmtClock(g.end - g.start), durSec: round3(g.end - g.start),
+              copyDurStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'d'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
+              lyrics: g.lyrics || '(no lyric lines matched — check your lyric sheet order)',
+              playIcon: (this.state.playing && this.state.activePlayId === 'lb'+i) ? '❚❚ Stop' : '▶ Play',
+              copyLabel: this.state.lbCopied === g.id ? '✓ copied' : '⧉ copy',
+              lockIcon: lk ? '🔒' : '🔓',
+              lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
+              timeStyle: `width:96px;background:${lk ? 'var(--panel)' : 'var(--panel2)'};border:1px solid var(--line);color:${lk ? 'var(--dim)' : 'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;flex:none;`,
+              copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
+              copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
+              cardStyle: `background:${fl ? 'rgba(255,176,32,.23)' : 'var(--panel2)'};border-top:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-right:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-bottom:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-left:4px solid ${fl ? '#FFB020' : c};border-radius:10px;padding:11px 13px;${tr ? `margin-left:22px;${prevBi != null && prevBi === g.blockIdx - 1 ? 'margin-top:-5px;' : ''}` : ''}`,
+            };});
+            return { lyricCards: items, hasLyricCards: items.length > 0, noLyricAtAll: items.length === 0, hasSheetPending: false, sheetPending: [] };
           })(),
-          lyricCards: gs.map((g,gi) => {
-            const i = g._i;
-            const c = cols[i % cols.length], lk = !!g.locked;
-            const empty = this._lyricIsEmpty(g);
-            const fl = this.state.flashOn && (this.state.flashIds||[]).includes(g.id);
-            return {
-            i, id: g.id, title: g.label, color: c, locked: lk, unlocked: !lk,
-            chk: !!(this.state.checked||{})[g.id],
-            name: g.name,
-            titleStyle: `flex:none;min-width:90px;max-width:210px;background:transparent;border:1px solid transparent;color:${c};font-weight:700;font-size:13px;font-family:inherit;border-radius:6px;padding:3px 6px;outline:none;`,
-            lyricsText: g.lyrics || '',
-            lyricsRows: Math.max(3, (g.lyrics || '').split('\n').length),
-            lyricsBoxStyle: `width:100%;box-sizing:border-box;margin-top:7px;background:var(--panel);border:1px solid ${empty ? '#FFB02055' : 'var(--line)'};color:var(--soft);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.55;font-family:inherit;font-style:italic;resize:vertical;overflow-y:hidden;outline:none;`,
-            num: String(gi+1).padStart(2,'0'),
-            times: fmtClock(g.start) + ' → ' + fmtClock(g.end),
-            start: fmtClock(g.start), end: fmtClock(g.end),
-            startSec: g.start, endSec: g.end,
-            durLabel: fmtDurPad(g.end - g.start).padStart(9,' '),
-            durVal: (this.durDrafts||{})[g.id] !== undefined ? this.durDrafts[g.id] : fmtClock(g.end - g.start), durSec: round3(g.end - g.start),
-            copyDurStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'d'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
-            lyrics: g.lyrics || '(no lyric lines matched — check your lyric sheet order)',
-            playIcon: (this.state.playing && this.state.activePlayId === 'lb'+i) ? '❚❚ Stop' : '▶ Play',
-            copyLabel: this.state.lbCopied === g.id ? '✓ copied' : '⧉ copy',
-            lockIcon: lk ? '🔒' : '🔓',
-            lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
-            timeStyle: `width:96px;background:${lk ? 'var(--panel)' : 'var(--panel2)'};border:1px solid var(--line);color:${lk ? 'var(--dim)' : 'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;flex:none;`,
-            copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
-            copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
-            cardStyle: `background:${fl ? 'rgba(255,176,32,.23)' : 'var(--panel2)'};border:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-left:4px solid ${fl ? '#FFB020' : c};border-radius:10px;padding:11px 13px;`,
-          };}),
         };
       })(),
       lbMode: !!this.state.lbMode, lbOff: !this.state.lbMode, always: true,
@@ -11491,7 +11554,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             lyrics: g.lyrics || '(no lyric lines matched this group)',
             playIcon: (this.state.playing && this.state.activePlayId === 'lb'+i) ? '❚❚ Stop' : '▶ Play',
             copyLabel: this.state.lbCopied === g.id ? '✓ copied' : '⧉ copy',
-            cardStyle: 'background:var(--panel);border:1px solid var(--line);border-left:4px solid #6E8BFF;border-radius:11px;padding:13px 15px;' })),
+            cardStyle: 'background:var(--panel);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-left:4px solid #6E8BFF;border-radius:11px;padding:13px 15px;' })),
         };
       })(),
       markerModeWord: (this.state.markerMode === 'time') ? 'every' : 'at', markerIsTime: this.state.markerMode === 'time', markerIsMeasures: this.state.markerMode !== 'time',
@@ -11674,15 +11737,15 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         {h: "1 · Setup & conform"},
         {k: "Upload audio",v: "BPM and time signature are detected for you. Check both in the play bar — 5/4 and 7/8 are picked by hand"},
         {k: "Lyrics",v: "Paste or import the lyric sheet with headers like [Verse 1] and [Chorus], or mark the song instrumental"},
-        {k: "Lyric sheet format",v: "The order and number of micro sections made for you come from the sheet, so format matters. Under each header, keep the lines together with NO empty lines — unless the song really breaks there for music only. Lines after an empty line under the same header get their own micro section, named after the header plus _1, _2 (Chorus_1). They don’t need a name on the sheet, and they stay in that header’s macro section. See the example sheets below"},
+        {k: "Lyric sheet format",v: "Micro sections come from the sheet itself: each one is tied to its own header and lines, so chorus lyrics can never land on a verse card. Under each header, keep the lines together with NO empty lines, unless the song really breaks there for music only. Lines after an empty line under a header become a trailing micro card: no title, tucked right under the header’s card, same coloured bracket, same macro section, and later its own lip sync card. See the example sheets below"},
         {k: "Beat 1",v: "Drop it on the first heavy downbeat. The whole grid starts there and the view moves to 10× so you can check it. A red warning appears if it looks too late"},
         {k: "Beat markers",v: "Pick a level and + Add. The levels follow the time signature (Backbeat in 4/4, Macro-beat in 6/8, Group in 5/4 and 7/8). Bigger levels draw taller lines; 1/16 and 1/8 stay faint. ✕ a chip to remove it, or ✕ all"},
         {h: "2 · Micro & macro designation"},
         {k: "Micro sections",v: "Span each sung section from the first sound of its first word to the last sound of its last word. Leave out ad-libs that aren’t on the lyric sheet"},
         {k: "Draw a section",v: "Ctrl-click where it starts, then click where it ends. While it’s armed, hold Ctrl to see the span shaded up to your pointer. Esc cancels"},
         {k: "Speed up to place ends",v: "When you play the song and follow along to place the last marker (the end of a section), speed the song up on the play bar. It saves a lot of time"},
-        {k: "Lyrics not on the sheet",v: "Until you lock a micro section, each new one takes the next header on the lyric sheet. Once any is locked (or every header is used), a new one keeps the others exactly as they are and opens the lyric sheet on a blank [ ] header where it falls — type its lines there and Save. Name it in the brackets, or leave them empty and it’s named after the section before it plus “_1” (Chorus_1)"},
-        {k: "Sub-sections & macros",v: "A micro section left untitled or named with “_1” (Verse_1) joins the macro section before it, which stretches to hold it. Only a song-section name (Verse, Chorus, Bridge…) gets its own macro section"},
+        {k: "Trailing lines (no title)",v: "Editing the lyric sheet is the ONLY way to make a trailing micro card: put an empty line before the trailing lines under their header and Save. The card appears straight away (it’s also made for you when the lyrics are first uploaded), with blank start and stop times. Press MANUAL CREATE MICRO SECTIONS first, then draw it on the waveform: each section you draw fills the next blank card in sheet order"},
+        {k: "Macro timings",v: "When you press Done after drawing, macro section timings fill in by the rules: a trailing card stays in its header’s macro section, which stretches to hold it, and no sung line ever hangs over a macro line"},
         {k: "Macro sections",v: "Auto create builds them from your micro sections — before Beat 1 is the Lead-in, the phrase before Verse 1 is the Intro, sections snap to 8-bar phrases. Or create them by hand"},
         {k: "Check & lock",v: "Steps 3 and 4: check every micro and macro card, then lock them. Moving on with anything unlocked gives you a heads-up"},
         {k: "Red bar count",v: "A macro that isn’t a whole number of bars — or any macro while Beat 1 isn’t set — outlines red. Hover it for the reason"},

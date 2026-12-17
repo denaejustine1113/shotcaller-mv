@@ -1114,7 +1114,7 @@ Hook line here
                 <div style="font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--dim);text-transform:uppercase;margin-bottom:8px;">Carved shot cards · {{ carvedCount }}</div>
                 <div style="display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto;">
                   <sc-for list="{{ carvedCards }}" as="cc" hint-placeholder-count="0">
-                    <div data-id="{{ cc.id }}" sc-camel-on-click="{{ onJumpToCarved }}" title="Jump to this shot card" style="display:flex;align-items:center;gap:9px;background:var(--panel2);border:1px solid var(--line);border-left:3px solid {{ cc.color }};border-radius:8px;padding:7px 10px;cursor:pointer;">
+                    <div data-id="{{ cc.id }}" sc-camel-on-click="{{ onJumpToCarved }}" title="Jump to this shot card" style="display:flex;align-items:center;gap:9px;background:var(--panel2);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-left:3px solid {{ cc.color }};border-radius:8px;padding:7px 10px;cursor:pointer;">
                       <span style="font-family:'JetBrains Mono';font-size:11px;font-weight:700;color:{{ cc.color }};flex:none;">{{ cc.num }}</span>
                       <span style="flex:1;min-width:0;font-size:12.5px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ cc.text }}</span>
                       <span style="flex:none;font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px;">{{ cc.macroLabel }}</span>
@@ -1168,12 +1168,25 @@ Hook line here
           <sc-if value="{{ hasLyricCards }}" hint-placeholder-val="{{ false }}">
             <div data-lbcardlist="1" style="display:flex;flex-direction:column;gap:9px;padding-right:4px;">
               <sc-for list="{{ lyricCards }}" as="lc" hint-placeholder-count="0">
-                <div data-lbcard="{{ lc.id }}" style="{{ lc.cardStyle }}">
+                <div data-lbcard="{{ lc.id }}" data-pend="{{ lc.pend }}" data-trail="{{ lc.trailing }}" style="{{ lc.cardStyle }}">
+                  <sc-if value="{{ lc.pend }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="width:10px;height:10px;border-radius:3px;background:{{ lc.color }};flex:none;"></span>
+                    <span style="font-family:'JetBrains Mono';font-size:12px;font-weight:800;color:{{ lc.color }};flex:none;">{{ lc.num }}</span>
+                    <sc-if value="{{ lc.titled }}" hint-placeholder-val="{{ true }}"><span style="font-weight:700;font-size:13px;color:{{ lc.color }};">{{ lc.name }}</span></sc-if>
+                    <sc-if value="{{ lc.trailing }}" hint-placeholder-val="{{ false }}"><span title="Lines after an empty line under a header: no title of its own, same macro section, its own lip sync card later" style="font-size:11px;color:var(--dim);">{{ lc.trailNote }}</span></sc-if>
+                    <div style="flex:1;"></div>
+                    <span title="No times yet: press MANUAL CREATE MICRO SECTIONS, then draw this section on the waveform" style="font-family:'JetBrains Mono';font-size:11px;color:var(--dim);white-space:nowrap;">— → —</span>
+                  </div>
+                  <div style="margin-top:6px;font-size:12.5px;color:var(--soft);line-height:1.55;white-space:pre-wrap;font-style:italic;">{{ lc.lyrics }}</div>
+                  </sc-if>
+                  <sc-if value="{{ lc.dated }}" hint-placeholder-val="{{ true }}">
                   <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                     <input type="checkbox" data-id="{{ lc.id }}" checked="{{ lc.chk }}" sc-camel-on-change="{{ onRowCheck }}" title="Check to include this section in Lock all / Clear all / Create-from actions" style="{{ checkBoxStyle }}">
                     <button data-i="{{ lc.i }}" data-id="{{ lc.id }}" sc-camel-on-click="{{ onLbDot }}" title="Show this micro section on the waveform" style="cursor:pointer;width:9px;height:9px;border-radius:50%;background:{{ lc.color }};border:none;padding:0;flex:none;"></button>
                     <span style="font-family:'JetBrains Mono';font-size:12px;font-weight:800;color:{{ lc.color }};flex:none;">{{ lc.num }}</span>
-                    <input data-id="{{ lc.id }}" sc-camel-default-value="{{ lc.name }}" sc-camel-on-change="{{ onLbTitle }}" title="Rename this lyrical section — clear it to go back to the automatic name" placeholder="Section name" style="{{ lc.titleStyle }}" style-hover="border-color:var(--line);" style-focus="border-color:{{ lc.color }};background:var(--panel);">
+                    <sc-if value="{{ lc.titled }}" hint-placeholder-val="{{ true }}"><input data-id="{{ lc.id }}" sc-camel-default-value="{{ lc.name }}" sc-camel-on-change="{{ onLbTitle }}" title="Rename this lyrical section — clear it to go back to the automatic name" placeholder="Section name" style="{{ lc.titleStyle }}" style-hover="border-color:var(--line);" style-focus="border-color:{{ lc.color }};background:var(--panel);"></sc-if>
+                    <sc-if value="{{ lc.trailing }}" hint-placeholder-val="{{ false }}"><span title="Lines after an empty line under a header: no title of its own, same macro section, its own lip sync card later" style="font-size:11px;color:var(--dim);">{{ lc.trailNote }}</span></sc-if>
                     <div style="flex:1;"></div>
                     <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onRestartLb }}" title="Back to the start of this micro section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 8px;font-size:11px;flex:none;">⏮</button>
                     <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onLbPlay }}" title="Play this lyrical section — if the lyrics aren't fully inside, realign it" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 11px;font-size:11px;min-width:56px;flex:none;">{{ lc.playIcon }}</button>
@@ -1197,21 +1210,7 @@ Hook line here
                   <sc-if value="{{ lc.locked }}" hint-placeholder-val="{{ false }}">
                     <div style="margin-top:7px;font-size:12.5px;color:var(--soft);line-height:1.55;white-space:pre-wrap;font-style:italic;">{{ lc.lyrics }}</div>
                   </sc-if>
-                </div>
-              </sc-for>
-            </div>
-          </sc-if>
-          <sc-if value="{{ hasSheetPending }}" hint-placeholder-val="{{ false }}">
-            <div style="display:flex;flex-direction:column;gap:9px;margin-top:9px;">
-              <sc-for list="{{ sheetPending }}" as="sp" hint-placeholder-count="0">
-                <div style="{{ sp.style }}">
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <span style="width:10px;height:10px;border-radius:3px;background:{{ sp.color }};flex:none;"></span>
-                    <span style="font-weight:700;font-size:13px;color:{{ sp.color }};">{{ sp.name }}</span>
-                    <div style="flex:1;"></div>
-                    <span title="Set this section's boundary on the waveform to fill in its times" style="font-family:'JetBrains Mono';font-size:11px;color:var(--dim);white-space:nowrap;">— → —</span>
-                  </div>
-                  <div style="margin-top:6px;font-size:12.5px;color:var(--soft);line-height:1.55;white-space:pre-wrap;font-style:italic;">{{ sp.lyrics }}</div>
+                  </sc-if>
                 </div>
               </sc-for>
             </div>
@@ -1504,7 +1503,7 @@ Hook line here
     </div>
     <div style="display:flex;flex-direction:column;gap:16px;">
       <sc-for list="{{ coverRows }}" as="cv" hint-placeholder-count="0">
-        <div style="background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--accent,#FF4FA3);border-radius:14px;overflow:hidden;">
+        <div style="background:var(--panel);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-left:5px solid var(--accent,#FF4FA3);border-radius:14px;overflow:hidden;">
           <div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);">
             <span style="font-family:'JetBrains Mono';font-weight:800;color:var(--accent,#FF4FA3);">{{ cv.n }}</span>
             <span style="font-weight:700;font-size:14px;">{{ cv.fmtLabel }}</span>
@@ -1609,7 +1608,7 @@ Hook line here
       <sc-if value="{{ fxNoSel }}" hint-placeholder-val="{{ false }}"><div style="margin-top:14px;font-size:12px;color:var(--dim);">Click a shot on the timeline to feature it and give it effects.</div></sc-if>
       <!-- the featured shot + its effects -->
       <sc-if value="{{ fxHasSel }}" hint-placeholder-val="{{ false }}">
-        <div style="margin-top:14px;background:var(--panel);border:1px solid var(--line);border-left:5px solid {{ fxSelColor }};border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;">
+        <div style="margin-top:14px;background:var(--panel);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-left:5px solid {{ fxSelColor }};border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;">
           <div style="flex:1 1 320px;max-width:460px;min-width:260px;">
             <div style="font-weight:700;font-size:14px;margin-bottom:2px;">{{ fxSelTitle }}</div>
             <div style="font-family:'JetBrains Mono';font-size:11.5px;color:var(--dim);margin-bottom:10px;">{{ fxSelTimes }}</div>
@@ -2367,7 +2366,7 @@ Hook line here
             <sc-for list="{{ exOut }}" as="o" hint-placeholder-count="0">
               <div style="display:flex;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px dotted #2A2132;"><span style="flex:1;{{ o.style }}">{{ o.micro }}</span><span style="flex:1;color:var(--soft);">{{ o.macro }}</span></div>
             </sc-for>
-            <div style="font-size:11px;color:var(--dim);margin-top:8px;line-height:1.5;">Red = the lines after a music break under the same header. They get their own micro section and stay in that header's macro section.</div>
+            <div style="font-size:11px;color:var(--dim);margin-top:8px;line-height:1.5;">Red = the lines after a music break under the same header. They become a trailing micro card with no title, right under the header's card, sharing its bracket colour and macro section.</div>
           </div>
         </div>
         <div style="margin-top:16px;">
