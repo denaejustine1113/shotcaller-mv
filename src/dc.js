@@ -179,6 +179,11 @@ function idbOpen(){ return new Promise((res,rej)=>{ const r = indexedDB.open('mv
 async function idbPut(key,val){ const db=await idbOpen(); return new Promise((res,rej)=>{ const tx=db.transaction('audio','readwrite'); tx.objectStore('audio').put(val,key); tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error); }); }
 async function idbGet(key){ const db=await idbOpen(); return new Promise((res,rej)=>{ const tx=db.transaction('audio','readonly'); const rq=tx.objectStore('audio').get(key); rq.onsuccess=()=>res(rq.result); rq.onerror=()=>rej(rq.error); }); }
 async function idbDel(key){ const db=await idbOpen(); return new Promise((res)=>{ const tx=db.transaction('audio','readwrite'); tx.objectStore('audio').delete(key); tx.oncomplete=()=>res(); tx.onerror=()=>res(); }); }
+// Example lyric sheets shown from 💡 Tips (Denae's own songs, 2026-12-17). `shots` = screenshots
+// of the cards the sheet makes (served next to index.html), shown under the sheet once added.
+const EXAMPLE_SHEETS = [
+  { title: 'Count Down (one header per section, a music break inside the Chorus and the 2nd Pre-Chorus)', text: "[Verse 1]\nI marked the days on the fridge\nWith a pen and a grin\nEvery hour feels like sand\nRunning through my skin\nYour name on my lock screen\nheart skips a beat\nI keep counting down the hours\ntill the end of this week\n\n[Pre-Chorus]\nTwo more sleeps\nThen you're mine\nI can taste it\nOn my tongue tonight\nEvery minute\nMoves so slow\nBut I'm already\nAt your door\n\n[Chorus]\nCount down till I see you\nCount down, count down\nCount down till I see you\nThis weekend (right now)\n(count down till I see you)\nMy heart keeps the time\n(count down, count down)\nI'm yours by Friday night\n\nI'm yours by Friday night\n\n[Verse 2]\nI've been picking out the playlist\nFor the hours of the night\nCleaning this place up\nSo everything will feel just right\nDrinking water, eating light\nwhen you step inside\nI'm gonna lose my mind\n\n[Pre-Chorus]\nTwo more sleeps\nThen you're here\nI can feel the time creeping near\n\nEvery hour\nFades to gold\nWhen I picture\nHow you hold me close\n\n[Chorus]\nCount down till I see you\nCount down, count down\nCount down till I see you\nThis weekend, (right now)\n(count down till I see you)\nMy heart keeps the time\n(count down, count down)\nI'm yours on Saturday night\n\n[Bridge]\nAnd when were finally close\nLet the distance lose its name\nI don't need anything else\nJust let it all fade away...!\n\n[Final Chorus]\nCount down till I see you\nCount down, count down\nThis weekend, (right now)\n(count down till I see you)\nMy heart keeps the time\n(count down, count down)\nI'm yours till Sunday night.\n\n[Outro a]\nI'm yours until Sunday night.\nUntil... Until.....!!!\n\n[Outro b]\nNext Friday night......\n(Next weekend)\nNext Friday Night!\n\n[Outro c]\nNext Friday Night!\nNext Friday Night!", shots: [] },
+];
 const HEADER_WORDS = new Set(['intro','prelude','verse','pre','post','prechorus','postchorus','chorus','choruses','hook','refrain','bridge','middle','eight','interlude','instrumental','inst','vamp','solo','build','buildup','rise','riser','drop','breakdown','break','outro','coda','ending','reprise','tag','final','last','big','double','half','part','section','sec','spoken','ad','lib','adlib','skit','the','and','a','x2','x3','x4','pt','no','8','1','2','3','4','5','6','i','ii','iii','iv']);
 
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
@@ -2432,6 +2437,33 @@ class Component extends DCLogic {
     return true;
   }
   onToggleCaps = () => this.setState(s => ({ showCaps: !s.showCaps }));
+  onOpenExample = (e) => this.setState({ exOpen: Number(e.currentTarget.dataset.i) || 0 });
+  onCloseExample = () => this.setState({ exOpen: null });
+  // an example sheet as display rows: headers bold, a music break (empty line between lyric
+  // lines under one header) as a red marker, plus the micro / macro sections it makes
+  _exampleVals(){
+    const i = this.state.exOpen, ex = i != null ? EXAMPLE_SHEETS[i] : null;
+    if(!ex) return { exShow: false, exTitle: '', exRows: [], exOut: [], exShots: [], exNoShots: false };
+    const lines = ex.text.split('\n'), rows = [];
+    lines.forEach((raw, j) => {
+      const t = raw.trim(), isH = !!t && (/^[\[\(\{]\s*[\]\)\}]$/.test(t) || !!this.headerType(t));
+      if(!t){
+        const prev = lines.slice(0, j).reverse().find(x => x.trim()), next = lines.slice(j + 1).find(x => x.trim());
+        const brk = prev && next && !this.headerType(prev.trim()) && !this.headerType(next.trim());
+        rows.push(brk ? { text: '(SEPARATED BY A SPACE)', style: 'color:#FF3366;font-weight:800;letter-spacing:.04em;' } : { text: '\u00a0', style: '' });
+      } else rows.push({ text: t, style: isH ? 'color:var(--accent,#FF4FA3);font-weight:800;' : 'color:var(--soft);' });
+    });
+    // what the app makes from it: one micro section per block, sub-sections fold into the macro before
+    const blocks = this.parseLyrics(ex.text), out = []; let lastName = '', k = 0, macro = '';
+    blocks.forEach(b => {
+      let nm;
+      if(b.untitled){ k++; nm = lastName + '_' + k; }
+      else { k = 0; nm = this._normSecName(b.label || b.type); lastName = nm; macro = nm; }
+      out.push({ micro: nm, macro, sub: !!b.untitled, style: b.untitled ? 'color:#FF3366;font-weight:700;' : 'color:var(--txt);font-weight:700;' });
+    });
+    const shots = (ex.shots || []).map(src => ({ src }));
+    return { exShow: true, exTitle: ex.title, exRows: rows, exOut: out, exShots: shots, exNoShots: !shots.length };
+  }
   // card-list zoom: OUT only (1 = normal size) to see more of the sequence at once
   onCardZoomOut = () => this.setState(s => ({ cardZoom: Math.max(0.5, Math.round((s.cardZoom - 0.1)*10)/10 ) }));
   onCardZoomIn = () => this.setState(s => ({ cardZoom: Math.min(1, Math.round((s.cardZoom + 0.1)*10)/10 ) }));
@@ -7502,7 +7534,7 @@ class Component extends DCLogic {
     const picked = this._checkedIn(all);
     if(picked.length){
       if(!await this._ask('Remove the ' + picked.length + ' checked lyrical section(s)?')) return;
-      this.updateProject(p => ({ ...p, lyricGroups: (p.lyricGroups||[]).filter(g => !picked.includes(g.id)) }), () => { this._draw(); this._clearChecks(picked); });
+      this.updateProject(p => ({ ...p, lyricGroups: this._pinBlocks(p.lyricGroups||[]).filter(g => !picked.includes(g.id)) }), () => { this._draw(); this._clearChecks(picked); });
       return;
     }
     if(!all.length) return;
@@ -7598,7 +7630,10 @@ class Component extends DCLogic {
   onDeleteLyricGroup = (e) => {
     e.preventDefault(); e.stopPropagation();
     const id = e.currentTarget.dataset.id;
-    this.updateProject(p => ({ ...p, lyricGroups: (p.lyricGroups||[]).filter(g => g.id !== id) }), () => this._draw());
+    // pin the rest to their lyric blocks first: sections are matched to the sheet in order,
+    // so removing one used to hand its name and lyrics to the next section — it looked
+    // like nothing was deleted except the last one (Denae, 2026-12-17)
+    this.updateProject(p => ({ ...p, lyricGroups: this._pinBlocks(p.lyricGroups||[]).filter(g => g.id !== id) }), () => this._draw());
   }
   onLbClear = async () => {
     if(!(this.state.project.lyricGroups||[]).length) return;
@@ -7634,12 +7669,15 @@ class Component extends DCLogic {
   }
   // line index where each parsed block starts (mirrors parseLyrics)
   _blockLineStarts(text){
-    const lines = String(text || '').split('\n'), out = []; let open = false;
+    const lines = String(text || '').split('\n'), out = []; let open = false, has = false, gap = false;
     lines.forEach((raw, i) => {
-      const line = raw.trim(), tm = line.match(TIME_RANGE_RE);
+      const line = raw.trim();
+      if(!line){ if(has) gap = true; return; }
+      const tm = line.match(TIME_RANGE_RE);
       const hl = tm ? line.replace(tm[0], '').replace(/\s*[|:–—-]+\s*([\]\)\}])/g, '$1').replace(/\s*[|:–—-]+\s*$/, '').replace(/\s{2,}/g, ' ').trim() : line;
-      if(/^[\[\(\{]\s*[\]\)\}]$/.test(hl) || this.headerType(hl)){ out.push(i); open = true; }
-      else if(line && !open){ out.push(i); open = true; }
+      if(/^[\[\(\{]\s*[\]\)\}]$/.test(hl) || this.headerType(hl)){ out.push(i); open = true; has = false; }
+      else { if(!open || gap) out.push(i); open = true; has = true; }
+      gap = false;
     });
     return out;
   }
@@ -7688,11 +7726,11 @@ class Component extends DCLogic {
       const base = bases[i];
       let nm = base;   // the sheet's header, as written (a repeated [Chorus] stays "Chorus")
       const untitled = bi != null && blocks[bi] && blocks[bi].untitled;
-      // a header left blank on the sheet: the section before it + "_1" (then _2, …)
+      // a header left blank on the sheet, or lines after a music break under one header:
+      // the titled section before it on the sheet + "_1" (then _2, …)
       if(untitled && !g.nameOverride){
-        const prev = [...outNames].reverse().find(x => x && !/^(intro|outro|section)$/i.test(x)) || 'Section';
-        const root = prev.replace(/_\d+$/, '');
-        let k = 1; while(outNames.includes(root + '_' + k)) k++;
+        let j = bi, k = 0; while(j >= 0 && blocks[j] && blocks[j].untitled){ j--; k++; }
+        const root = (j >= 0 ? this._normSecName(names[j] || (blocks[j] && blocks[j].label) || 'Section') : 'Section').replace(/_\d+$/, '');
         nm = root + '_' + k;
       } else if(g.added && bi == null && !g.nameOverride) nm = 'New section';
       if(g.nameOverride) nm = g.nameOverride;
@@ -8379,7 +8417,7 @@ class Component extends DCLogic {
     this._mapModel = null; this._mapModelKey = null;
     this.logEvent('align_sections_to_lyrics');
     this.updateProject(pr => ({ ...pr, lyricGroups: (pr.lyricGroups || []).map(g => {
-      const n = { ...g }; delete n.lyricsOverride; if(!keepName(g)) delete n.nameOverride; return n; }) }), () => {
+      const n = { ...g }; delete n.lyricsOverride; delete n.blk; delete n.added; if(!keepName(g)) delete n.nameOverride; return n; }) }), () => {
       this._mapModel = null; this._draw();
       const sung = this._lyricGroups().filter(g => g.blockIdx != null).length, blocks = this.parseLyrics(this.state.project.meta.lyrics || '').length;
       this.setState({ measureWarn: '\u21bb Aligned ' + sung + ' micro section' + (sung === 1 ? '' : 's') + ' to the lyric sheet' +
@@ -8595,9 +8633,13 @@ class Component extends DCLogic {
   }
   parseLyrics(text){
     const lines = (text||'').split('\n');
-    const blocks = []; let cur = null;
+    const blocks = []; let cur = null, gap = false;
     for(const raw of lines){
       const line = raw.trim();
+      // a blank line between lyric lines under one header = a break where only music plays:
+      // the lines after it are their own micro section ("Chorus_1"), in the same macro
+      // section (Denae, 2026-12-17). Blank lines before a header change nothing.
+      if(!line){ if(cur && cur.lines.length) gap = true; continue; }
       // optional time-slot tag on a header line, e.g. [Chorus] 0:45.250 - 1:02.100
       const tm = line.match(TIME_RANGE_RE);
       let times = null, headerLine = line;
@@ -8611,8 +8653,10 @@ class Component extends DCLogic {
           .replace(/\s{2,}/g, ' ').trim();
       }
       // "[ ]" / "[]" = a header the user left without a title (a sub-section of the one before)
-      if(/^[\[\(\{]\s*[\]\)\}]$/.test(headerLine)){ cur = { type: 'Verse', label: '', untitled: true, lines: [], color: COLOR_BY_TYPE.Verse, start: null, end: null }; blocks.push(cur); continue; }
+      if(/^[\[\(\{]\s*[\]\)\}]$/.test(headerLine)){ gap = false; cur = { type: 'Verse', label: '', untitled: true, lines: [], color: COLOR_BY_TYPE.Verse, start: null, end: null }; blocks.push(cur); continue; }
       const h = this.headerType(headerLine);
+      if(!h && gap && cur){ cur = { type: cur.type, label: '', untitled: true, breakOf: cur.breakOf || cur.label, lines: [], color: cur.color, start: null, end: null }; blocks.push(cur); }
+      gap = false;
       if(h){ cur = { type: h.type, label: h.label, lines: [], color: COLOR_BY_TYPE[h.type], start: times ? times.start : null, end: times ? times.end : null }; blocks.push(cur); }
       else if(line){ if(!cur){ cur = { type:'Verse', label:'Section 1', lines:[], color: COLOR_BY_TYPE.Verse, start: null, end: null }; blocks.push(cur); } cur.lines.push(line); }
     }
@@ -11624,11 +11668,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         {k: "Lyric sheet: drag across words",v: "Highlight a carve — drag the same colour again to remove it"},
       ],
       // TIPS — app usability by editor, for a first-time user
-      onToggleCaps: this.onToggleCaps, showCaps: this.state.showCaps,
+      onToggleCaps: this.onToggleCaps, showCaps: this.state.showCaps, onOpenExample: this.onOpenExample, onCloseExample: this.onCloseExample, ...this._exampleVals(),
+      exList: EXAMPLE_SHEETS.map((x, i) => ({ i, title: x.title })),
       capRows: [
         {h: "1 · Setup & conform"},
         {k: "Upload audio",v: "BPM and time signature are detected for you. Check both in the play bar — 5/4 and 7/8 are picked by hand"},
         {k: "Lyrics",v: "Paste or import the lyric sheet with headers like [Verse 1] and [Chorus], or mark the song instrumental"},
+        {k: "Lyric sheet format",v: "The order and number of micro sections made for you come from the sheet, so format matters. Under each header, keep the lines together with NO empty lines — unless the song really breaks there for music only. Lines after an empty line under the same header get their own micro section, named after the header plus _1, _2 (Chorus_1). They don’t need a name on the sheet, and they stay in that header’s macro section. See the example sheets below"},
         {k: "Beat 1",v: "Drop it on the first heavy downbeat. The whole grid starts there and the view moves to 10× so you can check it. A red warning appears if it looks too late"},
         {k: "Beat markers",v: "Pick a level and + Add. The levels follow the time signature (Backbeat in 4/4, Macro-beat in 6/8, Group in 5/4 and 7/8). Bigger levels draw taller lines; 1/16 and 1/8 stay faint. ✕ a chip to remove it, or ✕ all"},
         {h: "2 · Micro & macro designation"},

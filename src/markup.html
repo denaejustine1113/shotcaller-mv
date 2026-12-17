@@ -2336,6 +2336,45 @@ Hook line here
             <div style="{{ c.rowStyle }}"><span style="{{ c.kStyle }}">{{ c.k }}</span><span style="color:var(--soft);">{{ c.v }}</span></div>
           </sc-for>
         </div>
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);">
+          <div style="font-weight:800;color:var(--accent,#FF4FA3);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px;">Example lyric sheets</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <sc-for list="{{ exList }}" as="x" hint-placeholder-count="0">
+              <button data-i="{{ x.i }}" sc-camel-on-click="{{ onOpenExample }}" style="cursor:pointer;text-align:left;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 12px;font-size:12px;font-weight:600;">📄 {{ x.title }}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ============ EXAMPLE LYRIC SHEET (from Tips) ============ -->
+  <sc-if value="{{ exShow }}" hint-placeholder-val="{{ false }}">
+    <div sc-camel-on-click="{{ onCloseExample }}" style="position:fixed;inset:0;z-index:90;background:rgba(14,11,18,.78);backdrop-filter:blur(4px);display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;overflow:auto;">
+      <div sc-camel-on-click="{{ stop }}" data-exsheet="1" style="background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:860px;width:100%;padding:24px 26px;box-shadow:0 30px 80px rgba(0,0,0,.5);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;">
+          <h2 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-.02em;">Example lyric sheet</h2>
+          <button sc-camel-on-click="{{ onCloseExample }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--dim);border-radius:8px;width:32px;height:32px;font-size:16px;">✕</button>
+        </div>
+        <div style="font-size:12px;color:var(--dim);margin-bottom:14px;">{{ exTitle }}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;">
+          <div style="flex:1 1 320px;min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:13px;line-height:1.6;">
+            <sc-for list="{{ exRows }}" as="r" hint-placeholder-count="0"><div style="{{ r.style }}">{{ r.text }}</div></sc-for>
+          </div>
+          <div style="flex:1 1 260px;min-width:0;">
+            <div style="font-size:11px;font-weight:800;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px;">What it makes</div>
+            <div style="display:flex;gap:10px;font-size:11px;color:var(--dim);padding:0 0 4px;border-bottom:1px solid var(--line);"><span style="flex:1;">Micro section</span><span style="flex:1;">In macro section</span></div>
+            <sc-for list="{{ exOut }}" as="o" hint-placeholder-count="0">
+              <div style="display:flex;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px dotted #2A2132;"><span style="flex:1;{{ o.style }}">{{ o.micro }}</span><span style="flex:1;color:var(--soft);">{{ o.macro }}</span></div>
+            </sc-for>
+            <div style="font-size:11px;color:var(--dim);margin-top:8px;line-height:1.5;">Red = the lines after a music break under the same header. They get their own micro section and stay in that header's macro section.</div>
+          </div>
+        </div>
+        <div style="margin-top:16px;">
+          <div style="font-size:11px;font-weight:800;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px;">The cards it makes</div>
+          <sc-for list="{{ exShots }}" as="s" hint-placeholder-count="0"><img src="{{ s.src }}" alt="Example section cards" style="max-width:100%;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;"></sc-for>
+          <sc-if value="{{ exNoShots }}" hint-placeholder-val="{{ false }}"><div style="border:1.5px dashed var(--line);border-radius:10px;padding:22px;text-align:center;font-size:12px;color:var(--dim);">Screenshots of the micro and macro cards go here.</div></sc-if>
+        </div>
       </div>
     </div>
   </sc-if>
