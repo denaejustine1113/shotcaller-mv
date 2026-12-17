@@ -70,4 +70,14 @@ const path = require('path');
   await p6; await pg.waitForTimeout(500); await pg.evaluate(() => __inst.onDlgOk()); await pg.waitForTimeout(800);
   check('old alignment dropped on open', await pg.evaluate(() => !__inst._alignment && !__inst.state.alignInfo), null);
 
+  // service up but a library won't load: popup names it and gives its own pip fix
+  await pg.route('http://127.0.0.1:8766/pro/transcribe', r => r.fulfill({ status: 500, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error: 'Missing or broken', missing: [{ module: 'stable_whisper', what: 'word timing', error: "ModuleNotFoundError: No module named 'whisper'", fix: 'python -m pip install "stable-ts>=2.19"' }] }) }));
+  await pg.evaluate(async () => { if(__inst.state.dlg) __inst._closeDlg(true); await new Promise(res => { const r = indexedDB.open('mvp_db', 1); r.onsuccess = () => { const tx = r.result.transaction('audio', 'readwrite'); tx.objectStore('audio').put(new Blob([new Uint8Array(100)], { type: 'audio/wav' }), 'current'); tx.oncomplete = res; }; }); __inst._callPrep({}); });
+  await pg.waitForTimeout(800);
+  const mp = await pg.evaluate(() => (__inst.state.dlg && __inst.state.dlg.msg) || '');
+  check('missing-library popup names it + fix', /stable_whisper \(word timing\)/.test(mp) && /pip install "stable-ts>=2.19"/.test(mp), mp);
+  await pg.evaluate(() => __inst._closeDlg(true));
+  await pg.evaluate(() => __inst._callPrep({ quiet: true })); await pg.waitForTimeout(500);
+  check('dock note names the library', await pg.evaluate(() => (__inst.state.dockNotes || []).some(n => /MISSING STABLE_WHISPER/.test(n.text))), null);
+
   console.log('errors', errs); console.log(fails ? fails + ' FAILED' : 'all passed'); await b.close(); process.exit(fails ? 1 : 0); })();

@@ -472,36 +472,53 @@ def setup():
     return 0
 
 
+def _pipcmd(args):
+    return 'python -m pip install ' + ' '.join('"%s"' % a if any(c in a for c in '[]<>=') else a for a in args)
+
+
 def _preflight():
-    """Check every library at startup, each in a fresh python. A failed first `import torch`
-    leaves torch half-loaded, and every later try only says "can only be initialized once per
-    process", which hides the real cause, so show each FIRST error and its fix."""
+    """Check every library, each in a fresh python. A failed first `import torch` leaves torch
+    half-loaded, and every later try only says "can only be initialized once per process",
+    which hides the real cause, so show each FIRST error and its own fix.
+    Returns (message or None, list of {module, what, error, fix})."""
     bad = []
     for mod, args, what in DEPS:
         err = _import_check(mod)
         if err:
-            bad.append((mod, args, what, err))
+            last = err.splitlines()[-1]
+            fix = _pipcmd(args)
+            if 'DLL' in err or 'WinError' in err:
+                fix = 'winget install Microsoft.VCRedist.2015+.x64  (then reopen PowerShell), then ' + fix
+            bad.append({'module': mod, 'what': what, 'error': last, 'fix': fix, 'full': err})
     if not bad:
-        return None
+        return None, []
     log('=' * 60)
-    for mod, args, what, err in bad:
-        log('MISSING OR BROKEN: %s (%s)' % (mod, what))
-        log(err)
-        if 'DLL' in err or 'WinError' in err:
-            log(DLL_HINT)
+    log('python used: %s' % sys.executable)
+    for b in bad:
+        log('MISSING OR BROKEN: %s (%s)' % (b['module'], b['what']))
+        log(b['full'])
+        log('fix: ' + b['fix'])
         log('-' * 60)
-    log('Fix: stop this (Ctrl+C), then run:  python prep.py setup')
+    log('Or fix everything at once: stop this (Ctrl+C), then run:  python prep.py setup')
     log('If that still fails, copy everything between the ==== bars and send it to support.')
     log('=' * 60)
-    mod, _, _, err = bad[0]
-    return '%s: %s (run: python prep.py setup)' % (mod, err.splitlines()[-1])
+    msg = ('Missing or broken in the prep folder\'s Python (%s):\n' % sys.executable +
+           '\n'.join('  %s (%s): %s\n    fix: %s' % (b['module'], b['what'], b['error'], b['fix']) for b in bad) +
+           '\nOr fix everything at once with: python prep.py setup')
+    for b in bad:
+        b.pop('full', None)
+    return msg, bad
 
 
 def serve(port=8766, **opts):
     import traceback
-    import_err = _preflight()
-    if not import_err:
-        log('libraries OK (python %s)' % sys.version.split()[0])
+    libs = {}
+
+    def recheck():
+        libs['err'], libs['missing'] = _preflight()
+        if not libs['err']:
+            log('libraries OK (python %s at %s)' % (sys.version.split()[0], sys.executable))
+    recheck()
 
     class H(BaseHTTPRequestHandler):
         def _cors(self):
@@ -528,7 +545,8 @@ def serve(port=8766, **opts):
             from urllib.parse import urlparse, parse_qs
             u = urlparse(self.path)
             if u.path.rstrip('/') in ('/pro/health', '/health'):
-                return self._json(200, {'ok': True, 'service': 'shotcaller-prep', 'import_error': import_err})
+                return self._json(200, {'ok': True, 'service': 'shotcaller-prep', 'python': sys.executable,
+                                       'import_error': libs['err'], 'missing': libs['missing']})
             if u.path.rstrip('/') == '/pro/stem':
                 # stem audio for the app's stem lanes; only files inside DEFAULT_OUT/<job>/stems
                 q = parse_qs(u.query)
@@ -551,8 +569,10 @@ def serve(port=8766, **opts):
         def do_POST(self):
             if self.path.rstrip('/') != '/pro/transcribe':
                 return self._json(404, {'error': 'not found'})
-            if import_err:
-                return self._json(500, {'error': 'library failed to load at startup: ' + import_err + ' (the full error is in the prep window)'})
+            if libs['err']:
+                recheck()   # libraries installed while the service runs count without a restart
+            if libs['err']:
+                return self._json(500, {'error': libs['err'], 'missing': libs['missing']})
             try:
                 n = int(self.headers.get('Content-Length') or 0)
                 fields, files = _multipart(self.headers, self.rfile.read(n))
