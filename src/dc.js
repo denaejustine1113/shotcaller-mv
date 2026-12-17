@@ -33,7 +33,7 @@ const MOVES = ['Static','Pan','Tilt','Dolly In','Dolly Out','Tracking','Handheld
 const STATUSES = {
   Planned: { bg: '#33302740', color: '#D8CCDB' },
   Shot:    { bg: 'rgba(255,244,247,.16)', color: '#FFF4F7' },
-  Edited:  { bg: 'rgba(46,242,220,.16)', color: '#2EF2DC' },
+  Edited:  { bg: 'rgba(46,242,220,.21)', color: '#2EF2DC' },
 };
 const STATUS_ORDER = ['Planned','Shot','Edited'];
 const DURATION_PRESETS = [1,1.5,2,2.5,3,4,5,6,8,10,12,15,20,30];
@@ -580,6 +580,43 @@ function makeZip(files){
 }
 // shipping Phase 1 only (shot card designation + PDF export). Phases 2–5 stay in the code and come back for
 // development with ?phases=1 or localStorage sc_dev_phases = '1' (the tests for those phases use it).
+// Auto prep (local): stems + word timing come from tools/prep/prep.py running on the user's
+// own computer. Off by default on the hosted app, so nothing calls localhost and no
+// button needs it; the ⚙ Auto prep setup popup turns it on (localStorage sc_local_prep).
+const LP_URL = 'https://shotcallermv.com/prep/';
+const LP_STEPS = {
+  mac: [
+    ['Install Python 3.11 and ffmpeg (needs Homebrew from brew.sh)', 'brew install python@3.11 ffmpeg'],
+    ['Make a folder and download the prep script', 'mkdir -p ~/shotcaller-prep && cd ~/shotcaller-prep\ncurl -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
+    ['Create a Python environment for it', 'python3.11 -m venv venv\nsource venv/bin/activate\npip install --upgrade pip'],
+    ['Install the audio models’ libraries (a few minutes, about 1 GB)', 'pip install torch torchaudio\npip install -r requirements.txt'],
+    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+  ],
+  linux: [
+    ['Install Python and ffmpeg (Ubuntu, Pop!_OS, Debian)', 'sudo apt install python3-venv python3-dev ffmpeg'],
+    ['Make a folder and download the prep script', 'mkdir -p ~/shotcaller-prep && cd ~/shotcaller-prep\ncurl -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
+    ['Create a Python environment for it', 'python3 -m venv venv\nsource venv/bin/activate\npip install --upgrade pip'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB)', 'pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio\npip install -r requirements.txt'],
+    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+  ],
+  win: [
+    ['Install Python 3.11 and ffmpeg (PowerShell)', 'winget install Python.Python.3.11 Gyan.FFmpeg'],
+    ['Close and reopen PowerShell, then make a folder and download the prep script', 'mkdir $HOME\\shotcaller-prep; cd $HOME\\shotcaller-prep\ncurl.exe -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
+    ['Create a Python environment for it', 'py -3.11 -m venv venv\n.\\venv\\Scripts\\Activate.ps1\npython -m pip install --upgrade pip'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB)', 'pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio\npip install -r requirements.txt'],
+    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+  ],
+};
+const LP_NEXT = {
+  mac: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
+  linux: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
+  win: 'Next time: cd $HOME\\shotcaller-prep; .\\venv\\Scripts\\Activate.ps1; python prep.py serve',
+};
+// ★ Pro (Denae 2026-12-15): free = 3 songs (projects) with full exports, then Pro ($9/mo or $79/yr).
+// Same model as VoxPass: counted in this browser only (sc_free_v1); a key bought through Stripe
+// (api/index.ts) unlocks Pro on up to 3 browsers, re-checked daily, trusted offline for 7 days.
+const LIC_KEY = 'sc_license_v1', FREE_KEY = 'sc_free_v1', FREE_PROJECTS = 3, LIC_DAY = 86400000, LIC_OFFLINE_DAYS = 7;
+const PROJECTS_MSG = 'Free includes 3 songs. Pro removes the limit.';
 const SHOW_PHASES = (() => { try { return /[?&]phases=1\b/.test(location.search) || localStorage.getItem('sc_dev_phases') === '1'; } catch(err){ return false; } })();
 function isLeadBr(m){ return !!m && (!!m.leadIn || /^lead-?\s?(in|out)$/i.test(String(m.label || '').trim())); }
 function round3(n){ return Math.round(n*1000)/1000; }
@@ -645,6 +682,7 @@ class Component extends DCLogic {
     this.marker = 0;
     this.state = {
       project: proj,
+      localPrep: (() => { try { return localStorage.getItem('sc_local_prep') === '1'; } catch(err){ return false; } })(),
       view: 'timeline',
       playing: false,
       currentTime: 0,
@@ -702,6 +740,7 @@ class Component extends DCLogic {
   }
 
   componentDidMount(){
+    this._initLicense();
     // the published page blocks the browser's own alert / confirm / prompt boxes — use in-app ones
     try { window.alert = (m) => this._notice(m); } catch(err){}
     setTimeout(() => { if(this.state.project.sections.some(s => s.clipFile)) this._restoreClips(); }, 200);
@@ -817,6 +856,7 @@ class Component extends DCLogic {
     });
   }
   componentDidUpdate(prevProps, prevState){
+    { const pp = this._aaPrev; this._aaPrev = this.state.project; if(pp && pp !== this.state.project) this._autoAdvance(pp); }
     // status toast clears itself after a few seconds
     if(this.state.measureWarn && this.state.measureWarn !== this._mwShown){
       this._mwShown = this.state.measureWarn; clearTimeout(this._mwT);
@@ -1444,15 +1484,19 @@ class Component extends DCLogic {
         const g = await wabd.guess(buf);
         if(g && g.bpm){ res.bpm = g.bpm; if(typeof g.offset === 'number') res.offset = Math.round(g.offset*1000)/1000; }
       } catch(err){ console.warn('web-audio-beat-detector unavailable, using built-in BPM', err); }
+      // Beat 1 goes on the first beat where the music actually starts — the detectors only
+      // give the grid's phase (a time inside the first beat), which left Beat 1 at 0:00.x
+      { const rf = this._refineGrid(buf, res.bpm, res.offset || 0); res.bpm = rf.bpm; res.offset = rf.phase; }
+      const meter0 = this._detectMeter(res.bpm, res.offset || 0, res.novelty, res.noveltySr);
+      res.offset = this._autoBeat1(buf, res.bpm, res.offset || 0, (meter0 && meter0.n) || 4);
       this._novelty = res.novelty; this._noveltySr = res.noveltySr;
       try { localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: file.name, dur: Math.round(buf.duration*100)/100, sr: res.noveltySr, data: res.novelty })); } catch(e){}
       this.updateProject(p => ({
         ...p, duration: buf.duration, audioName: file.name,
         peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, stemNames: [], stemView: { lanes: [], off: {}, solo: null },
-        ...(() => { const m = this._detectMeter(res.bpm, res.offset || 0, res.novelty, res.noveltySr); return m ? { timeSig: m.sig, bpm: m.bpm, timeSigAuto: m.sig } : {}; })(),
+        ...(meter0 ? { timeSig: meter0.sig, bpm: meter0.bpm, timeSigAuto: meter0.sig } : {}), b1Conf: this._lastB1Conf || 0,
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
-        if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 1 && (this.state.project.meta.lyrics||'').trim()) this._advanceSub(3);
         this._autoPrep(); });
     } catch(err){ console.warn('decode failed', err); }
     this.setState({ analyzing: false });
@@ -1620,11 +1664,11 @@ class Component extends DCLogic {
         const x = t/dur * wCss;
         const downbeat = beat % this._beatsPerBar() === 0;
         // hierarchy: downbeat = thicker red anchor · beats 2/3/4 = thin white
-        ctx.strokeStyle = downbeat ? 'rgba(255,51,102,.42)' : 'rgba(255,255,255,.1)';
+        ctx.strokeStyle = downbeat ? 'rgba(255,51,102,.55)' : 'rgba(255,255,255,.1)';
         ctx.lineWidth = downbeat ? (beatPx >= 20 ? 2 : 1.4) : 1;
         ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke();
         if(downbeat && showLabels && (wCss > 900 || beatPx >= 20)){
-          ctx.fillStyle = 'rgba(255,79,163,.55)'; ctx.font = '9px JetBrains Mono, monospace';
+          ctx.fillStyle = 'rgba(255,79,163,.72)'; ctx.font = '9px JetBrains Mono, monospace';
           ctx.fillText(String(Math.floor(beat/this._beatsPerBar()) + 1), x+3, 11);
         }
         beat++; t = (p.beatOffset||0) + beat*period;
@@ -1636,7 +1680,7 @@ class Component extends DCLogic {
       const lgCols = SECTION_PALETTE;
       this._lyricGroups().forEach((g, i) => {
         const x0 = g.start/dur*wCss, x1 = g.end/dur*wCss, c = lgCols[i % lgCols.length];
-        ctx.fillStyle = c + '38'; ctx.fillRect(x0, 0, Math.max(1, x1-x0), H);   // micro sectioning: each section shaded in its own colour
+        ctx.fillStyle = c + '4E'; ctx.fillRect(x0, 0, Math.max(1, x1-x0), H);   // micro sectioning: each section shaded in its own colour
         ctx.fillStyle = c; ctx.fillRect(x0, 0, Math.max(1, x1-x0), 4);
         ctx.strokeStyle = c; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(x0,0); ctx.lineTo(x0,H); ctx.stroke();
@@ -1656,7 +1700,7 @@ class Component extends DCLogic {
     // pink levels: 1 = plain song · 2 = inside a finished macro section · 3 (darkest) = under a shot card (locked or not)
     const cardIvs = (p.sections || []).filter(s => !s.undated && s.end > s.start).map(s => [s.start, s.end]);
     const macroIvs = (this.state.mbMode || this.state.setMacroActive) ? [] : (p.macro || []).filter(m => m.end > m.start).map(m => [m.start, m.end]);
-    const PINK = [['#F7A6D2', 0.26], ['#F06CB5', 0.55], ['#D9348F', 0.95]];
+    const PINK = [['#FFB0DA', 0.32], ['#FF6CBE', 0.66], ['#F0369C', 1]];
     if(peaks.length && dur){
       const bw = wCss / peaks.length;
       // every bar is scaled against the song's loudest point, which reaches 94% of the
@@ -1675,9 +1719,9 @@ class Component extends DCLogic {
     }
     // stem lanes under the master, each in its chip colour, scaled to its own loudest point
     stemLanes.forEach((id, k) => {
-      const y0 = laneH * (k + 1), st = this._stems[id], def = STEM_DEF[id] || { color: '#BFB0C4' };
+      const y0 = laneH * (k + 1), st = this._stems[id], def = STEM_DEF[id] || { color: '#D3C6D8' };
       ctx.fillStyle = '#0B0910'; ctx.fillRect(0, y0, wCss, laneH);
-      ctx.strokeStyle = def.color + '66'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(wCss, y0 + 0.5); ctx.stroke();
+      ctx.strokeStyle = def.color + '8F'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(wCss, y0 + 0.5); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(0, y0 + laneH/2); ctx.lineTo(wCss, y0 + laneH/2); ctx.stroke();
       const sp = (st && st.peaks) || []; if(!sp.length || !dur) return;
       let pk = 0; for(let i = 0; i < sp.length; i++) if(sp[i] > pk) pk = sp[i];
@@ -1786,7 +1830,8 @@ class Component extends DCLogic {
     let list = null;
     if(st.lbMode) list = p.lyricGroups || [];
     else if(st.mbMode) list = p.macro || [];
-    else if(st.cardMode) list = p.sections || [];
+    // shot card mode plays the song straight through: once cards cover the song, stopping
+    // at each card's end made the transport look dead (Denae's testing, 2026-12-15)
     if(!list) return null;
     let best = null;
     for(const x of list){
@@ -1851,9 +1896,14 @@ class Component extends DCLogic {
         const g = ctx.createGain(); g.gain.value = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume);
         src.connect(g); g.connect(ctx.destination);
         const lead = 0.02, rate = this.state.playRate || 1;
+        // audition pre-roll: word timing marks a word where the voice is already sounding, so
+        // a card that starts exactly where the previous one ends lost the first consonant
+        // (Denae's testing, 2026-12-15). Fresh plays start 80 ms early; the playhead and the
+        // card's own times are unchanged.
+        const pre = (from === start && !this._resumedMidClip) ? Math.min(0.08, from) : 0;
         src.playbackRate.value = rate;
-        src.start(ctx.currentTime + lead, from, Math.max(0.01, end - from));
-        this._ws = { src, gain: g, t0: ctx.currentTime + lead, from, end, id, rate };
+        src.start(ctx.currentTime + lead, from - pre, Math.max(0.01, end - from + pre));
+        this._ws = { src, gain: g, t0: ctx.currentTime + lead + pre / rate, from, end, id, rate };
         src.onended = () => { if(this._ws && this._ws.src === src) this._finishWS(); };
         this.audio.pause(); this._playUntil = null;
         this.setState({ playing: true, activePlayId: id });
@@ -1982,6 +2032,80 @@ class Component extends DCLogic {
   // Plain click = seek + drop a (snapped) marker. Ctrl/⌘-drag = select a region with a
   // white shade, then spawn a card on release (Part A: Waveform Control Command).
   onDismissB1Warn = () => this.setState({ b1Warn: null });
+  // First beat of the grid at (or a hair before) the point where the music starts: the
+  // first 50 ms window louder than 12% of the song's loud level (95th percentile), held
+  // for 150 ms so a click or breath doesn't count.
+  _musicStart(buf){
+    const ch = buf.getChannelData(0), sr = buf.sampleRate, win = Math.max(1, Math.round(sr * 0.05));
+    const n = Math.floor(ch.length / win); if(n < 4) return 0;
+    const rms = new Float32Array(n);
+    for(let i = 0; i < n; i++){ let e = 0; const o = i * win; for(let j = 0; j < win; j += 4){ const v = ch[o + j]; e += v * v; } rms[i] = Math.sqrt(e / (win / 4)); }
+    const sorted = Array.from(rms).sort((a, b) => a - b), loud = sorted[Math.floor(n * 0.95)] || 0;
+    if(!(loud > 0)) return 0;
+    const thr = loud * 0.12, hold = 3;
+    for(let i = 0; i + hold <= n; i++){ let ok = true; for(let k = 0; k < hold; k++) if(rms[i + k] < thr){ ok = false; break; } if(ok) return i * win / sr; }
+    return 0;
+  }
+  // Beat 1 = the first DOWNBEAT of the song, not its first sound (time signature spec,
+  // Denae 2026-12-15: a pickup before bar 1 must not shift the grid). The beat phase comes
+  // from the tempo detector; which beat of the bar is "1" comes from low-end (kick/bass)
+  // onsets folded over the bar; Beat 1 is the first such downbeat at or after the music
+  // starts. n = beats per bar.
+  _lowOnsets(buf){
+    if(this._lowOn && this._lowOn.buf === buf) return this._lowOn;
+    const ch = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.round(sr * 0.01), n = Math.floor(ch.length / hop);
+    const a = 1 - Math.exp(-2 * Math.PI * 150 / sr);          // one-pole low-pass at 150 Hz, twice
+    const env = new Float32Array(n); let y1 = 0, y2 = 0, prev = 0;
+    for(let i = 0; i < n; i++){
+      let e = 0; const o = i * hop;
+      for(let j = 0; j < hop; j++){ y1 += a * ((ch[o + j] || 0) - y1); y2 += a * (y1 - y2); e += y2 * y2; }
+      e = Math.sqrt(e / hop); env[i] = Math.max(0, e - prev); prev = e;
+    }
+    return (this._lowOn = { buf, env, fps: sr / hop });
+  }
+  // The tempo detector is good to ~0.1 BPM and a frame (~23 ms) of phase, which drifts
+  // ~50 ms over a song. Fit tempo (±0.6 %) and phase (±80 ms) together so the grid sits on
+  // the onsets from the first bar to the last (5 ms full-band onset curve), measured from
+  // the middle of the song so the phase holds at both ends.
+  _refineGrid(buf, bpm, phase){
+    if(!buf || !bpm) return { bpm, phase };
+    const ch = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.round(sr * 0.005), n = Math.floor(ch.length / hop);
+    const env = new Float32Array(n); let prev = 0;
+    for(let i = 0; i < n; i++){ let e = 0; const o = i * hop; for(let j = 0; j < hop; j += 2){ const v = ch[o + j] || 0; e += v * v; } e = Math.sqrt(e / (hop / 2)); env[i] = Math.max(0, e - prev); prev = e; }
+    const fps = sr / hop, per0 = 60 / bpm, dur = n / fps;
+    const kMid = Math.round((dur / 2 - phase) / per0), tMid = phase + kMid * per0;   // anchor beat mid-song
+    const score = (per, anchor) => { let sc = 0; const k0 = Math.ceil(-anchor / per);
+      for(let k = k0; anchor + k * per < dur; k++){ const i = Math.round((anchor + k * per) * fps); if(i >= 0 && i < n) sc += env[i] + 0.5 * ((env[i - 1] || 0) + (env[i + 1] || 0)); }
+      return sc; };
+    let bestS = -1, bPer = per0, bAnc = tMid;
+    for(let e = -0.006; e <= 0.00601; e += 0.0005){
+      const per = per0 * (1 + e);
+      for(let d = -0.08; d <= 0.0801; d += 0.005){ const sc = score(per, tMid + d); if(sc > bestS){ bestS = sc; bPer = per; bAnc = tMid + d; } }
+    }
+    let ph = bAnc - Math.floor(bAnc / bPer) * bPer;
+    return { bpm: Math.round(60 / bPer * 100) / 100, phase: round3(ph) };
+  }
+  _downbeatPhase(buf, bpm, phase, n){
+    if(!buf || !bpm || !(n > 1)) return { p: 0, conf: 0 };
+    const { env, fps } = this._lowOnsets(buf), per = 60 / bpm;
+    const at = (t) => { const i = Math.round(t * fps); let m = 0; for(let k = i - 2; k <= i + 2; k++) if(k >= 0 && k < env.length) m = Math.max(m, env[k]); return m; };
+    const sums = new Array(n).fill(0), cnt = new Array(n).fill(0);
+    for(let k = 0; phase + k * per < env.length / fps; k++){ const v = at(phase + k * per); sums[k % n] += v; cnt[k % n]++; }
+    const mean = sums.map((v, i) => v / (cnt[i] || 1));
+    let p = 0; mean.forEach((v, i) => { if(v > mean[p]) p = i; });
+    const rest = mean.filter((v, i) => i !== p), avg = rest.reduce((x, y) => x + y, 0) / (rest.length || 1);
+    return { p, conf: avg > 0 ? Math.min(1, (mean[p] / avg - 1)) : 0 };
+  }
+  _autoBeat1(buf, bpm, phase, n){
+    if(!bpm || !buf) return phase;
+    const per = 60 / bpm, start = this._musicStart(buf);
+    const k0 = Math.max(0, Math.ceil((start - phase - per * 0.35) / per));
+    const bar = n > 1 ? n : 1;
+    const { p, conf } = bar > 1 ? this._downbeatPhase(buf, bpm, phase, bar) : { p: 0, conf: 0 };
+    this._lastB1Conf = conf;
+    let k = k0; while(((k - p) % bar + bar) % bar !== 0) k++;
+    return round3(phase + k * per);
+  }
   onRearmB1 = () => this.setState({ b1Warn: null }, () => { if(!this.state.armBeat1) this.onArmBeat1(); });
   onWaveDown = (e) => {
     const dur = this.state.project.duration;
@@ -2526,10 +2650,33 @@ class Component extends DCLogic {
   onTimeSig = (e) => {
     const v = e.target.value, m = meterOf(v);
     const ok = (g) => g.div == null || !((g.div === '8th' && m.unit !== 'q') || (g.div === 'backbeat' && !m.backbeat) || (g.div === 'macro' && !m.groups) || (m.noPhrase && /^(8bar|16bar|24bar)$/.test(g.div)));
-    if((this.state.project.macro||[]).length) alert('Time signature changed to ' + v + ' — macro section bar counts will recalculate.');
-    this.updateProject(p => ({ ...p, timeSig: v, timeSigAuto: null, sliceGuides: (p.sliceGuides||[]).filter(ok) }), () => { this._realignPeaks && this._realignPeaks(); this._draw(); });
+    if((this.state.project.macro||[]).length) this.setState({ measureWarn: 'Time signature changed to ' + v + ' — macro section bar counts will recalculate.' });
+    this.updateProject(p => ({ ...p, timeSig: v, timeSigAuto: null, sliceGuides: (p.sliceGuides||[]).filter(ok) }), () => { this._realignPeaks && this._realignPeaks(); this._draw(); this._replaceBeat1('meter'); });
     const allowed = this._divsForMeter ? null : null;
     if(!['16th','beat','bar','2bar','4bar'].includes(this.state.sliceTrackLen)) this.setState({ sliceTrackLen: 'bar' });
+  }
+  // Time signature hint / tempo fix → Beat 1 moves to the first downbeat of the new grid,
+  // unless you placed Beat 1 by hand.
+  _replaceBeat1(why){
+    const p = this.state.project, buf = this._dlBuf;
+    if(p.beat1Manual || !buf || !p.bpm) return;
+    const off = this._autoBeat1(buf, p.bpm, p.beatOffset || 0, this._beatsPerBar());
+    if(Math.abs(off - (p.beatOffset || 0)) < 0.002) return;
+    this.updateProject(q => ({ ...q, beatOffset: off, b1Conf: this._lastB1Conf || 0 }), () => { this._realignPeaks && this._realignPeaks(); this._draw();
+      this.setState({ measureWarn: 'Beat 1 moved to ' + fmtMs(off) + ' (first downbeat of the ' + (why === 'meter' ? this.state.project.timeSig + ' grid' : 'new tempo') + ').' }); });
+  }
+  // One-click tempo fixes (spec §5.3): x2 / ÷2 for half- or double-time, x3/2 and x2/3 for
+  // triplet feel read as straight (or the other way round).
+  onTempoScale = (e) => {
+    const f = { x2: 2, h2: 0.5, t32: 1.5, t23: 2 / 3 }[e.currentTarget.dataset.f]; const p = this.state.project;
+    if(!f || !p.bpm) return;
+    const bpm = Math.round(p.bpm * f * 100) / 100;
+    if(bpm < 30 || bpm > 400){ this.setState({ measureWarn: '\u26a0 ' + bpm + ' BPM is out of range.' }); return; }
+    this.updateProject(q => ({ ...q, bpm }), () => { this._realignPeaks && this._realignPeaks(); this._draw(); this.setState({ measureWarn: 'Tempo ' + p.bpm + ' \u2192 ' + bpm + ' BPM.' }); this._replaceBeat1('tempo'); });
+  }
+  onRedetectBeat1 = () => {
+    if(!this._dlBuf){ this.setState({ measureWarn: '\u26a0 Re-upload the audio first.' }); return; }
+    this.updateProject(q => ({ ...q, beat1Manual: false }), () => this._replaceBeat1('meter'));
   }
   _beatsPerBar(){ return meterOf(this.state.project.timeSig || '4/4').n; }
   _meter(){ return meterOf(this.state.project.timeSig || '4/4'); }
@@ -2560,8 +2707,8 @@ class Component extends DCLogic {
     let tri = 0, duo = 0, cnt = 0;
     for(let t = off; t + beat < nov.length / sr; t += beat){ tri += at(t + beat/3) + at(t + 2*beat/3); duo += 2 * at(t + beat/2); cnt++; }
     const compound = cnt > 16 && tri > duo * 1.35;
-    if(compound) return { sig: n === 3 ? '9/8' : (n === 2 ? '6/8' : '12/8'), bpm: Math.round(bpm * 3 * 100) / 100 };
-    return { sig: n === 3 ? '3/4' : (n === 2 ? '2/4' : '4/4'), bpm };
+    if(compound) return { sig: n === 3 ? '9/8' : (n === 2 ? '6/8' : '12/8'), bpm: Math.round(bpm * 3 * 100) / 100, n };
+    return { sig: n === 3 ? '3/4' : (n === 2 ? '2/4' : '4/4'), bpm, n };
   }
   _divsForMeter(){
     const m = this._meter();
@@ -2646,7 +2793,8 @@ class Component extends DCLogic {
     this.setState(st => {
       const cur2 = ((st.subStepT||{})[2]) || 1;
       const pane = t === 2 ? (cur2 === 2 ? 'macro' : 'lyricbounds') : (t >= 3 ? 'cards' : st.activePane);
-      return { wfStep: t, activePane: pane };
+      const t3 = t === 3 && !((st.subStepT || {})[3]) ? { subStepT: { ...(st.subStepT || {}), 3: 3 }, waveKind: 'Special', newSectionKind: 'Special' } : {};
+      return { wfStep: t, activePane: pane, ...t3 };
     }, () => { this._readySections(); if(t === 3 && !this.state.project.genRules && !this.state.grOpen) this.onOpenGenRules(); });
   }
   // ---- Phase-1 sub-steps: each tab walks the user through its own ordered rectangles ----
@@ -2663,6 +2811,52 @@ class Component extends DCLogic {
     setTimeout(() => this.setState(s => s.flashSub === n ? { flashSub: 0 } : {}), 1700);
   }
   _advanceSub(to){ this.setState({ subStep: to }, () => this._flash(to)); }
+  // Steps move on by themselves (Denae's testing, 2026-12-15): when the step you are on
+  // becomes finished (everything locked, cards copied, gaps sliced), the next one opens
+  // and flashes. Only a step that FLIPS to done advances, so going back to a finished
+  // step to look at it never bounces you forward.
+  _stepDone(p, tab, n){
+    const all = (xs, f) => xs.length > 0 && xs.every(f);
+    const sec = (p.sections || []).filter(x => !x.undated);
+    if(tab === 1){
+      if(n === 1) return !!(p.duration && (p.meta.lyrics || '').trim());
+      if(n === 3) return !!p.beat1Manual;
+      return false;
+    }
+    if(tab === 2){
+      if(n === 1) return all(p.lyricGroups || [], g => g.locked);
+      if(n === 2) return all(p.macro || [], m => m.locked);
+      if(n === 3) return sec.length > 0;
+    }
+    if(tab === 3 && n === 2){ const v = sec.filter(x => x.kind === 'Lyrical'); return all(v, x => x.mouthAsked); }
+    if(tab === 4){
+      const gaps = sec.filter(x => x.kind === 'Gap' || x.kind === 'Undesignated');
+      if(n === 1) return gaps.some(x => x.sliceHome);
+      if(n === 3) return all(gaps, x => x.locked);
+    }
+    return false;
+  }
+  _autoAdvance(prev){
+    const st = this.state, p = st.project, tab = st.wfStep || 1;
+    if(!prev || st.view !== 'timeline' || st.lbMode || st.mbMode || st.cardMode || st.setMacroActive) return;
+    const cur = tab === 1 ? (st.subStep || 1) : (((st.subStepT || {})[tab]) || 1);
+    let was, now;
+    try { was = this._stepDone(prev, tab, cur); now = this._stepDone(p, tab, cur); } catch(err){ return; }
+    if(was || !now) return;
+    const next = tab === 1 ? (cur === 1 ? (this._localPrep() ? 2 : 3) : cur + 1)
+      : tab === 2 ? cur + 1
+      : tab === 3 ? 4
+      : cur + 1;
+    clearTimeout(this._advT);
+    this._advT = setTimeout(() => {
+      const s2 = this.state; if((s2.wfStep || 1) !== tab) return;
+      if(tab === 1){ if((s2.subStep || 1) === cur) this._advanceSub(next); return; }
+      if((((s2.subStepT || {})[tab]) || 1) !== cur) return;
+      if(tab === 2 && next === 4){ this.onWfStep({ currentTarget: { dataset: { step: '3' } } }); return; }   // cards copied → Tab 3
+      this.onSubStep({ currentTarget: { dataset: { sub: String(next) } } });
+      this._flash(next);
+    }, 700);
+  }
   onImportLyricFile = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = '';
     if(!f) return;
@@ -3003,6 +3197,7 @@ class Component extends DCLogic {
     return 'saved';
   }
   onT4Export = async () => {
+    if(!this._allowExport()) return;
     const pl = this._t4Payload();
     const base = (pl.song || 'shot-cards').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-') || 'shot-cards';
     const r = await this._saveFile(base + '.shot_cards.json', JSON.stringify(pl, null, 2));
@@ -3233,6 +3428,7 @@ class Component extends DCLogic {
 
   // ---------- card pack export / import ----------
   onExportCards = () => {
+    if(!this._allowExport()) return;
     const t = this._mainTab();
     const cards = this._cardsOfTab(t);
     if(!cards.length){ alert('This list has no cards to export.'); return; }
@@ -4241,7 +4437,7 @@ class Component extends DCLogic {
   // At audio upload: pass 1 runs on its own (stems + transcription, or alignment when a
   // lyric sheet is already pasted). Quiet when the service isn't running — the dock says so.
   _autoPrep = async () => {
-    if(this.state.txBusy) return;
+    if(this.state.txBusy || !this._localPrep()) return;
     const hadLyrics = !!(this.state.project.meta.lyrics || '').trim();
     this.setState({ txBusy: true, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
     try {
@@ -4267,7 +4463,7 @@ class Component extends DCLogic {
   // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
   // (re-using the stems from pass 1), which fills the Lyric Transcription page.
   _alignPass2 = async () => {
-    if(this.state.txBusy || !(this.state.project.meta.lyrics || '').trim()) return;
+    if(this.state.txBusy || !this._localPrep() || !(this.state.project.meta.lyrics || '').trim()) return;
     this.setState({ txBusy: true, alignPending: true });
     try {
       const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
@@ -4293,6 +4489,142 @@ class Component extends DCLogic {
   }
   // Tab 1: stems + word timing against the pasted lyrics + beat grid, in one go.
   // Cards and sections are left alone; only timing data is loaded.
+  // ── ★ Pro licence (client side of api/index.ts) ──
+  _readLic(){ try { const v = JSON.parse(localStorage.getItem(LIC_KEY) || 'null'); return v && v.key ? v : null; } catch(err){ return null; } }
+  _writeLic(l){ try { if(l) localStorage.setItem(LIC_KEY, JSON.stringify(l)); else localStorage.removeItem(LIC_KEY); } catch(err){} }
+  _licTrusted(l){ return !!l && Date.now() - l.okAt < LIC_OFFLINE_DAYS * LIC_DAY; }
+  _publishLic(l, note){ this.setState({ pro: this._licTrusted(l), licKey: l ? l.key : '', licNote: note || '' }); }
+  async _licCall(path, body){
+    const r = await fetch('/api/license/' + path, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return await r.json();
+  }
+  _initLicense(){
+    const l = this._readLic(); this._publishLic(l);
+    if(!/^https?:$/.test(location.protocol)) return;   // opened as a file: no licence server
+    if(l && Date.now() - l.checkedAt > LIC_DAY) this._licRecheck(l);
+    window.addEventListener('storage', (e) => { if(e.key === LIC_KEY) this._publishLic(this._readLic()); });
+    fetch('/api/config', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if(j) this.setState({ buyOn: !!j.checkout }); }).catch(() => {});
+    const sid = new URLSearchParams(location.search).get('checkout');
+    if(sid){ history.replaceState(null, '', location.pathname + location.hash); this._claimPurchase(sid); }
+  }
+  async _claimPurchase(sid){
+    this.setState({ proOpen: true, proMsg: '', licNote: 'Getting your licence key…' });
+    for(let i = 0; i < 6; i++){
+      try {
+        const r = await fetch('/api/license?session_id=' + encodeURIComponent(sid)); const j = await r.json();
+        if(j.key){ if(await this._activateKey(j.key)) this.setState({ proOpen: true, proMsg: 'Thank you! Keep the licence key below. You need it to unlock Pro on another browser, and the receipt email doesn’t include it.' }); return; }
+        if(r.status !== 409) break;
+      } catch(err){}
+      await new Promise(res => setTimeout(res, 2000));   // the payment may still be settling
+    }
+    this.setState({ licNote: 'Your payment went through, but the key isn’t ready yet. Reload this page in a minute, or email support@vantagecorp.biz with your receipt.' });
+  }
+  async _licRecheck(l){
+    try {
+      const j = await this._licCall('validate', { key: l.key, instance: l.instanceId });
+      const ok = !!j.valid, next = { ...l, checkedAt: Date.now(), okAt: ok ? Date.now() : 0 };
+      this._writeLic(next); this._publishLic(next, ok ? '' : 'This key is no longer active' + (j.error ? ': ' + String(j.error).replace(/\.$/, '') : '') + '.');
+    } catch(err){ this._publishLic(l, this._licTrusted(l) ? '' : 'Couldn’t reach the licence server. Pro needs a check at least every 7 days.'); }
+  }
+  async _activateKey(raw){
+    const key = String(raw || '').trim(); if(!key) return false;
+    this.setState({ licNote: 'Checking…' });
+    try {
+      const instanceId = uid().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+      const j = await this._licCall('activate', { key, instance: instanceId });
+      if(!j.valid){ this.setState({ licNote: j.error || 'That key wasn’t accepted.' }); return false; }
+      const l = { key, instanceId, okAt: Date.now(), checkedAt: Date.now() };
+      this._writeLic(l); this._publishLic(l, 'Pro unlocked. Thank you!'); return true;
+    } catch(err){ this.setState({ licNote: 'Couldn’t reach the licence server. Check the connection and try again.' }); return false; }
+  }
+  onProOpen = () => this.setState({ proOpen: true, proMsg: '', licNote: this.state.pro ? '' : this.state.licNote });
+  onProClose = () => this.setState({ proOpen: false });
+  onProKeyDraft = (e) => { this._proKeyDraft = e.target.value; }
+  onProActivate = () => this._activateKey(this._proKeyDraft || '');
+  onProRemove = async () => {
+    const l = this._readLic();
+    if(l){ try { await this._licCall('deactivate', { key: l.key, instance: l.instanceId }); } catch(err){} }
+    this._writeLic(null); this._publishLic(null, 'Key removed from this browser.');
+  }
+  onProBuy = () => { if(this.state.buyOn) window.open('/pricing', '_blank', 'noopener'); }
+  // one free slot per song: the same audio (name + length) never takes a second slot
+  _songId(){
+    const p = this.state.project, base = (p.audioName || (p.meta && p.meta.song) || 'untitled') + '|' + Math.round(p.duration || 0);
+    let h = 0; for(let i = 0; i < base.length; i++) h = (h * 31 + base.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  _readFree(){ try { const v = JSON.parse(localStorage.getItem(FREE_KEY) || 'null'); return v && v.songs ? v : { songs: {} }; } catch(err){ return { songs: {} }; } }
+  _freeUsed(){ return Object.keys(this._readFree().songs).length; }
+  // before an export: Pro, a song that already has a free slot, or a free slot left (taken now)
+  _allowExport(){
+    if(this.state.pro) return true;
+    const f = this._readFree(), id = this._songId();
+    if(f.songs[id]) return true;
+    if(Object.keys(f.songs).length >= FREE_PROJECTS){ this.setState({ proOpen: true, proMsg: PROJECTS_MSG, licNote: '' }); return false; }
+    f.songs[id] = { at: Date.now(), name: String(this.state.project.audioName || (this.state.project.meta || {}).song || '').slice(0, 80) };
+    try { localStorage.setItem(FREE_KEY, JSON.stringify(f)); } catch(err){}
+    this.setState({ freeTick: Date.now() });
+    return true;
+  }
+  _proVals(){
+    const pro = !!this.state.pro, used = Math.min(FREE_PROJECTS, this._freeUsed());
+    return {
+      onProOpen: this.onProOpen, onProClose: this.onProClose, onProKeyDraft: this.onProKeyDraft, onProActivate: this.onProActivate, onProRemove: this.onProRemove, onProBuy: this.onProBuy,
+      proOpen: !!this.state.proOpen, isPro: pro, notPro: !pro,
+      proBtnLabel: pro ? '★ Pro' : 'Get Pro',
+      proBtnStyle: 'cursor:pointer;border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:800;' + (pro ? 'background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--txt);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;box-shadow:0 0 14px rgba(255,79,163,.45);'),
+      proMsg: this.state.proMsg || '', hasProMsg: !!this.state.proMsg,
+      licNote: this.state.licNote || '', hasLicNote: !!this.state.licNote,
+      licKeyShown: this.state.licKey || '',
+      freeLine: used + ' of ' + FREE_PROJECTS + ' free songs used. A song gets its free slot the first time you export it, and it keeps it.',
+      buyOn: !!this.state.buyOn, buyOff: !this.state.buyOn,
+      buyStyle: 'cursor:' + (this.state.buyOn ? 'pointer' : 'not-allowed') + ';background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;border-radius:8px;padding:9px 16px;font-size:12.5px;font-weight:800;' + (this.state.buyOn ? '' : 'opacity:.45;'),
+    };
+  }
+  _localPrep(){ return !!this.state.localPrep; }
+  onOpenLocalPrep = () => {
+    const ua = (navigator.userAgent || '').toLowerCase();
+    const os = this.state.lpOs || (ua.includes('windows') ? 'win' : (ua.includes('mac') ? 'mac' : 'linux'));
+    this.setState({ lpOpen: true, lpOs: os, lpTest: '' });
+  }
+  onCloseLocalPrep = () => this.setState({ lpOpen: false });
+  onLpOs = (e) => { const os = e.currentTarget.getAttribute('data-os'); if(LP_STEPS[os]) this.setState({ lpOs: os }); }
+  onLpCopy = (e) => {
+    const i = +e.currentTarget.getAttribute('data-i'); const st = (LP_STEPS[this.state.lpOs || 'linux'] || [])[i];
+    if(!st) return;
+    try { if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(st[1]).catch(() => {}); } catch(err){}
+    this.setState({ lpCopied: i }); clearTimeout(this._lpCopyT); this._lpCopyT = setTimeout(() => this.setState({ lpCopied: null }), 1400);
+  }
+  _lpPing = async () => {
+    try { const r = await fetch('http://localhost:8766/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); return !!(r.ok && d && d.ok); } catch(err){ return false; }
+  }
+  onLpTest = async () => {
+    this.setState({ lpTest: 'Checking…' });
+    const ok = await this._lpPing();
+    this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If your browser asked to reach devices on your local network, allow it, then test again.' });
+  }
+  onLpToggle = () => {
+    const on = !this.state.localPrep;
+    try { localStorage.setItem('sc_local_prep', on ? '1' : '0'); } catch(err){}
+    this.setState({ localPrep: on, dockNotes: on ? (this.state.dockNotes || []) : (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
+    if(on) this.onLpTest();
+  }
+  _lpVals(){
+    const os = this.state.lpOs || 'linux', on = this._localPrep();
+    const tab = (id, label) => ({ id, label, style: 'cursor:pointer;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;border:1px solid ' + (os === id ? 'var(--accent,#FF4FA3)' : 'var(--line)') + ';background:' + (os === id ? 'rgba(255,79,163,.18)' : 'var(--panel2)') + ';color:' + (os === id ? 'var(--txt)' : 'var(--soft)') + ';' });
+    return {
+      localPrepOn: on, localPrepOff: !on, lpOpen: !!this.state.lpOpen,
+      onOpenLocalPrep: this.onOpenLocalPrep, onCloseLocalPrep: this.onCloseLocalPrep, onLpOs: this.onLpOs, onLpCopy: this.onLpCopy, onLpTest: this.onLpTest, onLpToggle: this.onLpToggle,
+      lpTabs: [tab('mac', 'macOS'), tab('win', 'Windows'), tab('linux', 'Linux')],
+      lpSteps: (LP_STEPS[os] || []).map((st, i) => ({ i, n: i + 1, title: st[0], code: st[1], copyLabel: this.state.lpCopied === i ? '✓ Copied' : 'Copy' })),
+      lpNext: LP_NEXT[os] || '',
+      lpTest: this.state.lpTest || '', lpHasTest: !!this.state.lpTest,
+      lpToggleLabel: on ? 'Turn Auto prep off' : 'Turn Auto prep on',
+      lpToggleStyle: 'cursor:pointer;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;' + (on ? 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;'),
+      lpStatus: on ? 'ON' : 'OFF',
+      lpSetupLabel: on ? '⚙' : '⚙ Set up Auto prep',
+    };
+  }
   onRunPrep = async () => {
     if(this.state.txBusy) return;
     if(!(this.state.project.meta.lyrics || '').trim()){ return this.onTranscribeLyrics(); }
@@ -8352,7 +8684,7 @@ class Component extends DCLogic {
     const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
     const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
       return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 checked' : ''),
-        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.16)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
+        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
     let k = 0;
     const counted = blocks.reduce((t, b) => t + b.lines.reduce((u, l) => u + l.split(/\s+/).filter(Boolean).length, 0), 0);
     if(words.length && Math.abs(counted - words.length) <= Math.max(2, words.length * 0.03)){
@@ -8409,7 +8741,7 @@ class Component extends DCLogic {
     const sh = al ? shakyWords(al).length : 0;
     return {
       lyrPage0: page === 0, lyrPage1: page === 1, lyrPage0Disp: page === 0 ? 'flex' : 'none', lyrPage1Disp: page === 1 ? 'flex' : 'none',
-      txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : ''),
+      txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : ''),
       txRows: page === 1 ? this._txRows() : [],
       txEmpty: page === 1 && !ws.length,
       txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to play or nudge it' : '',
@@ -8422,11 +8754,11 @@ class Component extends DCLogic {
   _stemVals(){
     const ids = (this.state.project.stemNames || []).filter(id => STEM_DEF[id]), v = this._stemView(), mix = this._mix();
     const notes = this.state.dockNotes || [], note = notes[0] || null;
-    const chip = (c, on) => `cursor:pointer;flex:none;box-sizing:border-box;height:28px;min-width:28px;display:flex;align-items:center;justify-content:center;background:${on ? c + '55' : c + '22'};border:1px solid ${c};color:${on ? '#130F17' : c};box-shadow:0 0 ${on ? 10 : 6}px ${c}66;border-radius:6px;padding:2px 6px;font-size:13px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;line-height:1;` + (on ? `background:${c};` : '');
+    const chip = (c, on) => `cursor:pointer;flex:none;box-sizing:border-box;height:28px;min-width:28px;display:flex;align-items:center;justify-content:center;background:${on ? c + '77' : c + '30'};border:1px solid ${c};color:${on ? '#130F17' : c};box-shadow:0 0 ${on ? 10 : 6}px ${c}8F;border-radius:6px;padding:2px 6px;font-size:13px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;line-height:1;` + (on ? `background:${c};` : '');
     const n = v.lanes.length, rowH = 176 / (n + 1);
-    const mini = (c, on) => `cursor:pointer;width:18px;height:${Math.max(12, Math.min(18, rowH - 6))}px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid ${c};background:${on ? c : c + '1A'};color:${on ? '#130F17' : c};font-size:9px;font-weight:800;line-height:1;padding:0;`;
+    const mini = (c, on) => `cursor:pointer;width:18px;height:${Math.max(12, Math.min(18, rowH - 6))}px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid ${c};background:${on ? c : c + '24'};color:${on ? '#130F17' : c};font-size:9px;font-weight:800;line-height:1;padding:0;`;
     const row = (id, c, name) => ({ id, name, closable: id !== 'master',
-      rowStyle: `height:${rowH}px;flex:none;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:2px;padding:0 3px;border-top:${id === 'master' ? 'none' : '1px solid ' + c + '66'};`,
+      rowStyle: `height:${rowH}px;flex:none;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:2px;padding:0 3px;border-top:${id === 'master' ? 'none' : '1px solid ' + c + '8F'};`,
       xStyle: mini(c, false), spkStyle: mini(c, !!mix[id] && !(v.off[id])), soloStyle: mini(c, v.solo === id),
       spk: (mix[id] ? '🔊' : '🔇'), spkTitle: (mix[id] ? 'Playing — click to turn ' : 'Silent — click to turn ') + name + (mix[id] ? ' off' : ' on'), soloTitle: (v.solo === id ? 'Un-solo ' : 'Solo ') + name });
     return {
@@ -8436,8 +8768,8 @@ class Component extends DCLogic {
       stemRows: n ? [row('master', '#F06CB5', 'Master'), ...v.lanes.map(id => row(id, STEM_DEF[id].color, STEM_DEF[id].name))] : [],
       dockNote: note ? note.text : '', hasDockNote: !!note, dockNoteIsStems: !!(note && note.kind === 'stems'),
       dockNoteTitle: note ? (note.kind === 'lyrics' ? 'Open the lyric sheet to review the transcription' : 'Click to dismiss') + (notes.length > 1 ? ' (' + (notes.length - 1) + ' more)' : '') : '',
-      dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.16);border-color:#B77DFF;color:#E0C8FF;' : ''),
-      lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.55);' : '',
+      dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.21);border-color:#B77DFF;color:#E0C8FF;' : ''),
+      lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : '',
       prepBtnShort: this.state.txBusy ? '◌ Working…' : '✦ Prep',
     };
   }
@@ -8680,7 +9012,7 @@ class Component extends DCLogic {
     if(!dur){ alert('Load an audio file or set a song length first.'); return; }
     const gs = this._lyricGroups();
     if(!gs.length){ alert('Set your lyrical boundaries first (Step 1) — Get Macro-sections builds from them.'); return; }
-    if((p.macro||[]).length && !await this._ask('Replace the current ' + p.macro.length + ' macro-sections with a layout built from your lyrical boundaries?')) return;
+    if((p.macro||[]).length && !await this._ask('Wipe your ' + p.macro.length + ' macro sections and make a new set?')) return;
 
     const bar = this._barSeconds();
     const snapBar = (t) => { if(!bar) return round3(t); const off = p.beatOffset || 0; return round3(Math.max(0, off + Math.round((t - off)/bar)*bar)); };
@@ -8934,7 +9266,7 @@ class Component extends DCLogic {
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: 'Start the prep service (python tools/prep/prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.' : 'Optional: Auto prep finds word timing and stems on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections, check each fits its lyrics, then lock.', 2: 'Create macro sections, check the edges, then lock.', 3: 'Copy sections to shot cards — as they are, or split into shorter shots.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
@@ -8975,9 +9307,15 @@ class Component extends DCLogic {
     const groups = spans.flatMap(s => s.parts.map((q, j) => ({ id: uid(), start: q.start, end: Math.max(q.end, round3(q.start + 0.05)), locked: false, fromWords: true, ...(j ? { extraOf: true } : {}) })));
     // neighbouring blocks may not overlap: a block ends where the next one's first word starts
     for(let i = 0; i < groups.length - 1; i++) if(groups[i].end > groups[i+1].start) groups[i].end = groups[i+1].start;
-    if(groups[0].start > 0.05) groups.unshift({ id: uid(), start: 0, end: groups[0].start, locked: false, nameOverride: 'Intro' });
+    // the Intro starts at Beat 1 and the Outro stops at the last full bar line, so they never
+    // sit on top of the Lead-in / Lead-out macro sections (Denae's testing, 2026-12-15)
+    const pj = this.state.project, b1 = (pj.beatOffset || 0) > 0.01 ? round3(pj.beatOffset) : 0, bar = this._barSeconds();
+    const introA = b1 < groups[0].start - 0.05 ? b1 : 0;
+    if(groups[0].start - introA > 0.05) groups.unshift({ id: uid(), start: introA, end: groups[0].start, locked: false, nameOverride: 'Intro' });
     const last = groups[groups.length - 1].end;
-    if(songEnd - last > 0.05) groups.push({ id: uid(), start: last, end: songEnd, locked: false, nameOverride: 'Outro' });
+    let outroB = songEnd;
+    if(bar){ const pe = round3(b1 + Math.floor((songEnd - b1) / bar + 1e-6) * bar); if(pe > last + 0.05 && songEnd - pe > 0.05) outroB = pe; }
+    if(outroB - last > 0.05) groups.push({ id: uid(), start: last, end: outroB, locked: false, nameOverride: 'Outro' });
     this.logEvent('auto_micro_from_words');
     this.updateProject(pr => ({ ...pr, lyricGroups: groups, lyricBoundsSet: true }),
       () => { this._draw(); this._reflowCardsToGroups(groups); this._syncMacroNames(); this._autoRealign(); });
@@ -9001,7 +9339,7 @@ class Component extends DCLogic {
     const pickedL = this._checkedIn(allGs);
     const gs = pickedL.length ? allGs.filter(g => pickedL.includes(g.id)) : allGs;
     if(!gs.length){ alert('Set some lyrical boundaries first.'); return; }
-    if((this.state.project.macro||[]).length && !await this._ask('Replace the existing macro-sections with your lyrical boundaries?')) return;
+    if((this.state.project.macro||[]).length && !await this._ask('Wipe your macro sections and make a new set?')) return;
     // each macro runs from its lyric section's start to the NEXT section's start, so the
     // whole track is covered with no gaps; the last one runs out to the end of the song.
     const songEnd = this.state.project.duration || (gs[gs.length-1].end);
@@ -9696,6 +10034,7 @@ Return ONLY a JSON array like:
   // Export PDF — draws the shot list onto Letter pages (canvas) and writes a real .pdf
   // (the published page can't open the print dialog, so window.print() did nothing).
   onExport = async () => {
+    if(!this._allowExport()) return;
     this.logEvent('export_pdf');
     try {
       const v = this.renderVals();
@@ -9715,7 +10054,7 @@ Return ONLY a JSON array like:
       ctx = cv.getContext('2d'); ctx.scale(S, S); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
       ctx.textBaseline = 'top'; pages.push(cv); y = M;
       font(8, 600); ctx.fillStyle = '#999';
-      ctx.fillText('SHOTCALLER MV · shot list', M, H - 26);
+      ctx.fillText('ShotCaller MV · shot list', M, H - 26);
       const ft = v.printFooter || ''; ctx.fillText(ft + '   ·   page ' + pages.length, W - M - ctx.measureText(ft + '   ·   page ' + pages.length).width, H - 26);
     };
     const need = (h) => { if(y + h > H - 44) newPage(); };
@@ -10066,7 +10405,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const carve = mode !== 'check';
     const dr = this.state.dragRange;
     const lines = model.lines.map((ln, li) => {
-      const base = ln.secColor || '#75687D';
+      const base = ln.secColor || '#8B7E93';
       const ws = ln.words.map(w => {
         const mid = (w.t0 + w.t1) / 2;
         let color = base, weight = '500', bg = 'transparent', deco = 'none';
@@ -10081,7 +10420,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         // carved words get a tinted pill, not just a hue — the section base colour can
         // otherwise match the carve colour and the two become indistinguishable.
         const cv = !lockedSec && (this.state.carves||[]).find(c => w.idx >= c.i0 && w.idx <= c.i1);
-        if(cv){ const km = KIND_META[cv.kind] || KIND_META['Lyrical']; color = km.color; weight = '700'; bg = km.color + '2E'; }
+        if(cv){ const km = KIND_META[cv.kind] || KIND_META['Lyrical']; color = km.color; weight = '700'; bg = km.color + '40'; }
         if(dr && !lockedSec && w.idx >= dr.i0 && w.idx <= dr.i1){ color = '#130F17'; weight = '700'; bg = mode === 'special' ? '#FFB020' : '#6E8BFF'; }
         return { text: w.text, idx: w.idx, t0: round3(w.t0), t1: round3(w.t1),
           style: `cursor:${carve && !lockedSec ?'crosshair':'default'};color:${color};font-weight:${weight};background:${bg};text-decoration:${deco};border-radius:4px;padding:1px 3px;user-select:none;` };
@@ -10090,7 +10429,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         hasHead: mode !== 'check' && !!ln.secLabel, headLabel: ln.secLabel || '',
         headStyle: `display:flex;align-items:center;gap:10px;margin:18px 0 7px;`,
         headTextStyle: `font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:${ln.secColor};white-space:nowrap;`,
-        headRuleStyle: `flex:1;height:1px;background:${ln.secColor}55;` };
+        headRuleStyle: `flex:1;height:1px;background:${ln.secColor}77;` };
     });
     // bracket barriers belong to Check macro sectioning only — the carve sheet shows the
     // lyric sheet's own section headers instead.
@@ -10159,7 +10498,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const tabs = [['timeline','Phase 1 · Sections'],['shots','Phase 2 · Video Prompt Builder'],['cut','Phase 3 · Video Shot Editor'],['phase4','Phase 4 · Effects'],['cover','Phase 5 · Cover Art']];
     // tab-shaped: bordered, top-rounded, the active one merged into the panel below it
     const navItems = tabs.filter(([id]) => SHOW_PHASES || id === 'timeline' || id === 'shots' || id === 'cut' || id === 'phase4' || id === 'cover').map(([id,label]) => { const on = view === id; return { id, label, style:
-      `flex:1 1 auto;min-width:0;cursor:pointer;background:${on?'var(--panel)':'transparent'};border:1px solid ${on?'var(--line)':'#231C2A'};border-bottom:1px solid ${on?'var(--panel)':'var(--line)'};margin-bottom:-1px;border-radius:9px 9px 0 0;padding:9px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;text-align:center;white-space:nowrap;color:${on?'var(--txt)':'#75687D'};box-shadow:${on?'inset 0 2px 0 '+acc+',0 -4px 14px rgba(255,244,247,.08)':'none'};` }; });
+      `flex:1 1 auto;min-width:0;cursor:pointer;background:${on?'var(--panel)':'transparent'};border:1px solid ${on?'var(--line)':'#231C2A'};border-bottom:1px solid ${on?'var(--panel)':'var(--line)'};margin-bottom:-1px;border-radius:9px 9px 0 0;padding:9px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;text-align:center;white-space:nowrap;color:${on?'var(--txt)':'#8B7E93'};box-shadow:${on?'inset 0 2px 0 '+acc+',0 -4px 14px rgba(255,244,247,.08)':'none'};` }; });
     const _navOld = tabs.map(([id,label]) => ({ id, label, style:
       `cursor:pointer;background:transparent;border:none;padding:13px 16px;font-size:13px;font-weight:600;white-space:nowrap;border-bottom:2px solid ${view===id?acc:'transparent'};color:${view===id?'var(--txt)':'var(--dim)'};` }));
 
@@ -10193,7 +10532,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // keeps its number, title and edge handles on top of the solid green fill.
       const anon = locked && mergedIds.has(s.id) && !this.state.mergeMode;
       const kindCol = undes ? UNDESIGNATED_PINK : (meta.color || '#D8CCDB');
-      const bg = locked ? LOCK_GREEN : kindCol + '33';
+      const bg = locked ? LOCK_GREEN : kindCol + '47';
       const col = locked ? '#0F0C14' : kindCol;
       const n = cardNum[s.id];
       const sel = this.state.selectedCardId === s.id;
@@ -10214,7 +10553,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       if(showJL && jl.inType === 'j_cut' && jl.lead > 0.02) jlBits.push('J +' + (jl.leadF || this._F(jl.lead)) + 'f');
       if(showJL && jl.outType === 'l_cut' && jl.hang > 0.02) jlBits.push('L +' + (jl.hangF || this._F(jl.hang)) + 'f');
       return { id: mb.id, label: (mb.label || mb.type) + (jlBits.length ? '  ·  ' + jlBits.join(' ') : ''),
-        style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${mb.color}30;border-left:2px solid ${mb.color};${showJL && jl.outType === 'l_cut' && jl.hang > 0.02 ? 'border-right:2px dashed #FFB020;' : ''}${showJL && jl.inType === 'j_cut' && jl.lead > 0.02 ? 'box-shadow:inset 3px 0 0 #6E8BFF;' : ''}overflow:hidden;pointer-events:none;`,
+        style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${mb.color}43;border-left:2px solid ${mb.color};${showJL && jl.outType === 'l_cut' && jl.hang > 0.02 ? 'border-right:2px dashed #FFB020;' : ''}${showJL && jl.inType === 'j_cut' && jl.lead > 0.02 ? 'box-shadow:inset 3px 0 0 #6E8BFF;' : ''}overflow:hidden;pointer-events:none;`,
         labelStyle: `position:absolute;top:50%;transform:translateY(-50%);left:4px;font-size:9px;font-weight:700;color:${mb.color};font-family:'JetBrains Mono';white-space:nowrap;letter-spacing:.03em;pointer-events:none;` };
     }) : [];
     // top lane: lyrical sections take it over once they exist / while sectioning
@@ -10228,7 +10567,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // overlap with the NEXT section (decay tail) — drawn as a striped tail, never trimmed
       const nx = _lgSrc[i+1];
       const ovl = nx && nx.start < g.end - 0.01 ? (g.end - nx.start) : 0;
-      const tailStyle = ovl > 0 ? `position:absolute;top:0;bottom:0;right:0;width:${Math.min(100, ovl/(g.end-g.start)*100)}%;background:repeating-linear-gradient(135deg,${c}66 0 3px,transparent 3px 6px);pointer-events:none;` : 'display:none;';
+      const tailStyle = ovl > 0 ? `position:absolute;top:0;bottom:0;right:0;width:${Math.min(100, ovl/(g.end-g.start)*100)}%;background:repeating-linear-gradient(135deg,${c}8F 0 3px,transparent 3px 6px);pointer-events:none;` : 'display:none;';
       // the lane uses the short lyrical-section code (LS-V1, LS-PCA…), never the macro name
       return { id: g.id, label: (g.name || g.label || ('Section ' + (i+1))) + (ovl > 0 ? '  ›› ' + fmtMs(ovl) : ''),
         tailStyle, tailTitle: ovl > 0 ? ('Decay tail — vocals run ' + fmtMs(ovl) + ' into the next section') : '',
@@ -10252,7 +10591,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           if(!mm && merged && a.locked && b.locked) continue; // solid green bar covers it
           out.push({ key, glyph: merged ? '»«' : '·',
             title: mm ? (merged ? 'Merged — click to split' : 'Touching — click to merge') : 'Merged boundary (edges move together)',
-            style: `position:absolute;top:50%;left:${a.end/dur*100}%;transform:translate(-50%,-50%);width:${mm?18:14}px;height:${mm?15:10}px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;line-height:1;cursor:${mm?'pointer':'default'};z-index:10;pointer-events:${mm?'auto':'none'};border:1px solid ${merged?LOCK_GREEN:'#75687D'};background:${merged?'rgba(31,227,154,.95)':'rgba(19,15,23,.94)'};color:${merged?'#0F0C14':'#F3EBF4'};` });
+            style: `position:absolute;top:50%;left:${a.end/dur*100}%;transform:translate(-50%,-50%);width:${mm?18:14}px;height:${mm?15:10}px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;line-height:1;cursor:${mm?'pointer':'default'};z-index:10;pointer-events:${mm?'auto':'none'};border:1px solid ${merged?LOCK_GREEN:'#8B7E93'};background:${merged?'rgba(31,227,154,.95)':'rgba(19,15,23,.94)'};color:${merged?'#0F0C14':'#F3EBF4'};` });
         }
       }
       return out;
@@ -10281,13 +10620,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         playIcon: (this.state.playing && this.state.activePlayId === mb.id) ? '❚❚' : '▶',
         copyIcon: this.state.copiedMacroId === mb.id ? '✓' : '⧉',
         lockIcon: locked ? '🔒' : '🔓',
-        lockStyle: `cursor:pointer;background:${locked?'rgba(31,227,154,.16)':'var(--panel2)'};border:1px solid ${locked?LOCK_GREEN:'var(--line)'};color:${locked?LOCK_GREEN:'var(--dim)'};border-radius:6px;width:28px;height:28px;font-size:12px;`,
+        lockStyle: `cursor:pointer;background:${locked?'rgba(31,227,154,.21)':'var(--panel2)'};border:1px solid ${locked?LOCK_GREEN:'var(--line)'};color:${locked?LOCK_GREEN:'var(--dim)'};border-radius:6px;width:28px;height:28px;font-size:12px;`,
         timeStyle: `width:96px;background:${locked?'var(--panel)':'var(--panel2)'};border:1px solid var(--line);color:${locked?'var(--dim)':'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;`,
         labelStyle: `flex:1;min-width:120px;background:${locked?'var(--panel)':'var(--panel2)'};border:1px solid var(--line);color:${locked?'var(--dim)':'var(--txt)'};font-weight:600;border-radius:6px;padding:5px 8px;font-size:13px;outline:none;` };
     });
     // auto-slice guide chips
     const guideChips = (p.sliceGuides || []).map(g => { const d = MUSICAL_DIV_MAP[g.div] || {}, gc = d.color || g.color || '#E2A6FF'; return { len: (g.div != null ? g.div : String(g.len)), label: (d.label || (g.len + 's')) + ' · ' + fmtMs(g.len),
-      style: `cursor:pointer;background:${gc}22;border:1px solid ${gc};color:${gc};border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;font-family:'JetBrains Mono';`, miniLabel: (d.label || (g.len + 's')), miniStyle: `cursor:pointer;flex:none;box-sizing:border-box;height:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:${gc}22;border:1px solid ${gc};color:${gc};box-shadow:0 0 6px ${gc}66;border-radius:6px;padding:2px 5px;font-size:9px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;` }; });;
+      style: `cursor:pointer;background:${gc}30;border:1px solid ${gc};color:${gc};border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;font-family:'JetBrains Mono';`, miniLabel: (d.label || (g.len + 's')), miniStyle: `cursor:pointer;flex:none;box-sizing:border-box;height:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:${gc}30;border:1px solid ${gc};color:${gc};box-shadow:0 0 6px ${gc}8F;border-radius:6px;padding:2px 5px;font-size:9px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;` }; });;
 
     // section cards — pending (just-created) float to the top until Applied, rest chronological
     const _wIdx = this._wordIndex();
@@ -10358,7 +10697,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         drift: this._cardDrift(s, _wIdx) > 0.25,
         driftLabel: '⚠ off its lyrics',
         lyricsBoxStyle: `width:100%;box-sizing:border-box;margin-top:10px;background:var(--panel2);border:1px solid ${this._cardDrift(s, _wIdx) > 0.25 ? '#FFB020' : 'var(--line)'};color:${this._cardDrift(s, _wIdx) > 0.25 ? '#FFC24D' : 'var(--soft)'};border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.5;outline:none;`,
-        rowStyle: `position:relative;background-color:${this._cardDrift(s, _wIdx) > 0.25?'rgba(255,176,32,.08)':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?'rgba(255,244,247,.22)':'var(--panel)')};border:1px solid ${this._cardDrift(s, _wIdx) > 0.25?'#FFB020':(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'#FF3366':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?acc:'var(--line)')};${this._stripeCss(s, meta.color)}border-radius:12px;padding:14px 16px;transition:background .3s,border-color .3s;${(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'animation:mvpblinkred 1.1s infinite;':''}`,
+        rowStyle: `position:relative;background-color:${this._cardDrift(s, _wIdx) > 0.25?'rgba(255,176,32,.1)':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?'rgba(255,244,247,.22)':'var(--panel)')};border:1px solid ${this._cardDrift(s, _wIdx) > 0.25?'#FFB020':(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'#FF3366':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?acc:'var(--line)')};${this._stripeCss(s, meta.color)}border-radius:12px;padding:14px 16px;transition:background .3s,border-color .3s;${(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'animation:mvpblinkred 1.1s infinite;':''}`,
         hasMergeBar: !!runInfo[s.id],
         mergeBarStyle: runInfo[s.id] ? `position:absolute;right:4px;width:5px;background:${LOCK_GREEN};top:${runInfo[s.id]==='start'?'8px':'-12px'};bottom:${runInfo[s.id]==='end'?'8px':'-12px'};border-radius:${runInfo[s.id]==='start'?'4px 4px 0 0':(runInfo[s.id]==='end'?'0 0 4px 4px':'0')};pointer-events:none;z-index:2;` : '',
         hasPlusAfter: !!plusNext[s.id], nextId: plusNext[s.id] || '',
@@ -10384,7 +10723,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===s.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
         copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===s.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
         lockLabel: s.locked ? '🔒 Locked' : (lockDisabled ? 'Too long' : 'Lock'), lockDisabled,
-        lockStyle: `cursor:${lockDisabled?'not-allowed':'pointer'};background:${s.locked?'rgba(31,227,154,.16)':'var(--panel2)'};border:1px solid ${s.locked?LOCK_GREEN:'var(--line)'};color:${s.locked?LOCK_GREEN:(lockDisabled?'var(--dim)':'var(--txt)')};border-radius:7px;padding:6px 11px;font-size:12px;font-weight:700;opacity:${lockDisabled?0.55:1};`,
+        lockStyle: `cursor:${lockDisabled?'not-allowed':'pointer'};background:${s.locked?'rgba(31,227,154,.21)':'var(--panel2)'};border:1px solid ${s.locked?LOCK_GREEN:'var(--line)'};color:${s.locked?LOCK_GREEN:(lockDisabled?'var(--dim)':'var(--txt)')};border-radius:7px;padding:6px 11px;font-size:12px;font-weight:700;opacity:${lockDisabled?0.55:1};`,
         lockTitle: lockDisabled ? ('This section is '+fmtDur(s.end-s.start)+' — over the '+maxLock+'s lock limit. Slice it smaller first.') : (s.locked ? 'Click to unlock' : 'Lock to complete this section'),
         lyrics: s.lyrics || '', shotCount: this.shotsForSection(s.id).length,
       };
@@ -10446,10 +10785,10 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           caret: gpOpen[it.gp] ? '\u25be' : '\u25b8', title: (par.title || '').trim() || (par.kind === 'Lyrical' ? 'Lip sync' : (par.kind || 'Card')),
           times: fmtClock(par.start) + ' \u2192 ' + fmtClock(par.end) + ' \u00b7 ' + fmtMs(par.end - par.start),
           badge: done ? '\u2713 ' + kids.length + ' cards locked' : 'Sliced into ' + kids.length + (model ? ' for ' + model : ''),
-          badgeStyle: `flex:none;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:${done ? 'rgba(31,227,154,.16)' : col + '22'};border:1px solid ${done ? LOCK_GREEN : col + '88'};color:${done ? LOCK_GREEN : col};`,
+          badgeStyle: `flex:none;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:${done ? 'rgba(31,227,154,.21)' : col + '30'};border:1px solid ${done ? LOCK_GREEN : col + 'BE'};color:${done ? LOCK_GREEN : col};`,
           lyrics: (par.lyrics || '').trim() || 'No lyrics on the original card.',
           ids: kids.map(x => x.id).join(','), chk: kids.length > 0 && kids.every(x => chkd[x.id]),
-          wrapStyle: `display:flex;flex-direction:column;gap:8px;border:1px solid ${rail}${done ? '' : '66'};border-left:5px solid ${rail};border-radius:10px;padding:8px 8px 8px 10px;background:${col}0d;`,
+          wrapStyle: `display:flex;flex-direction:column;gap:8px;border:1px solid ${rail}${done ? '' : '66'};border-left:5px solid ${rail};border-radius:10px;padding:8px 8px 8px 10px;background:${col}12;`,
           headStyle: 'padding:2px 2px 0;',
           kidsStyle: 'display:flex;flex-direction:column;gap:10px;margin-left:22px;' };
       });
@@ -10565,7 +10904,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         densityTitle: dens != null ? ('Density '+dens+'/10 · '+dm.band(dens)+' — '+dm.pacing(dens)+' · '+dm.physics(dens)) : '',
         empty: shotsV.length === 0, shots: shotsV, lyricLines: lines,
         aiLabel: busy ? 'Thinking…' : '✦ AI shots',
-        aiStyle: `cursor:${busy?'wait':'pointer'};background:${busy?'#2A2132':'rgba(255,244,247,.12)'};border:1px solid ${acc}55;color:${acc};border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;${busy?'animation:mvppulse 1s infinite;':''}`,
+        aiStyle: `cursor:${busy?'wait':'pointer'};background:${busy?'#2A2132':'rgba(255,244,247,.12)'};border:1px solid ${acc}77;color:${acc};border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;${busy?'animation:mvppulse 1s infinite;':''}`,
       };
     };
     const shotGroups = sections.map(groupFor);
@@ -10680,11 +11019,11 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               : 'Tick the micro sections to copy, choose which shot list they go to, and optionally divide each into shorter shots. Cards already in that list adapt around them.'),
           sendPickCount: n + ' of ' + items.length + ' selected',
           sendPickGoLabel: n ? (verb + ' ' + n + (isGap ? ' gap' + (n === 1 ? '' : 's') + ' →' : ' to shot cards →')) : 'Nothing selected',
-          sendPickGoStyle: `cursor:${n ? 'pointer' : 'not-allowed'};background:${n ? 'var(--accent,#FF4FA3)' : '#211A28'};color:${n ? '#130F17' : '#93859A'};border:1px solid ${n ? 'var(--accent,#FF4FA3)' : '#33293C'};border-radius:8px;padding:9px 16px;font-size:13px;font-weight:700;`,
+          sendPickGoStyle: `cursor:${n ? 'pointer' : 'not-allowed'};background:${n ? 'var(--accent,#FF4FA3)' : '#211A28'};color:${n ? '#130F17' : '#AA9DB0'};border:1px solid ${n ? 'var(--accent,#FF4FA3)' : '#3D314A'};border-radius:8px;padding:9px 16px;font-size:13px;font-weight:700;`,
           sendPickDest: sp.dest || main || '',
           sendPickDests: [...tabs.map((t, i) => ({ v: t.id, label: (t.name || ('Tab ' + t.letter)) + ' · ' + this._cardsOfTab(t).length + ' card' + (this._cardsOfTab(t).length === 1 ? '' : 's') + (t.id === main ? ' · current' : '') })), { v: 'new', label: '＋ New shot list' }],
           sendPickBeatLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat',
-          sendPickBeatStyle: `cursor:pointer;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;background:${S.snapBeats ? 'rgba(61,255,176,.16)' : '#211A28'};border:1px solid ${S.snapBeats ? '#3DFFB0' : '#33293C'};color:${S.snapBeats ? '#8FFFD4' : '#BFB0C4'};`,
+          sendPickBeatStyle: `cursor:pointer;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;background:${S.snapBeats ? 'rgba(61,255,176,.21)' : '#211A28'};border:1px solid ${S.snapBeats ? '#3DFFB0' : '#3D314A'};color:${S.snapBeats ? '#8FFFD4' : '#D3C6D8'};`,
           sendPickRows: items.map((it, i) => {
             const opts = this._sendOptsFor(kind, it), cur = sp.split[it.key] || '';
             const chosen = this._pickSize(opts, cur);
@@ -10704,7 +11043,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       ...(() => {
         if((this.state.wfStep || 1) !== 4) return { t4PanelJL: false, t4PanelGap: false, t4Panel4: false };
         const cur = ((this.state.subStepT||{})[4]) || 1, S = this._t4(), fps = this._fps();
-        const chip = (on) => `cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:${on ? 'rgba(255,79,163,.16)' : 'transparent'};border:1px solid ${on ? 'var(--accent,#FF4FA3)' : 'var(--line)'};color:${on ? 'var(--accent,#FF4FA3)' : 'var(--dim)'};`;
+        const chip = (on) => `cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:${on ? 'rgba(255,79,163,.21)' : 'transparent'};border:1px solid ${on ? 'var(--accent,#FF4FA3)' : 'var(--line)'};color:${on ? 'var(--accent,#FF4FA3)' : 'var(--dim)'};`;
         const vals = { t4PanelJL: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
           t4EnergyLabel: (S.energyScaled ? '✓ ' : '') + 'Energy sets shot length', t4EnergyStyle: chip(S.energyScaled),
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
@@ -10740,7 +11079,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               times: fmtClock(x.start) + ' → ' + fmtClock(x.end), dur: dF + ' f',
               playLabel: (this.state.playing && this.state.activePlayId === x.id) ? '❚❚' : '▶',
               lockLabel: x.locked ? '🔒 Locked' : 'Lock',
-              lockStyle: `cursor:pointer;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;flex:none;background:${x.locked ? 'rgba(31,227,154,.16)' : 'var(--panel2)'};border:1px solid ${x.locked ? '#1FE39A' : 'var(--line)'};color:${x.locked ? '#1FE39A' : 'var(--txt)'};`,
+              lockStyle: `cursor:pointer;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;flex:none;background:${x.locked ? 'rgba(31,227,154,.21)' : 'var(--panel2)'};border:1px solid ${x.locked ? '#1FE39A' : 'var(--line)'};color:${x.locked ? '#1FE39A' : 'var(--txt)'};`,
               rowStyle: `display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:8px;background:var(--panel2);border-left:3px solid ${x.locked ? '#1FE39A' : 'transparent'};` }; });
         }
         if(cur === 4){
@@ -10753,7 +11092,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           vals.t4Summary = pf.secs.length + ' cards · ' + (pf.errors.length ? pf.errors.length + ' error' + (pf.errors.length === 1 ? '' : 's') : 'no errors') + ' · ' + pf.warnings.length + ' warning' + (pf.warnings.length === 1 ? '' : 's') + ' · ' + fps + ' fps';
           vals.t4SummaryStyle = `font-size:13px;font-weight:700;color:${pf.errors.length ? '#FF4FA3' : '#3DFFB0'};`;
           const issue = (lvl) => (x) => ({ id: x.id, has: !!x.id, ref: x.id ? '#' + x.num : 'Song', msg: x.msg,
-            style: `display:flex;align-items:baseline;gap:9px;padding:6px 9px;border-radius:7px;font-size:12px;line-height:1.4;cursor:${x.id ? 'pointer' : 'default'};background:${lvl === 'e' ? 'rgba(255,51,102,.08)' : 'transparent'};`,
+            style: `display:flex;align-items:baseline;gap:9px;padding:6px 9px;border-radius:7px;font-size:12px;line-height:1.4;cursor:${x.id ? 'pointer' : 'default'};background:${lvl === 'e' ? 'rgba(255,51,102,.1)' : 'transparent'};`,
             tagStyle: `flex:none;font-family:'JetBrains Mono';font-size:10.5px;font-weight:700;color:${lvl === 'e' ? '#FF4FA3' : '#FFC24D'};min-width:44px;` });
           vals.t4Issues = [...pf.errors.map(issue('e')), ...pf.warnings.map(issue('w'))].slice(0, 200);
           vals.t4HasIssues = vals.t4Issues.length > 0; vals.t4Clean = !vals.t4Issues.length;
@@ -10818,11 +11157,11 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             playIcon: (this.state.playing && this.state.activePlayId === 'lb'+i) ? '❚❚ Stop' : '▶ Play',
             copyLabel: this.state.lbCopied === g.id ? '✓ copied' : '⧉ copy',
             lockIcon: lk ? '🔒' : '🔓',
-            lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.16)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
+            lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
             timeStyle: `width:96px;background:${lk ? 'var(--panel)' : 'var(--panel2)'};border:1px solid var(--line);color:${lk ? 'var(--dim)' : 'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;flex:none;`,
             copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
             copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
-            cardStyle: `background:${fl ? 'rgba(255,176,32,.18)' : 'var(--panel2)'};border:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-left:4px solid ${fl ? '#FFB020' : c};border-radius:10px;padding:11px 13px;`,
+            cardStyle: `background:${fl ? 'rgba(255,176,32,.23)' : 'var(--panel2)'};border:1px solid ${fl ? '#FFB020' : (lk ? LOCK_GREEN : 'var(--line)')};border-left:4px solid ${fl ? '#FFB020' : c};border-radius:10px;padding:11px 13px;`,
           };}),
         };
       })(),
@@ -10856,10 +11195,10 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             title: (side === 'start' ? 'Drag the first-word edge' : 'Drag the last-word edge') + ' · ' + fmtClock(side === 'start' ? g.start : g.end),
             style: `position:absolute;top:20px;bottom:0;left:${pct(side === 'start' ? g.start : g.end)}%;width:11px;transform:translateX(-5.5px);cursor:ew-resize;z-index:17;background:linear-gradient(90deg,transparent 4px,${side==='start'?'#6E8BFF':'#FFF4F7'} 4px,${side==='start'?'#6E8BFF':'#FFF4F7'} 7px,transparent 7px);` }))),
           lbBars: groups.map((g,i) => ({ label: g.label, title: g.label + ' · ' + fmtClock(g.start) + ' → ' + fmtClock(g.end),
-            style: `position:absolute;top:2px;bottom:2px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.28);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;`,
+            style: `position:absolute;top:2px;bottom:2px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.36);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;`,
             labelStyle: 'position:absolute;left:4px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;color:#B3C1FF;white-space:nowrap;' })),
           lbTitleBars: groups.map((g,i) => ({ label: g.label, title: g.label + ' · ' + fmtClock(g.start) + ' → ' + fmtClock(g.end),
-            style: `position:absolute;top:170px;height:19px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.5);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;z-index:13;`,
+            style: `position:absolute;top:170px;height:19px;left:${pct(g.start)}%;width:${Math.max(0.2, pct(g.end)-pct(g.start))}%;background:rgba(110,139,255,.65);border-left:2px solid #6E8BFF;overflow:hidden;border-radius:2px;z-index:13;`,
             labelStyle: 'position:absolute;left:5px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;color:#12142A;white-space:nowrap;' })),
           lbGroups: groups.map((g,i) => ({ i, num: String(i+1).padStart(2,'0'), label: g.label,
             timeLabel: fmtClock(g.start) + ' → ' + fmtClock(g.end), durLabel: fmtDur(g.end - g.start),
@@ -10925,12 +11264,12 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      ...this._stemVals(), ...this._txVals(), ...this._grVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
+      ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), ...this._proVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
-      prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.16);border:1.5px solid #B77DFF;color:#E0C8FF;',
+      prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.21);border:1.5px solid #B77DFF;color:#E0C8FF;',
       alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
-      alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.14)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,
+      alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.18)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,
       ...(() => {
         const withLyr = (p.sections||[]).filter(s => (s.lyrics||'').trim());
         const macs = sanitizeMacro(p.macro||[]);
@@ -10993,8 +11332,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onAutoLyricSections: this.onAutoLyricSections,
       autoTranscribeLabel: this.state.txBusy ? '◌ Transcribing…' : '✴ Auto transcribe',
       autoLbLabel: this.state.autoLsBusy ? '◌ Detecting…' : '✦ Auto boundaries',
-      autoLbStyle: 'cursor:' + (this.state.autoLsBusy ? 'progress' : 'pointer') + ';background:rgba(110,139,255,.16);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;',
-      autoLsStyle: 'cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;',
+      autoLbStyle: 'cursor:' + (this.state.autoLsBusy ? 'progress' : 'pointer') + ';background:rgba(110,139,255,.21);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;',
+      autoLsStyle: 'cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;',
       onGoCarveLyrics: this.onGoCarveLyrics, onRealignCarves: this.onRealignCarves,
       mapShowSpecial: !this.state.mapLyricOnly && !this.state.mapCheckOnly,
       mapCheckOnly: !!this.state.mapCheckOnly,
@@ -11136,7 +11475,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onMeasureSections: this.onMeasureSections,
       onLyraSectionMap: this.onLyraSectionMap,
       lyraBtnLabel: this.state.lyraBusy ? '◌ Mapping…' : 'AUTO MACROS →',
-      lyraBtnStyle: `cursor:${this.state.lyraBusy?'progress':'pointer'};background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;`, onDismissMeasureWarn: this.onDismissMeasureWarn, measureWarn: this.state.measureWarn || '', hasMeasureWarn: !!this.state.measureWarn,
+      lyraBtnStyle: `cursor:${this.state.lyraBusy?'progress':'pointer'};background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 11px;font-size:11px;font-weight:700;letter-spacing:.03em;`, onDismissMeasureWarn: this.onDismissMeasureWarn, measureWarn: this.state.measureWarn || '', hasMeasureWarn: !!this.state.measureWarn,
       onStartSetMacro: this.onStartSetMacro, onSaveSetMacro: this.onSaveSetMacro, onCancelSetMacro: this.onCancelSetMacro, onCopyTime: this.onCopyTime, onDurDraft: this.onDurDraft, onCardDurCommit: this.onCardDurCommit, onLbDurCommit: this.onLbDurCommit, onZoomMax: this.onZoomMax,
       onSlicesToMacros: this.onSlicesToMacros, onSaveMacros: this.onSaveMacros, onEditMacros: this.onEditMacros, onCompleteMacros: this.onCompleteMacros, onToggleLyrics: this.onToggleLyrics,
       alwaysTrue: true,
@@ -11154,26 +11493,26 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const done = [hasAud && hasLyr, false, b1, nGuides > 0];
         const defs = [
           ['Upload audio & lyrics', (hasAud ? fmtClock(p.duration) : 'No track') + ' · ' + (hasLyr ? (p.meta.lyrics||'').split('\n').filter(l=>l.trim()).length + ' lines' : 'no lyrics'), 'Load the master audio file, then paste or import the lyric sheet'],
-          ['Stems + word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : 'Optional · local prep'), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
+          ['Stems + word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : (this._localPrep() ? 'Optional · Auto prep on' : 'Optional · skip it')), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
           ['Beat 1 placement', b1 ? ('Beat 1 @ ' + fmtMs(p.beatOffset)) : (p.bpm ? 'Estimated grid — set it' : 'Set the BPM first'), 'Drop the downbeat; Verse 1 starts there and everything before it is the Intro'],
           ['Beat markers', nGuides ? (nGuides + ' marker set' + (nGuides>1?'s':'')) : 'None added', 'Add marker lines by measures or by time'],
         ];
         const cols = [acc, '#6E8BFF', '#FFC24D', '#1FE39A'];
         const ghost = 'flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;';
-        const ready = (on, c) => ghost + `background:${on ? c + '26' : 'var(--panel2)'};border:1px solid ${on ? c : 'var(--line)'};color:${on ? c : 'var(--soft)'};`;
+        const ready = (on, c) => ghost + `background:${on ? c + '35' : 'var(--panel2)'};border:1px solid ${on ? c : 'var(--line)'};color:${on ? c : 'var(--soft)'};`;
         const waiting = !!this.state.b1Waiting || !!this.state.armBeat1;
         const sub = {
           subStep: su, onSubStep: this.onSubStep,
           su1: su === 1, su2: su === 2, su3: su === 3, su4: su === 4,
           subSteps: defs.map(([label, stat, title], i) => { const n = i+1, on = n === su, c = cols[i], dn = done[i], fx = fl === n;
             return { n, label, stat, title, mark: dn ? '✓' : String(n),
-              style: `flex:1 1 0;min-width:0;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '2E' : (on ? 'var(--panel)' : 'transparent')};border:1px solid ${fx ? c : (on ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
+              style: `flex:1 1 0;min-width:0;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '40' : (on ? 'var(--panel)' : 'transparent')};border:1px solid ${fx ? c : (on ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
               numStyle: `flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:10px;font-weight:800;background:${dn ? '#1FE39A' : (on||fx ? c : 'var(--panel2)')};color:${dn||on||fx ? '#130F17' : 'var(--dim)'};font-family:'JetBrains Mono';`,
               statStyle: `flex:none;display:block;font-family:'JetBrains Mono';font-size:10px;color:${on||fx ? c : 'var(--dim)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;` }; }),
           ...(() => {
             const tab = this.state.wfStep || 1;
             const railStyle = (n, on, c, dn, fx, empty) => ({
-              style: `flex:1 1 0;min-width:0;cursor:${empty ? 'default' : 'pointer'};text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '2E' : (on && !empty ? 'var(--panel)' : 'transparent')};border:1px ${empty ? 'dashed' : 'solid'} ${fx ? c : (on && !empty ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;min-height:44px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on && !empty ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
+              style: `flex:1 1 0;min-width:0;cursor:${empty ? 'default' : 'pointer'};text-align:left;display:flex;flex-direction:column;gap:3px;background:${fx ? c + '40' : (on && !empty ? 'var(--panel)' : 'transparent')};border:1px ${empty ? 'dashed' : 'solid'} ${fx ? c : (on && !empty ? c : 'var(--line)')};border-radius:9px;padding:7px 11px;min-height:44px;color:${on||fx ? 'var(--txt)' : 'var(--dim)'};box-shadow:${on && !empty ? 'inset 0 2px 0 '+c : 'none'};transition:background .25s,border-color .25s;`,
               numStyle: `flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:10px;font-weight:800;background:${dn ? '#1FE39A' : (on && !empty ? c : 'var(--panel2)')};color:${dn||(on && !empty) ? '#130F17' : 'var(--dim)'};font-family:'JetBrains Mono';`,
               statStyle: `flex:none;display:block;font-family:'JetBrains Mono';font-size:10px;color:${on ? c : 'var(--dim)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;` });
             if(tab === 1) return {};
@@ -11193,9 +11532,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               const nV = sec.filter(x => x.kind === 'Lyrical').length, nS = sec.filter(x => x.kind === 'Special').length, nFL = sec.filter(x => x.fromLyrics).length;
               const nVoc = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'vocal').length, nNo = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'none').length;
               defsT = [
-                { label: '#1 Lip Sync Shots', stat: nV ? nV + ' lip sync' : 'Manual · lyrics · auto', title: 'Make the lip sync shots — by hand on the waveform, from the lyric sheet, or automatically from the vocals', mark: '1', c: '#6E8BFF', dn: nV > 0 },
-                { label: '#2 Mouth: sync / vocalize', stat: nV ? (nVoc + ' vocalizing · ' + nNo + ' no sync') : 'No lip sync cards', title: 'Choose per card: synced to words, vocalizing (ooh / ahh), or no sync — one click can identify them for you', mark: '2', c: '#3DFFB0', dn: nV > 0 && sec.filter(x => x.kind === 'Lyrical').every(x => x.mouthAsked) },
-                { label: '#3 Special Shots', stat: nS ? nS + ' special' : 'Your own picks', title: 'Span the special shots on the waveform — these are yours to decide', mark: '3', c: '#FFB020', dn: nS > 0 },
+                { n: 3, label: '#1 Special Shots', stat: nS ? nS + ' special' : 'Your own picks', title: 'Span the special shots on the waveform — these are yours to decide', mark: '1', c: '#FFB020', dn: nS > 0 },
+                { n: 1, label: '#2 Lip Sync Shots', stat: nV ? nV + ' lip sync' : 'Manual · lyrics · auto', title: 'Make the lip sync shots — by hand on the waveform, from the lyric sheet, or automatically from the vocals', mark: '2', c: '#6E8BFF', dn: nV > 0 },
+                { n: 2, label: '#3 Mouth: sync / vocalize', stat: nV ? (nVoc + ' vocalizing · ' + nNo + ' no sync') : 'No lip sync cards', title: 'Choose per card: synced to words, vocalizing (ooh / ahh), or no sync — one click can identify them for you', mark: '3', c: '#3DFFB0', dn: nV > 0 && sec.filter(x => x.kind === 'Lyrical').every(x => x.mouthAsked) },
                 { label: 'On the beat + size', stat: sec.length ? (sec.filter(x => x.locked).length + '/' + sec.length + ' locked') : 'No cards yet', title: 'Put lip sync and special cards on the beat, then lock them. Cards longer than their model’s max shot slice themselves on the beat', mark: '4', c: '#1FE39A', dn: sec.length > 0 && sec.every(x => x.locked) },
               ];
             } else if(tab === 4){
@@ -11217,20 +11556,23 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             } else {
               defsT = [1,2,3,4].map(n => ({ label: '', stat: '', title: '', mark: String(n), c: 'var(--line)', dn: false, empty: true }));
             }
-            return { railSteps: defsT.map((d, i) => { const n = i + 1, on = n === cur;
-              return { n, label: d.label, stat: d.stat, title: d.title, mark: d.dn ? '✓' : d.mark, ...railStyle(n, on, d.c, d.dn, false, !!d.empty) }; }),
+            return { railSteps: defsT.map((d, i) => { const n = d.n || (i + 1), on = n === cur;
+              return { n, label: d.label, stat: d.stat, title: d.title, mark: d.dn ? '✓' : d.mark, ...railStyle(n, on, d.c, d.dn, fl === n, !!d.empty) }; }),
               t2Micro: tab === 2 && cur === 1, t2Align: tab === 2 && cur === 1, t2AlignMacro: tab === 2 && cur === 2, t2Mac: tab === 2 && cur === 2, t2Copy: tab === 2 && cur === 3, t4s1: tab === 4 && cur === 1, t4s2: tab === 4 && cur === 2, t4s3: tab === 4 && cur === 3, t4s4: tab === 4 && cur === 4,
               t3Create: false, t3Carve: tab === 3 && cur === 1, t3Mouth: tab === 3 && cur === 2, t3Vocal: tab === 3 && cur === 3, t3Special: tab === 3 && cur === 4 };
           })(),
-          dropStyle: ghost + `display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:1.5px dashed ${acc}66;background:rgba(255,244,247,.06);color:var(--soft);padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;`,
+          dropStyle: ghost + `display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:1.5px dashed ${acc}8F;background:rgba(255,244,247,.06);color:var(--soft);padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;`,
           audioDropLabel: hasAud ? ('Replace audio — ' + (p.audioName || 'track loaded')) : 'Upload audio',
           lyricDropLabel: hasLyr ? 'Replace lyric file' : 'Import lyric file',
-          pasteBtnStyle: ghost + 'display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:rgba(183,125,255,.10);border:1.5px dashed #B77DFF88;color:#E0C8FF;padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;',
-          onImportLyricFile: this.onImportLyricFile, onStartBeat1: this.onStartBeat1,
+          pasteBtnStyle: ghost + 'display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;justify-content:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:rgba(183,125,255,.13);border:1.5px dashed #B77DFF88;color:#E0C8FF;padding:6px 11px;height:31px;box-sizing:border-box;font-size:12px;font-size:12px;',
+          onImportLyricFile: this.onImportLyricFile, onStartBeat1: this.onStartBeat1, onTempoScale: this.onTempoScale, onRedetectBeat1: this.onRedetectBeat1,
+          fixBtnStyle: ghost + 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);',
           setB1Label: waiting ? '● Waiting for your downbeat' : (b1 ? '⚑ Re-set Beat 1' : '⚑ Set Beat 1'),
           setB1Style: ghost + (waiting ? 'background:#FF3366;color:#130F17;border:none;padding:8px 14px;font-size:12px;' : 'background:#FFC24D;color:#130F17;border:none;padding:8px 14px;font-size:12px;'),
           b1Hint: waiting ? 'Drop beat 1 on the first heavy downbeat of the song.'
-                          : (b1 ? ('Beat 1 locked at ' + fmtMs(p.beatOffset) + ' · everything before it is the Intro.') : 'The grid is on its estimated placement. Set Beat 1 to lock the true origin.'),
+                          : (b1 ? (p.beat1Manual ? ('Beat 1 set at ' + fmtMs(p.beatOffset) + ' · everything before it is the Intro.')
+                                         : ('Beat 1 found at ' + fmtMs(p.beatOffset) + ' (first downbeat' + (p.b1Conf != null && p.b1Conf < 0.25 ? ' · low confidence, play it and check' : '') + '). Wrong? Fix the tempo or time signature, or set it by hand.'))
+                                : 'The grid is on its estimated placement. Set Beat 1 to lock the true origin.'),
           b1HintStyle: `font-size:11.5px;line-height:1.45;color:${waiting ? '#FFE2A6' : 'var(--dim)'};${waiting ? 'animation:mvppulse 1.1s ease-in-out infinite;' : ''}`,
           sliceAddStyle: ghost + 'background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:6px 12px;font-size:12px;',
           audioReadyStyle: ready(hasAud, acc),
@@ -11278,7 +11620,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           wfBpmChip: p.bpm ? (Math.round(p.bpm*1000)/1000 + ' BPM · ' + (p.timeSig || '4/4')) : 'BPM —',
           conformChip: cf ? ('⟂ ' + cf.frC + 'f · A ' + cf.bpmA.toFixed(3) + ' · B ×' + cf.C.toFixed(6)) : '⟂ conform —',
           conformTitle: cf ? ('Zero-drift conform · ' + cf.measures + ' measures = ' + cf.frT.toFixed(2) + ' frames → ' + cf.frC + ' (' + cf.drift.toFixed(2) + 'f drift prevented)\nMethod A: set DAW tempo to ' + cf.bpmA.toFixed(5) + ' BPM at speed 1.0\nMethod B: keep ' + p.bpm + ' BPM, scale video speed by C = ' + cf.C.toFixed(6)) : 'Set BPM and load audio to compute the frame conform',
-          jlToggleStyle: `flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:${this.state.showJL?'rgba(110,139,255,.18)':'var(--panel2)'};border:1px solid ${this.state.showJL?'#6E8BFF':'var(--line)'};color:${this.state.showJL?'#B3C1FF':'var(--soft)'};`,
+          jlToggleStyle: `flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:${this.state.showJL?'rgba(110,139,255,.23)':'var(--panel2)'};border:1px solid ${this.state.showJL?'#6E8BFF':'var(--line)'};color:${this.state.showJL?'#B3C1FF':'var(--soft)'};`,
           onToggleJL: this.onToggleJL, onLockLyrical: this.onLockLyrical, onLockSpecial: this.onLockSpecial, onLockAllWf: this.onLockAllWf,
           onSnapSpecial: this.onSnapSpecial, onGoCarveSpecial: this.onGoCarveSpecial, onAutoSliceASL: this.onAutoSliceASL, onAdvancePhase2: this.onAdvancePhase2,
           aslSliceLabel: aslF ? ('⚡ Auto-Slice by ASL: ' + fmtMs(aslF / fps)) : '⚡ Auto-Slice by ASL',
@@ -11383,7 +11725,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           mergeOutRows: r.cards.map((c,i) => ({ n: String(i+1).padStart(2,'0'),
             label: (c.title ? c.title + ' · ' : '') + c.kind, times: fmtClock(c.start) + ' → ' + fmtClock(c.end),
             dur: fmtMs(c._dur), from: c._side === 'a' ? (tA?tA.letter:'A') : (tB?tB.letter:'B'),
-            style: `display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:6px;font-size:11px;background:${c._amber?'rgba(255,210,61,.10)':'transparent'};color:${c._amber?'#FFD23D':'var(--soft)'};` })),
+            style: `display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:6px;font-size:11px;background:${c._amber?'rgba(255,210,61,.13)':'transparent'};color:${c._amber?'#FFD23D':'var(--soft)'};` })),
           onCloseMerge: this.onCloseMerge, onMergePick: this.onMergePick, onMergeCheck: this.onMergeCheck,
           onMergeCheckAll: this.onMergeCheckAll, onMergeDecide: this.onMergeDecide, onMergeStep: this.onMergeStep,
           onConfirmMerge: this.onConfirmMerge, onMergeDropRed: this.onMergeDropRed,
@@ -11428,7 +11770,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       completeMacroStyle: `cursor:pointer;width:100%;margin-top:11px;border:none;border-radius:9px;padding:10px 14px;font-size:13px;font-weight:800;${(p.macro||[]).length && p.macro.every(m=>m.locked) ? 'background:#3DFFB0;color:#0F0C14;' : 'background:var(--panel2);color:var(--dim);border:1px solid var(--line);'}`,
       setMacroActive: !!this.state.setMacroActive,
       setMacroBtnLabel: this.state.setMacroActive ? '● Setting…' : '♫♪ Set macro-sections',
-      setMacroBtnStyle: `cursor:pointer;background:${this.state.setMacroActive?'rgba(110,139,255,.28)':'rgba(110,139,255,.14)'};border:1px solid #6E8BFF${this.state.setMacroActive?'':'66'};color:#B3C1FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;`,
+      setMacroBtnStyle: `cursor:pointer;background:${this.state.setMacroActive?'rgba(110,139,255,.36)':'rgba(110,139,255,.18)'};border:1px solid #6E8BFF${this.state.setMacroActive?'':'66'};color:#B3C1FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;`,
       ...(() => { const st = this.state; if(!st.setMacroActive) return { setMacroHint: '' };
         const names = st.setMacroNames||[], idx = (st.setMacroBounds||[0]).length - 1;
         const cur = names[idx];
@@ -11436,7 +11778,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           ? ('Press ▶ play, then double-click a measure marker at the END of “' + cur + '” (' + (idx+1) + ' of ' + names.length + '). Placed: ' + idx + '.')
           : ('All ' + names.length + ' sections placed — Save sections to create the brackets.') }; })(),
       autopilotLabel: this.state.autopilotBusy ? 'Carving…' : '✦ Carve lyric cards',
-      autopilotStyle: `cursor:${this.state.autopilotBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}55;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;${this.state.autopilotBusy?'animation:mvppulse 1s infinite;':''}`,
+      autopilotStyle: `cursor:${this.state.autopilotBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}77;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;${this.state.autopilotBusy?'animation:mvppulse 1s infinite;':''}`,
       lyricStructure, hasLyricStructure: lyricStructure.length>0, lyricStructureCount: lyricStructure.length,
       // "Detected" is internal — the panel reads "Designated" once every bracket is locked
       lyricStructureTitle: ((p.macro||[]).length > 0 && p.macro.every(m => m.locked)) ? 'Designated' : 'Detected',
@@ -11452,7 +11794,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // treatment
       onAiTreatment: this.onAiTreatment,
       aiTreatmentLabel: this.state.aiTreatmentBusy ? 'Writing…' : '✦ AI draft',
-      aiTreatmentStyle: `cursor:${this.state.aiTreatmentBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}55;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;${this.state.aiTreatmentBusy?'animation:mvppulse 1s infinite;':''}`,
+      aiTreatmentStyle: `cursor:${this.state.aiTreatmentBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}77;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;${this.state.aiTreatmentBusy?'animation:mvppulse 1s infinite;':''}`,
       // ---------- Phase 2 rows ----------
       p2Count: sections.length,
       analyzeAllLabel: this.state.densAllBusy ? 'Analyzing…' : '⚡ Analyze density (all)',
@@ -11496,7 +11838,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           fxBlocks: sh.map((s, i) => { const meta = KIND_META[s.kind] || KIND_META['Lyrical'], on = s.id === selId, th = ((this._p3thumbs || {})[s.id] || []).filter(Boolean)[0], has = !!(this._clipUrls || {})[s.id], f = this._fxOf(s);
             const marks = (f.tr !== 'cut' ? '⇄' : '') + (f.light !== 'none' ? '☀' : '') + (f.motion !== 'none' ? '↗' : '');
             return { id: s.id, n: i + 1, marks,  title: 'Shot ' + (i + 1) + ' · ' + (s.title ? s.title + ' · ' : '') + (s.kind === 'Lyrical' ? 'Lip sync' : s.kind) + ' · ' + fmtClock(s.start) + ' → ' + fmtClock(s.end) + (has ? '' : ' · no video yet'),
-              style: 'position:absolute;top:3px;bottom:3px;left:' + (s.start / durT * 100) + '%;width:calc(' + ((s.end - s.start) / durT * 100) + '% - 2px);box-sizing:border-box;border-radius:6px;overflow:hidden;cursor:pointer;border:2px solid ' + (on ? 'var(--accent,#FF4FA3)' : meta.color + '88') + ';background:' + (th ? '#000' : (has ? '#1A1520' : 'repeating-linear-gradient(45deg,#17121C,#17121C 6px,#1F1826 6px,#1F1826 12px)')) + ';' + (on ? 'outline:2px solid var(--accent,#FF4FA3);outline-offset:-1px;z-index:2;' : ''),
+              style: 'position:absolute;top:3px;bottom:3px;left:' + (s.start / durT * 100) + '%;width:calc(' + ((s.end - s.start) / durT * 100) + '% - 2px);box-sizing:border-box;border-radius:6px;overflow:hidden;cursor:pointer;border:2px solid ' + (on ? 'var(--accent,#FF4FA3)' : meta.color + 'BE') + ';background:' + (th ? '#000' : (has ? '#1A1520' : 'repeating-linear-gradient(45deg,#17121C,#17121C 6px,#1F1826 6px,#1F1826 12px)')) + ';' + (on ? 'outline:2px solid var(--accent,#FF4FA3);outline-offset:-1px;z-index:2;' : ''),
               numStyle: 'position:absolute;left:3px;top:2px;font-family:\'JetBrains Mono\';font-size:10px;font-weight:800;color:#fff;background:' + meta.color + ';color:#130F17;border-radius:4px;padding:0 4px;line-height:15px;' }; }),
           fxHasSel: !!sel, fxNoSel: !sel && sh.length > 0,
           fxSelTitle: sel ? 'Shot ' + selN + ' · ' + (sel.title ? sel.title + ' · ' : '') + (sel.kind === 'Lyrical' ? 'Lip sync' : sel.kind) : '',
@@ -11608,7 +11950,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             shotRunLabel: '0s / ' + fmtMs(shotDur),
             songDurLabel: fmtClock(s.start) + ' / ' + fmtClock(this.state.project.duration || 0),
             fcOn: !!(q.fill.length && !q.blank && !q.over), fcBusy: !!merging,
-            fcStyle: 'flex:none;cursor:pointer;width:46px;height:46px;border-radius:10px;font-size:22px;font-weight:900;padding:0;' + ((q.fill.length && !q.blank && !q.over) ? 'background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;box-shadow:0 0 14px rgba(61,255,176,.5);' : 'background:var(--panel2);border:1px solid var(--line);color:var(--dim);'),
+            fcStyle: 'flex:none;cursor:pointer;width:46px;height:46px;border-radius:10px;font-size:22px;font-weight:900;padding:0;' + ((q.fill.length && !q.blank && !q.over) ? 'background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;box-shadow:0 0 14px rgba(61,255,176,.65);' : 'background:var(--panel2);border:1px solid var(--line);color:var(--dim);'),
             fcTitle: (q.fill.length && !q.blank && !q.over) ? 'The checked clips fill the Shot Duration exactly — make a final cut from them' : 'Fill the Shot Duration exactly with checked clips first',
             finals: (s.p3finals || []).map(f => { const on = (s.p3finalSel || ((s.p3finals || [])[(s.p3finals || []).length - 1] || {}).id) === f.id; return { id: f.id, url: (this._finalUrls || {})[f.id] || '', label: 'Final cut ' + f.n + ' · ' + fmtMs(f.dur), from: 'from clips ' + (f.from || []).join(', '), on, pickLabel: on ? (s.p3done && s.p3finalSel === f.id ? '✓ Saved' : '● Chosen') : 'Choose', style: 'flex:none;width:220px;border-radius:10px;padding:8px;background:var(--panel2);border:2px solid ' + (on ? '#3DFFB0' : 'var(--line)') + ';display:flex;flex-direction:column;gap:6px;' }; }),
             hasFinals: !!(s.p3finals || []).length,
@@ -11653,7 +11995,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             frameBtnStyle: (this.state.p3fflash || {})[s.id]
               ? 'cursor:pointer;background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:800;box-shadow:0 0 14px rgba(61,255,176,.7);'
               : (frame || pend)
-              ? 'cursor:pointer;background:rgba(110,139,255,.25);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:700;'
+              ? 'cursor:pointer;background:rgba(110,139,255,.33);border:1px solid #6E8BFF;color:#B3C1FF;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:700;'
               : 'cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:5px 10px;font-size:12px;',
             thumbs,
             thumbStyles: thumbs.map((t, ti) => ({ k: s.id + '|' + ti, style: 'flex:1;min-width:0;height:100%;background-color:#000;background-size:cover;background-position:center;pointer-events:none;' })),
@@ -11663,9 +12005,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             videoDurLabel: sel != null && segsRaw[sel] ? fmtMs(segsRaw[sel].end - segsRaw[sel].start) : (dur ? fmtMs(dur) : '…'),
             selNote: sel != null && segsRaw[sel] ? ' (section ' + (sel+1) + ')' : '',
             used: dur ? segsRaw.filter((sg, k) => !sg.full && k !== sel && sg.end > v0 + 0.001 && sg.start < v1 - 0.001).map(sg => { const a = Math.max(sg.start, v0), b = Math.min(sg.end, v1); return `position:absolute;top:0;height:54px;left:${vpc(a)};width:${(b - a) / VL * 100}%;background:rgba(14,11,18,.62);border-left:1px solid #3DFFB088;border-right:1px solid #3DFFB088;pointer-events:none;z-index:4;`; }) : [],
-            pendStyle: pend && dur ? `position:absolute;top:0;height:54px;left:${vpc(pend.a)};width:${(pend.b-pend.a)/VL*100}%;background:${pend.chop?'rgba(255,51,102,.3)':'rgba(255,255,255,.28)'};border:1px solid ${pend.chop?'#FF3366':'#fff'};z-index:6;` : '',
+            pendStyle: pend && dur ? `position:absolute;top:0;height:54px;left:${vpc(pend.a)};width:${(pend.b-pend.a)/VL*100}%;background:${pend.chop?'rgba(255,51,102,.39)':'rgba(255,255,255,.28)'};border:1px solid ${pend.chop?'#FF3366':'#fff'};z-index:6;` : '',
             frameOn: !!frame,
-            frameStyle: frame && dur ? `position:absolute;top:0;height:54px;left:${vpc(frame.start)};width:${(frame.dur||0)/VL*100}%;background:rgba(110,139,255,.22);border:2px solid #6E8BFF;cursor:grab;z-index:7;touch-action:none;` : '',
+            frameStyle: frame && dur ? `position:absolute;top:0;height:54px;left:${vpc(frame.start)};width:${(frame.dur||0)/VL*100}%;background:rgba(110,139,255,.29);border:2px solid #6E8BFF;cursor:grab;z-index:7;touch-action:none;` : '',
             stripW: ([1,2.5,6,12][(((this.state.p3zoom||{})[s.id] || 1)) - 1] * 100) + '%',
             // marks per zoom level: 1×=100ms · 2×=50ms · 3×=20ms · 4×=10ms
             rulerStyle: dur ? (() => { const mi = [0.1,0.05,0.02,0.01][(((this.state.p3zoom||{})[s.id] || 1)) - 1]; return `position:relative;height:18px;border-top:1px solid var(--line);background-image:linear-gradient(to right,rgba(255,255,255,.45) 1px,transparent 1px);background-size:${mi/VL*100}% 6px;background-repeat:repeat-x;background-position:${(-(v0 % mi)) / VL * 100}% 0;`; })() : '',
@@ -11693,13 +12035,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
                 seqNote: q.blank ? '' : q.over ? 'over by ' + fmtMs(q.over) + ' — the end of the last clip hangs off and won’t play' : '✓ the clips fill the Shot Duration exactly — press the big ✓',
                 seqNoteStyle: 'font-weight:700;color:' + (q.blank ? '#FFB020' : q.over ? '#FF5C7A' : '#3DFFB0') + ';',
                 seqHint: q.blank ? (q.fill.length ? 'click the black block to put its length in the Frame box · drag a clip’s white edge into it to slow that clip down · drag the block (or ‹ ›) to move it' : 'click the black block to put the Shot Duration in the Frame box, then take clips — or check clips in the list above') : q.over ? 'drag any clip’s white edge into itself to speed it up until the row fits — or uncheck a clip' : '',
-                seqEndStyle: q.over ? 'position:absolute;top:0;bottom:0;left:' + pc(q.shotDur) + ';right:0;background:repeating-linear-gradient(45deg,rgba(255,51,102,.35),rgba(255,51,102,.35) 5px,rgba(14,11,18,.6) 5px,rgba(14,11,18,.6) 10px);border-left:2px solid #FF3366;pointer-events:none;z-index:3;' : 'display:none;',
+                seqEndStyle: q.over ? 'position:absolute;top:0;bottom:0;left:' + pc(q.shotDur) + ';right:0;background:repeating-linear-gradient(45deg,rgba(255,51,102,.45),rgba(255,51,102,.45) 5px,rgba(14,11,18,.6) 5px,rgba(14,11,18,.6) 10px);border-left:2px solid #FF3366;pointer-events:none;z-index:3;' : 'display:none;',
                 seqItems: q.items.map((it, k) => { const prev = q.items[k - 1], next = q.items[k + 1], isC = it.type === 'clip';
                   const base = 'position:absolute;top:2px;bottom:2px;box-sizing:border-box;left:' + pc(it.a) + ';width:' + pc(it.d) + ';border-radius:5px;overflow:hidden;';
                   return isC ? { isClip: true, isBlank: false, i: it.i, key: 'c' + it.i,
                       thKey: s.id + '|' + (thumbs.length && dur ? Math.min(thumbs.length - 1, Math.floor(it.sg.start / dur * thumbs.length)) : -1),
                       label: (it.i + 1) + ' · ' + fmtMs(it.d) + (Math.abs((it.sg.speed || 1) - 1) > 0.005 ? ' · ' + (it.sg.speed || 1).toFixed(2) + '×' : ''),
-                      style: base + 'cursor:pointer;background:#000;border:2px solid ' + (sel === it.i ? '#3DFFB0' : '#3DFFB055') + ';' + (sel === it.i ? 'box-shadow:inset 0 0 0 100px rgba(61,255,176,.38);' : ''),
+                      style: base + 'cursor:pointer;background:#000;border:2px solid ' + (sel === it.i ? '#3DFFB0' : '#3DFFB055') + ';' + (sel === it.i ? 'box-shadow:inset 0 0 0 100px rgba(61,255,176,.49);' : ''),
                       lHandle: !!(q.over || (q.blank && prev && prev.type === 'blank')), rHandle: !!(q.over || (q.blank && next && next.type === 'blank')),
                       lStyle: HND + 'left:0;border-radius:3px 0 0 3px;', rStyle: HND + 'right:0;border-radius:0 3px 3px 0;' }
                     : { isClip: false, isBlank: true, i: -1, key: 'blank', label: 'blank · ' + fmtMs(it.d), canL: q.bi > 0, canR: q.bi < q.fill.length,
@@ -11735,14 +12077,14 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           analyzed: !!res, analyzeLabel: busy ? 'Analyzing…' : (res ? '↻ Re-analyze' : '⚡ Analyze'),
           rms: res ? res.rms : '', zcr: res ? res.zcr : '', cent: res ? res.cent : '', shotType: res ? this._shotType(res.cent, res.rms, res.zcr) : '',
           densRating: res ? res.rating : '', densBand: res ? res.band : '', recs: res ? res.recs : [],
-          densStyle: res ? `flex:none;display:inline-flex;align-items:center;gap:4px;background:${dc}22;border:1px solid ${dc}66;color:${dc};border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;` : '',
+          densStyle: res ? `flex:none;display:inline-flex;align-items:center;gap:4px;background:${dc}30;border:1px solid ${dc}8F;color:${dc};border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;` : '',
           autoPromptLabel: autoBusy ? '✦ Generating…' : (prompt ? '↻ Regenerate prompt' : '✦ Auto-prompt'),
           p2title: ((this.state.p2mode||{})[s.id] === 'auto') ? 'Auto-Prompt' : 'Build Prompt Manually',
           p2titleColor: ((this.state.p2mode||{})[s.id] === 'auto') ? '#B77DFF' : 'var(--dim)',
           isManual: (this.state.p2mode||{})[s.id] !== 'auto', isAuto: (this.state.p2mode||{})[s.id] === 'auto',
           vfLabel: autoBusy ? '👁 Analyzing…' : '👁 Visual fill',
           manBtnStyle: `cursor:pointer;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;${(this.state.p2mode||{})[s.id] !== 'auto' ? 'background:linear-gradient(180deg,#FFFFFF,var(--accent,#FF4FA3) 55%,color-mix(in srgb,var(--accent,#FF4FA3) 80%,#000));color:#130F17;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.22),0 3px 10px rgba(0,0,0,.55),0 0 16px rgba(255,244,247,.22);border:1px solid var(--accent,#FF4FA3);' : 'background:var(--panel2);color:var(--soft);border:1px solid var(--line);'}`,
-          autoBtnStyle: `cursor:pointer;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;${(this.state.p2mode||{})[s.id] === 'auto' ? 'background:#B77DFF;color:#130F17;border:1px solid #B77DFF;' : 'background:rgba(183,125,255,.14);color:#B77DFF;border:1px solid #B77DFF66;'}`,
+          autoBtnStyle: `cursor:pointer;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;${(this.state.p2mode||{})[s.id] === 'auto' ? 'background:#B77DFF;color:#130F17;border:1px solid #B77DFF;' : 'background:rgba(183,125,255,.18);color:#B77DFF;border:1px solid #B77DFF66;'}`,
           pGenre: s.pGenre || '', pMood: s.pMood || '', pCriteria: s.pCriteria || '',
           fill1Label: (this.state.p2fill || {})[s.id + ':1'] ? '◌ Filling…' : ((s.refs || []).length ? '✦ Auto subject & style from the still' : '✦ Auto subject & style'),
           fill2Label: (this.state.p2fill || {})[s.id + ':2'] ? '◌ Filling…' : '✦ Auto-fill song details',

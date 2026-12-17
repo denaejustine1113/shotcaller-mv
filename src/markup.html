@@ -2,6 +2,8 @@
 <html><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShotCaller MV — music video shot list planner</title>
+<link rel="canonical" href="https://shotcallermv.com/">
 <script src="15cc4a89-444c-4460-a8f4-212c94521dc5"></script>
 </head>
 <body>
@@ -287,7 +289,7 @@ html, body { margin: 0; padding: 0; }
 body { background: #130F17; }
 ::selection { background: var(--accent,#FF4FA3); color: #130F17; }
 input, button, select, textarea { font-family: inherit; }
-input::placeholder, textarea::placeholder { color: #75687D; }
+input::placeholder, textarea::placeholder { color: #8B7E93; }
 textarea { resize: vertical; }
 a { color: var(--accent,#FF4FA3); text-decoration: none; }
 a:hover { color: #ffffff; }
@@ -295,8 +297,11 @@ a:hover { color: #ffffff; }
 ::-webkit-scrollbar-track { background: #0E0B12; }
 ::-webkit-scrollbar-thumb { background: #40344A; border-radius: 6px; }
 ::-webkit-scrollbar-thumb:hover { background: #40344A; }
+/* Neon boost (Denae 2026-12-15): lifts saturation and contrast across the whole app, canvases included. On the root element a filter keeps position:fixed popups on the viewport. Print stays true-colour. */
+html{filter:saturate(1.22) contrast(1.06) brightness(1.03);}
+@media print{html{filter:none;}}
 @keyframes mvpblinkwave { 0%,100% { box-shadow:0 0 0 0 rgba(255,244,247,0); filter:brightness(1); } 50% { box-shadow:0 0 0 2px rgba(255,244,247,.9); filter:brightness(1.8); } }
-@keyframes mvpblinkred { 0%,100% { background: transparent; } 50% { background: rgba(255,51,102,.16); } }
+@keyframes mvpblinkred { 0%,100% { background: transparent; } 50% { background: rgba(255,51,102,.21); } }
 @keyframes mvpspin { to { transform: rotate(360deg); } }
 @keyframes mvppulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
 input[type=range]{ -webkit-appearance:none; appearance:none; height:4px; border-radius:4px; background:#40344A; cursor:pointer; }
@@ -310,7 +315,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
 </style>
 </helmet>
 
-<div class="app-screen" style="--bg: #130F17; --panel: #1A1520; --panel2: #211A28; --line: #33293C; --soft: #BFB0C4; --dim: #93859A; --txt: #F3EBF4; --accent: {{ accent }}; --coral: #FFB020; min-height: 100vh; background: var(--bg); color: var(--txt); font-family: 'Space Grotesk',sans-serif; -webkit-font-smoothing: antialiased; width: 100%; zoom: 1.1;">
+<div class="app-screen" style="--bg: #130F17; --panel: #1A1520; --panel2: #211A28; --line: #3D314A; --soft: #D3C6D8; --dim: #AA9DB0; --txt: #F3EBF4; --accent: {{ accent }}; --coral: #FFB020; min-height: 100vh; background: var(--bg); color: var(--txt); font-family: 'Space Grotesk',sans-serif; -webkit-font-smoothing: antialiased; width: 100%; zoom: 1.1;">
 
   
 
@@ -318,7 +323,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
 
   <header style="position:relative;z-index:40;display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:12px 20px;background:rgba(19,15,23,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);">
     <div style="display:flex;align-items:center;gap:10px;">
-      <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4NDUgMTIyIiB3aWR0aD0iODQ1IiBoZWlnaHQ9IjEyMiI+PGc+PHJlY3QgeD0iNiIgeT0iNDMuOSIgd2lkdGg9Ijg2IiBoZWlnaHQ9IjY4LjEiIHJ4PSI2IiBmaWxsPSIjRjNFQkY0Ii8+PHJlY3QgeD0iNiIgeT0iNDMuOSIgd2lkdGg9Ijg2IiBoZWlnaHQ9IjE0IiBmaWxsPSIjRkY0RkEzIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNiwzOS45KSByb3RhdGUoLTE2KSI+PHJlY3QgeD0iMCIgeT0iLTE2IiB3aWR0aD0iODYiIGhlaWdodD0iMTYiIHJ4PSIzIiBmaWxsPSIjRjNFQkY0Ii8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCwtMTYpIj48Y2xpcFBhdGggaWQ9InN0Ij48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iODYiIGhlaWdodD0iMTYiIHJ4PSIzIi8+PC9jbGlwUGF0aD48ZyBjbGlwLXBhdGg9InVybCgjc3QpIj48cG9seWdvbiBwb2ludHM9IjYsMCAxOCwwIDEwLDE2IC0yLDE2IiBmaWxsPSIjRkY0RkEzIi8+PHBvbHlnb24gcG9pbnRzPSIyOCwwIDQwLDAgMzIsMTYgMjAsMTYiIGZpbGw9IiMxMzBGMTciLz48cG9seWdvbiBwb2ludHM9IjUwLDAgNjIsMCA1NCwxNiA0MiwxNiIgZmlsbD0iI0ZGNEZBMyIvPjxwb2x5Z29uIHBvaW50cz0iNzIsMCA4NCwwIDc2LDE2IDY0LDE2IiBmaWxsPSIjMTMwRjE3Ii8+PHBvbHlnb24gcG9pbnRzPSI5NCwwIDEwNiwwIDk4LDE2IDg2LDE2IiBmaWxsPSIjRkY0RkEzIi8+PC9nPjwvZz48L2c+PGNpcmNsZSBjeD0iMjAiIGN5PSI3NS45IiByPSI2IiBmaWxsPSIjRkY0RkEzIi8+PC9nPjxwYXRoIGQ9Ik0xNDAuODc1IDExMi45Mzc1UTEyNi43NTM5MDYyNSAxMTIuOTM3NSAxMjEuOTE5OTIxODc1IDEwNS45MDYyNVExMTcuMDg1OTM3NSA5OC44NzUgMTIwLjE1NjI1IDgzLjUyMzQzNzVMMTIyLjE3MTg3NSA3My40NDUzMTI1SDE0Mi41NjI1TDEzOS45ODQzNzUgODYuMzM1OTM3NVExMzkuMjY5NTMxMjUgODkuOTEwMTU2MjUgMTM5Ljk0OTIxODc1IDkxLjkzMTY0MDYyNVExNDAuNjI4OTA2MjUgOTMuOTUzMTI1IDE0My4zMjQyMTg3NSA5My45NTMxMjVRMTQ2LjEzNjcxODc1IDkzLjk1MzEyNSAxNDcuNTQ4ODI4MTI1IDkyLjMxMjVRMTQ4Ljk2MDkzNzUgOTAuNjcxODc1IDE0OS43MTA5Mzc1IDg2LjkyMTg3NVExNTAuNjYwMTU2MjUgODIuMTc1NzgxMjUgMTUwLjM2MTMyODEyNSA3OC45ODI0MjE4NzVRMTUwLjA2MjUgNzUuNzg5MDYyNSAxNDguMzI4MTI1IDcyLjg4ODY3MTg3NVExNDYuNTkzNzUgNjkuOTg4MjgxMjUgMTQzLjI2NTYyNSA2Ni4xMjEwOTM3NUwxMzUuNzY1NjI1IDU3LjMzMjAzMTI1UTEyNy4zNTE1NjI1IDQ3LjU0Njg3NSAxMjkuODcxMDkzNzUgMzQuOTQ5MjE4NzVRMTMyLjUwNzgxMjUgMjEuNzY1NjI1IDE0MC4wMTM2NzE4NzUgMTQuODUxNTYyNVExNDcuNTE5NTMxMjUgNy45Mzc1IDE1OS4xMjEwOTM3NSA3LjkzNzVRMTczLjMwMDc4MTI1IDcuOTM3NSAxNzcuNzM2MzI4MTI1IDE1LjQ5NjA5Mzc1UTE4Mi4xNzE4NzUgMjMuMDU0Njg3NSAxNzkuMDg5ODQzNzUgMzguNDY0ODQzNzVIMTU4LjExMzI4MTI1TDE1OS41MzEyNSAzMS4zNzVRMTU5Ljk1MzEyNSAyOS4yNjU2MjUgMTU4Ljk4NjMyODEyNSAyOC4wOTM3NVExNTguMDE5NTMxMjUgMjYuOTIxODc1IDE1NS45Njg3NSAyNi45MjE4NzVRMTUzLjUwNzgxMjUgMjYuOTIxODc1IDE1Mi4wODk4NDM3NSAyOC4yOTg4MjgxMjVRMTUwLjY3MTg3NSAyOS42NzU3ODEyNSAxNTAuMjM4MjgxMjUgMzEuODQzNzVRMTQ5LjgwNDY4NzUgMzQuMDExNzE4NzUgMTUwLjQ3MjY1NjI1IDM2LjUzMTI1UTE1MS4xNDA2MjUgMzkuMDUwNzgxMjUgMTUzLjk0MTQwNjI1IDQyLjMzMjAzMTI1TDE2My41NTA3ODEyNSA1My43NTc4MTI1UTE2Ni40NDUzMTI1IDU3LjE1NjI1IDE2OC42Nzc3MzQzNzUgNjAuOTM1NTQ2ODc1UTE3MC45MTAxNTYyNSA2NC43MTQ4NDM3NSAxNzEuNzI0NjA5Mzc1IDY5LjcyNDYwOTM3NVExNzIuNTM5MDYyNSA3NC43MzQzNzUgMTcxLjA5NzY1NjI1IDgxLjk0MTQwNjI1UTE2OC4xOTE0MDYyNSA5Ni40NzI2NTYyNSAxNjEuMTgzNTkzNzUgMTA0LjcwNTA3ODEyNVExNTQuMTc1NzgxMjUgMTEyLjkzNzUgMTQwLjg3NSAxMTIuOTM3NVoiIGZpbGw9IiNGM0VCRjQiLz48cGF0aCBkPSJNMTczLjE0MTQwNjI1IDExMi4wIDE5My43NjY0MDYyNSA4Ljg3NUgyMTQuMjc0MjE4NzVMMjA2LjkwMzEyNSA0NS43MzA0Njg3NUgyMTYuNjI5Njg3NUwyMjQuMDAwNzgxMjUgOC44NzVIMjQ0LjUwODU5Mzc1TDIyMy44ODM1OTM3NSAxMTIuMEgyMDMuMzc1NzgxMjVMMjEyLjcyNzM0Mzc1IDY1LjI0MjE4NzVIMjAzLjAwMDc4MTI1TDE5My42NDkyMTg3NSAxMTIuMFoiIGZpbGw9IiNGM0VCRjQiLz48cGF0aCBkPSJNMjU4LjY0NjA5Mzc1IDExMi45Mzc1UTI0Ni4yODI4MTI0OTk5OTk5OCAxMTIuOTM3NSAyNDEuMjQzNzQ5OTk5OTk5OTggMTA1LjQ2Njc5Njg3NVEyMzYuMjA0Njg3NDk5OTk5OTggOTcuOTk2MDkzNzUgMjM5LjAyODkwNjI0OTk5OTk4IDgzLjg3NUwyNDguODI1NzgxMjQ5OTk5OTggMzQuODkwNjI1UTI1MS40NzQyMTg3NDk5OTk5OCAyMS42NDg0Mzc1IDI1OS4zMTk5MjE4NzUgMTQuNzkyOTY4NzVRMjY3LjE2NTYyNSA3LjkzNzUgMjc5LjY0NjA5Mzc1IDcuOTM3NVEyOTIuMTI2NTYyNSA3LjkzNzUgMjk3LjIzMDA3ODEyNSAxNC43OTI5Njg3NVEzMDIuMzMzNTkzNzUgMjEuNjQ4NDM3NSAyOTkuNjg1MTU2MjUgMzQuODkwNjI1TDI4OS44ODgyODEyNSA4My44NzVRMjg3LjA2NDA2MjUgOTcuOTk2MDkzNzUgMjc5LjAzNjcxODc1IDEwNS40NjY3OTY4NzVRMjcxLjAwOTM3NSAxMTIuOTM3NSAyNTguNjQ2MDkzNzUgMTEyLjkzNzVaTTI2Mi42MTg3NSA5My45NTMxMjVRMjY3LjMwNjI1IDkzLjk1MzEyNSAyNjkuMTIyNjU2MjUgODQuODcxMDkzNzVMMjc5LjE4OTA2MjUgMzQuNTM5MDYyNVEyODAuNzEyNSAyNi45MjE4NzUgMjc2LjE0MjE4NzUgMjYuOTIxODc1UTI3MC45ODU5Mzc1IDI2LjkyMTg3NSAyNjkuNDI3MzQzNzUgMzQuNzE0ODQzNzVMMjU5LjM3MjY1NjI1IDg0Ljk4ODI4MTI1UTI1OC40MTE3MTg3NSA4OS43OTI5Njg3NSAyNTkuMTY3NTc4MTI1IDkxLjg3MzA0Njg3NVEyNTkuOTIzNDM3NSA5My45NTMxMjUgMjYyLjYxODc1IDkzLjk1MzEyNVoiIGZpbGw9IiNGM0VCRjQiLz48cGF0aCBkPSJNMzAyLjYzMTI0OTk5OTk5OTk3IDExMi4wIDMxOS4yOTUzMTI0OTk5OTk5NyAyOC42Nzk2ODc1SDMwNy4wNDkyMTg3NDk5OTk5N0wzMTEuMDEwMTU2MjQ5OTk5OTcgOC44NzVIMzU2LjEyNzM0Mzc0OTk5OTk3TDM1Mi4xNjY0MDYyNDk5OTk5NyAyOC42Nzk2ODc1SDMzOS45MjAzMTI0OTk5OTk5N0wzMjMuMjU2MjQ5OTk5OTk5OTcgMTEyLjBaIiBmaWxsPSIjRjNFQkY0Ii8+PHBhdGggZD0iTTM2Ni4yODA0Njg3NDk5OTk5NSAxMTIuOTM3NVEzNTUuMDg5MDYyNDk5OTk5OTUgMTEyLjkzNzUgMzQ5LjY1NzQyMTg3NDk5OTk1IDEwNS45NjQ4NDM3NVEzNDQuMjI1NzgxMjQ5OTk5OTUgOTguOTkyMTg3NSAzNDYuNzMzNTkzNzQ5OTk5OTUgODYuNDUzMTI1TDM1Ni4yNDkyMTg3NDk5OTk5NSAzOC44NzVRMzU5LjI0OTIxODc0OTk5OTk1IDIzLjg3NSAzNjYuNzkwMjM0Mzc0OTk5OTUgMTUuOTA2MjVRMzc0LjMzMTI0OTk5OTk5OTk1IDcuOTM3NSAzODcuNzQ5MjE4NzQ5OTk5OTUgNy45Mzc1UTM5NS4wNzM0Mzc0OTk5OTk5NSA3LjkzNzUgNDAwLjI0NzI2NTYyNDk5OTk1IDEwLjYzMjgxMjVRNDA1LjQyMTA5Mzc0OTk5OTk1IDEzLjMyODEyNSA0MDcuNjMwMDc4MTI0OTk5OTUgMTguNjg5NDUzMTI1UTQwOS44MzkwNjI0OTk5OTk5NSAyNC4wNTA3ODEyNSA0MDguMjEwMTU2MjQ5OTk5OTUgMzIuMTk1MzEyNUw0MDQuNjQ3NjU2MjQ5OTk5OTUgNTAuMDA3ODEyNUgzODQuMTM5ODQzNzQ5OTk5OTVMMzg3LjE4NjcxODc0OTk5OTk1IDM0Ljc3MzQzNzVRMzg4LjExMjQ5OTk5OTk5OTk1IDMwLjE0NDUzMTI1IDM4Ny4yNjI4OTA2MjQ5OTk5NSAyOC41MzMyMDMxMjVRMzg2LjQxMzI4MTI0OTk5OTk1IDI2LjkyMTg3NSAzODMuOTUyMzQzNzQ5OTk5OTUgMjYuOTIxODc1UTM4MS4wODEyNDk5OTk5OTk5NSAyNi45MjE4NzUgMzc5LjY2OTE0MDYyNDk5OTk1IDI5LjAwMTk1MzEyNVEzNzguMjU3MDMxMjQ5OTk5OTUgMzEuMDgyMDMxMjUgMzc3LjU2NTYyNDk5OTk5OTk1IDM0LjUzOTA2MjVMMzY3LjI0MTQwNjI0OTk5OTk1IDg2LjE2MDE1NjI1UTM2Ni4zODU5Mzc0OTk5OTk5NSA5MC40Mzc1IDM2Ny4yOTQxNDA2MjQ5OTk5NSA5Mi4xOTUzMTI1UTM2OC4yMDIzNDM3NDk5OTk5NSA5My45NTMxMjUgMzcwLjU0NjA5Mzc0OTk5OTk1IDkzLjk1MzEyNVEzNzMuMTgyODEyNDk5OTk5OTUgOTMuOTUzMTI1IDM3NC43MDAzOTA2MjQ5OTk5NSA5MS43ODUxNTYyNVEzNzYuMjE3OTY4NzQ5OTk5OTUgODkuNjE3MTg3NSAzNzYuOTA5Mzc0OTk5OTk5OTUgODYuMTYwMTU2MjVMMzgwLjYyNDIxODc0OTk5OTk1IDY3LjU4NTkzNzVINDAxLjM2NjQwNjI0OTk5OTk1TDM5Ny40NjQwNjI0OTk5OTk5NSA4Ny4wOTc2NTYyNVEzOTQuNzQ1MzEyNDk5OTk5OTUgMTAwLjY5MTQwNjI1IDM4Ni42NjUyMzQzNzQ5OTk5NSAxMDYuODE0NDUzMTI1UTM3OC41ODUxNTYyNDk5OTk5NSAxMTIuOTM3NSAzNjYuMjgwNDY4NzQ5OTk5OTUgMTEyLjkzNzVaIiBmaWxsPSIjRkY0RkEzIi8+PHBhdGggZD0iTTM5Ny43MjY1NjI0OTk5OTk5NCAxMTIuMCA0MjguMzEyNDk5OTk5OTk5OTQgOC44NzVINDYzLjI5Mjk2ODc0OTk5OTk0TDQ1Mi40NTMxMjQ5OTk5OTk5NCAxMTIuMEg0MzIuOTQxNDA2MjQ5OTk5OTRMNDM0LjgwNDY4NzQ5OTk5OTk0IDk1LjM1OTM3NUg0MjIuMzgyODEyNDk5OTk5OTRMNDE3Ljc2NTYyNDk5OTk5OTk0IDExMi4wWk00MjcuMTQwNjI0OTk5OTk5OTQgNzguODk0NTMxMjVINDM2LjUxNTYyNDk5OTk5OTk0TDQ0Mi40OTIxODc0OTk5OTk5NCAyNi40NTMxMjVINDQxLjU1NDY4NzQ5OTk5OTk0WiIgZmlsbD0iI0ZGNEZBMyIvPjxwYXRoIGQ9Ik00NTkuOTgxMjQ5OTk5OTk5OTMgMTEyLjAgNDgwLjYwNjI0OTk5OTk5OTkzIDguODc1SDUwMS4yMzEyNDk5OTk5OTk5M0w0ODQuMTIxODc0OTk5OTk5OTMgOTQuNDIxODc1SDUwNS4zMzI4MTI0OTk5OTk5M0w1MDEuODE3MTg3NDk5OTk5OTMgMTEyLjBaIiBmaWxsPSIjRkY0RkEzIi8+PHBhdGggZD0iTTUwOC44NzY1NjI0OTk5OTk5IDExMi4wIDUyOS41MDE1NjI0OTk5OTk5IDguODc1SDU1MC4xMjY1NjI0OTk5OTk5TDUzMy4wMTcxODc0OTk5OTk5IDk0LjQyMTg3NUg1NTQuMjI4MTI0OTk5OTk5OUw1NTAuNzEyNDk5OTk5OTk5OSAxMTIuMFoiIGZpbGw9IiNGRjRGQTMiLz48cGF0aCBkPSJNNTU3Ljc3MTg3NDk5OTk5OTkgMTEyLjAgNTc4LjM5Njg3NDk5OTk5OTkgOC44NzVINjE5LjY0Njg3NDk5OTk5OTlMNjE1LjY2MjQ5OTk5OTk5OTkgMjguNzk2ODc1SDU5NS4zODkwNjI0OTk5OTk5TDU5MS4zNjk1MzEyNDk5OTk5IDQ4Ljg5NDUzMTI1SDYxMC44MjI2NTYyNDk5OTk5TDYwNi45NDM3NDk5OTk5OTk5IDY4LjI4OTA2MjVINTg3LjQ5MDYyNDk5OTk5OTlMNTgyLjc2Nzk2ODc0OTk5OTkgOTEuOTAyMzQzNzVINjA0LjM4OTA2MjQ5OTk5OTlMNjAwLjM2OTUzMTI0OTk5OTkgMTEyLjBaIiBmaWxsPSIjRkY0RkEzIi8+PHBhdGggZD0iTTYwOC4zNjY0MDYyNSAxMTIuMCA2MjguOTkxNDA2MjUgOC44NzVINjYwLjYzMjAzMTI1UTY2OC41NDIxODc1IDguODc1IDY3MS44NjQ0NTMxMjUgMTIuNDc4NTE1NjI1UTY3NS4xODY3MTg3NSAxNi4wODIwMzEyNSA2NzUuMjY4NzUgMjIuNTU2NjQwNjI1UTY3NS4zNTA3ODEyNSAyOS4wMzEyNSA2NzMuNjA0Njg3NSAzNy43NjE3MTg3NVE2NzEuOTE3MTg3NSA0Ni4xOTkyMTg3NSA2NjguNzcwNzAzMTI1IDUxLjIzODI4MTI1UTY2NS42MjQyMTg3NSA1Ni4yNzczNDM3NSA2NTkuMzE5NTMxMjUgNTguMjEwOTM3NVE2NjMuOTgzNTkzNzUgNTkuMjA3MDMxMjUgNjY1LjE3ODkwNjI1IDYzLjA0NDkyMTg3NVE2NjYuMzc0MjE4NzUgNjYuODgyODEyNSA2NjUuMTU1NDY4NzUgNzIuOTc2NTYyNUw2NTcuMzUwNzgxMjUgMTEyLjBINjM3LjAxODc1TDY0NS4wOTI5Njg3NSA3MS42Mjg5MDYyNVE2NDUuOTk1MzEyNSA2Ny4xMTcxODc1IDY0NC4zNjY0MDYyNSA2Ni4wMzMyMDMxMjVRNjQyLjczNzUgNjQuOTQ5MjE4NzUgNjM4LjYzNTkzNzUgNjQuOTQ5MjE4NzVMNjI5LjIyNTc4MTI1IDExMi4wWk02NDIuMzI3MzQzNzUgNDcuMDc4MTI1SDY0Ny4zMDc4MTI1UTY1MS41ODUxNTYyNSA0Ny4wNzgxMjUgNjUzLjQ0ODQzNzUgMzcuNzYxNzE4NzVRNjU0LjY1NTQ2ODc1IDMxLjcyNjU2MjUgNjU0LjA5Mjk2ODc1IDI5Ljg1MTU2MjVRNjUzLjUzMDQ2ODc1IDI3Ljk3NjU2MjUgNjUwLjk1MjM0Mzc1IDI3Ljk3NjU2MjVINjQ2LjE0NzY1NjI1WiIgZmlsbD0iI0ZGNEZBMyIvPjxwYXRoIGQ9Ik02ODQuNjEgMTEyIDcwNi40NSA4SDczOC4xMkw3MzMuNTUgNzEuNEw3NTUuNTUgOEg3ODcuNTJMNzY1LjY4IDExMkg3NDYuNjVMNzYyLjM5IDM3LjA3TDczNC43MiAxMTJINzE2LjA1TDcxOS4xMyAzNy4wN0w3MDMuNCAxMTJaIE03ODYuNDcgMTEyIDc5NS41IDcuOTRIODE1LjNMODA4LjA1IDc4LjczTDgyOS43MiA3Ljk0SDg0OS41MUw4MTQuODQgMTEyWiIgZmlsbD0iI0YzRUJGNCIvPjwvc3ZnPg==" alt="ShotCaller MV" title="ShotCaller MV" draggable="false" style="height:36px;width:auto;display:block;flex:none;user-select:none;">
+      <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MDQgMTIyIiB3aWR0aD0iODA0IiBoZWlnaHQ9IjEyMiI+PGc+PHJlY3QgeD0iNiIgeT0iNDMuOSIgd2lkdGg9Ijg2IiBoZWlnaHQ9IjY4LjEiIHJ4PSI2IiBmaWxsPSIjRjNFQkY0Ii8+PHJlY3QgeD0iNiIgeT0iNDMuOSIgd2lkdGg9Ijg2IiBoZWlnaHQ9IjE0IiBmaWxsPSIjRkY0RkEzIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNiwzOS45KSByb3RhdGUoLTE2KSI+PHJlY3QgeD0iMCIgeT0iLTE2IiB3aWR0aD0iODYiIGhlaWdodD0iMTYiIHJ4PSIzIiBmaWxsPSIjRjNFQkY0Ii8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCwtMTYpIj48Y2xpcFBhdGggaWQ9InN0Ij48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iODYiIGhlaWdodD0iMTYiIHJ4PSIzIi8+PC9jbGlwUGF0aD48ZyBjbGlwLXBhdGg9InVybCgjc3QpIj48cG9seWdvbiBwb2ludHM9IjYsMCAxOCwwIDEwLDE2IC0yLDE2IiBmaWxsPSIjRkY0RkEzIi8+PHBvbHlnb24gcG9pbnRzPSIyOCwwIDQwLDAgMzIsMTYgMjAsMTYiIGZpbGw9IiMxMzBGMTciLz48cG9seWdvbiBwb2ludHM9IjUwLDAgNjIsMCA1NCwxNiA0MiwxNiIgZmlsbD0iI0ZGNEZBMyIvPjxwb2x5Z29uIHBvaW50cz0iNzIsMCA4NCwwIDc2LDE2IDY0LDE2IiBmaWxsPSIjMTMwRjE3Ii8+PHBvbHlnb24gcG9pbnRzPSI5NCwwIDEwNiwwIDk4LDE2IDg2LDE2IiBmaWxsPSIjRkY0RkEzIi8+PC9nPjwvZz48L2c+PGNpcmNsZSBjeD0iMjAiIGN5PSI3NS45IiByPSI2IiBmaWxsPSIjRkY0RkEzIi8+PC9nPjxwYXRoIGQ9Ik0xNTAuODMwNjM2MzYzNjM2MzYgMTEyLjkzNjM2MzYzNjM2MzY0UTEzNi43MjY2NTkwOTA5MDkxIDExMi45MzYzNjM2MzYzNjM2NCAxMzEuOTY4NzYxMzYzNjM2MzYgMTA1LjkxMzYzNjM2MzYzNjM2UTEyNy4yMTA4NjM2MzYzNjM2NCA5OC44OTA5MDkwOTA5MDkwOSAxMzAuNDMwNzg0MDkwOTA5MSA4My41NTc5NTQ1NDU0NTQ1NUwxMzIuNTQ0NjI1IDczLjQ5MjA0NTQ1NDU0NTQ2SDE1Mi45MTA1MzQwOTA5MDkxTDE1MC4yMDY3ODQwOTA5MDkwOCA4Ni4zNjcwNDU0NTQ1NDU0NlExNDkuNDU3MTA3OTU0NTQ1NDUgODkuOTM2OTMxODE4MTgxODIgMTUwLjExNTc4MTI1IDkxLjk1NTk2NTkwOTA5MDlRMTUwLjc3NDQ1NDU0NTQ1NDU1IDkzLjk3NSAxNTMuNDY2NSA5My45NzVRMTU2LjI3NTU5MDkwOTA5MDkgOTMuOTc1IDE1Ny43MDIzNzUwMDAwMDAwMiA5Mi4zMzYzNjM2MzYzNjM2M1ExNTkuMTI5MTU5MDkwOTA5MSA5MC42OTc3MjcyNzI3MjcyNiAxNTkuOTE1NzA0NTQ1NDU0NTYgODYuOTUyMjcyNzI3MjcyNzNRMTYwLjkxMTE3NjEzNjM2MzYyIDgyLjIxMTkzMTgxODE4MTgyIDE2MC42NDQ2MDUxMTM2MzYzNyA3OS4wMjI0NDMxODE4MTgxOFExNjAuMzc4MDM0MDkwOTA5MSA3NS44MzI5NTQ1NDU0NTQ1NCAxNTguNjc0NzMwMTEzNjM2MzcgNzIuOTM2MDc5NTQ1NDU0NTNRMTU2Ljk3MTQyNjEzNjM2MzYyIDcwLjAzOTIwNDU0NTQ1NDU0IDE1My42ODU5NjAyMjcyNzI3MiA2Ni4xNzY3MDQ1NDU0NTQ1NEwxNDYuMjgyODM1MjI3MjcyNzMgNTcuMzk4Mjk1NDU0NTQ1NDU1UTEzNy45NzY3MDQ1NDU0NTQ1NCA0Ny42MjUgMTQwLjYxOTAwNTY4MTgxODE4IDM1LjA0MjYxMzYzNjM2MzY0UTE0My4zODQyMDQ1NDU0NTQ1NCAyMS44NzUgMTUwLjk1MDAyMjcyNzI3MjcgMTQuOTY5MzE4MTgxODE4MTgxUTE1OC41MTU4NDA5MDkwOTA5IDguMDYzNjM2MzYzNjM2MzYzIDE3MC4xMDMzNDA5MDkwOTA5MiA4LjA2MzYzNjM2MzYzNjM2M1ExODQuMjY1ODQwOTA5MDkwOSA4LjA2MzYzNjM2MzYzNjM2MyAxODguNjIwNTE3MDQ1NDU0NTYgMTUuNjEzMDY4MTgxODE4MTc4UTE5Mi45NzUxOTMxODE4MTgxOCAyMy4xNjI0OTk5OTk5OTk5OTQgMTg5Ljc0Mjk4Mjk1NDU0NTQ1IDM4LjU1Mzk3NzI3MjcyNzI2NkgxNjguNzkxODQ2NTkwOTA5MUwxNzAuMjc4OTA5MDkwOTA5MSAzMS40NzI3MjcyNzI3MjcyN1ExNzAuNzIxMzQwOTA5MDkwOSAyOS4zNjU5MDkwOTA5MDkwODUgMTY5Ljc2NzQyMDQ1NDU0NTQ2IDI4LjE5NTQ1NDU0NTQ1NDUzOFExNjguODEzNSAyNy4wMjQ5OTk5OTk5OTk5OSAxNjYuNzY1MjA0NTQ1NDU0NTQgMjcuMDI0OTk5OTk5OTk5OTlRMTY0LjMwNzI1IDI3LjAyNDk5OTk5OTk5OTk5IDE2Mi44NzcyNDcxNTkwOTA5MyAyOC40MDAyODQwOTA5MDkwODJRMTYxLjQ0NzI0NDMxODE4MTgyIDI5Ljc3NTU2ODE4MTgxODE3MyAxNjAuOTkyNTIyNzI3MjcyNzMgMzEuOTQwOTA5MDkwOTA5MDg4UTE2MC41Mzc4MDExMzYzNjM2NCAzNC4xMDYyNSAxNjEuMTc5Nzk1NDU0NTQ1NDYgMzYuNjIyNzI3MjcyNzI3Mjc1UTE2MS44MjE3ODk3NzI3MjcyNyAzOS4xMzkyMDQ1NDU0NTQ1NSAxNjQuNTg2NDAzNDA5MDkwOSA0Mi40MTY0NzcyNzI3MjcyNkwxNzQuMDcwMDExMzYzNjM2MzUgNTMuODI4NDA5MDkwOTA5MDlRMTc2LjkyNzA5MDkwOTA5MDkgNTcuMjIyNzI3MjcyNzI3MjcgMTc5LjExOTA1OTY1OTA5MDkgNjAuOTk3NDQzMTgxODE4MTg0UTE4MS4zMTEwMjg0MDkwOTA5IDY0Ljc3MjE1OTA5MDkwOTEgMTgyLjA3NDQ1NzM4NjM2MzYzIDY5Ljc3NTg1MjI3MjcyNzI4UTE4Mi44Mzc4ODYzNjM2MzYzNiA3NC43Nzk1NDU0NTQ1NDU0NiAxODEuMzI2MjQ0MzE4MTgxOCA4MS45Nzc4NDA5MDkwOTA5UTE3OC4yNzgzODA2ODE4MTgyIDk2LjQ5MTQ3NzI3MjcyNzI3IDE3MS4xOTY4MzgwNjgxODE4MiAxMDQuNzEzOTIwNDU0NTQ1NDRRMTY0LjExNTI5NTQ1NDU0NTQ1IDExMi45MzYzNjM2MzYzNjM2NCAxNTAuODMwNjM2MzYzNjM2MzYgMTEyLjkzNjM2MzYzNjM2MzY0WiBNMTgzLjUxNzYxMzYzNjM2MzY1IDExMi4wIDIwNS4xNDc2MTM2MzYzNjM2NCA5LjBIMjI2LjY4Mzk3NzI3MjcyNzI4TDIyMS42NTc0NjAyMjcyNzI3NCAzMi45MzU3OTU0NTQ1NDU0NTZRMjI0LjM4Njk2MDIyNzI3Mjc0IDI4LjAxOTg4NjM2MzYzNjM2IDIyOC4zOTYwNTk2NTkwOTA5IDI1LjY0OTcxNTkwOTA5MDkwOFEyMzIuNDA1MTU5MDkwOTA5MDggMjMuMjc5NTQ1NDU0NTQ1NDU2IDIzNy4wODY5NzcyNzI3MjcyNyAyMy4yNzk1NDU0NTQ1NDU0NTZRMjQ2LjIxNjUyMjcyNzI3MjcyIDIzLjI3OTU0NTQ1NDU0NTQ1NiAyNDkuMTY3MjM4NjM2MzYzNjMgMjkuMDE0NzcyNzI3MjcyNzI4UTI1Mi4xMTc5NTQ1NDU0NTQ1NSAzNC43NSAyNTAuMDkwMTQyMDQ1NDU0NTcgNDQuNDA2MjVMMjM1Ljg5NTQ1NDU0NTQ1NDU2IDExMi4wSDIxNC43MTAyMjcyNzI3MjcyOEwyMjguNjIyMjUgNDUuNzUyMjcyNzI3MjcyNzI1UTIyOS4yMjQ0NDg4NjM2MzYzOCA0Mi44ODQ2NTkwOTA5MDkwOCAyMjguNDA1NzE1OTA5MDkwOTMgNDEuMDcwNDU0NTQ1NDU0NTRRMjI3LjU4Njk4Mjk1NDU0NTQ4IDM5LjI1NjI0OTk5OTk5OTk5NCAyMjUuMDExOTgyOTU0NTQ1NDYgMzkuMjU2MjQ5OTk5OTk5OTk0UTIyMi44NDY2NDIwNDU0NTQ1NiAzOS4yNTYyNDk5OTk5OTk5OTQgMjIxLjE5NTEzMDY4MTgxODE3IDQxLjEyODk3NzI3MjcyNzI3UTIxOS41NDM2MTkzMTgxODE4IDQzLjAwMTcwNDU0NTQ1NDU0NCAyMTkuMDAyODY5MzE4MTgxOCA0NS41NzY3MDQ1NDU0NTQ1NUwyMDUuMDUzOTc3MjcyNzI3MjggMTEyLjBaIE0yNzEuNDA3OTA5MDkwOTA5MSAxMTIuOTM2MzYzNjM2MzYzNjRRMjQ1LjE4OTcyNzI3MjcyNzI4IDExMi45MzYzNjM2MzYzNjM2NCAyNTAuOTA0NDcxNTkwOTA5MDggODUuNzIzMjk1NDU0NTQ1NDVMMjU4LjMwMjkxNDc3MjcyNzI2IDUwLjQ5MjYxMzYzNjM2MzYzNlEyNjAuOTA4MzQ2NTkwOTA5MSAzOC4wODU3OTU0NTQ1NDU0NSAyNjkuNDI3MjA3Mzg2MzYzNjUgMzAuNjgyNjcwNDU0NTQ1NDUyUTI3Ny45NDYwNjgxODE4MTgyIDIzLjI3OTU0NTQ1NDU0NTQ1NiAyOTAuMjM1ODQwOTA5MDkwOTQgMjMuMjc5NTQ1NDU0NTQ1NDU2UTMwMi41ODQxMzYzNjM2MzY0IDIzLjI3OTU0NTQ1NDU0NTQ1NiAzMDcuOTkzNjg0NjU5MDkwOTUgMzAuNjgyNjcwNDU0NTQ1NDUyUTMxMy40MDMyMzI5NTQ1NDU0NCAzOC4wODU3OTU0NTQ1NDU0NSAzMTAuNzk3ODAxMTM2MzYzNjYgNTAuNDkyNjEzNjM2MzYzNjM2TDMwMy4zOTkzNTc5NTQ1NDU0NSA4NS43MjMyOTU0NTQ1NDU0NVEyOTcuNjg0NjEzNjM2MzYzNiAxMTIuOTM2MzYzNjM2MzYzNjQgMjcxLjQwNzkwOTA5MDkwOTEgMTEyLjkzNjM2MzYzNjM2MzY0Wk0yNzQuNzk5ODg2MzYzNjM2MzUgOTYuNzg0MDkwOTA5MDkwOVEyNzcuNDMzNDA5MDkwOTA5MSA5Ni43ODQwOTA5MDkwOTA5IDI3OC45NzQwMTk4ODYzNjM2NCA5NC44ODIxMDIyNzI3MjcyOFEyODAuNTE0NjMwNjgxODE4MiA5Mi45ODAxMTM2MzYzNjM2NCAyODEuMTI5MTE5MzE4MTgxODQgOTAuMDUzOTc3MjcyNzI3MjhMMjkwLjEzNzUyMjcyNzI3MjcgNDcuMTU2ODE4MTgxODE4MThRMjkxLjc0NzQ4Mjk1NDU0NTUgMzkuNDkwMzQwOTA5MDkwOTA0IDI4Ni44MzE1NzM4NjM2MzY0IDM5LjQ5MDM0MDkwOTA5MDkwNFEyODEuOTE1NjY0NzcyNzI3MjcgMzkuNDkwMzQwOTA5MDkwOTA0IDI4MC4zMDU3MDQ1NDU0NTQ1NSA0Ny4xNTY4MTgxODE4MTgxOEwyNzEuMjk3MzAxMTM2MzYzNiA5MC4wNTM5NzcyNzI3MjcyOFEyNzAuNjgyODEyNSA5Mi45ODAxMTM2MzYzNjM2NCAyNzEuNDI0NTg4MDY4MTgxODMgOTQuODgyMTAyMjcyNzI3MjhRMjcyLjE2NjM2MzYzNjM2MzY2IDk2Ljc4NDA5MDkwOTA5MDkgMjc0Ljc5OTg4NjM2MzYzNjM1IDk2Ljc4NDA5MDkwOTA5MDlaIE0zMjUuNDM0NjEzNjM2MzYzNiAxMTIuOTM2MzYzNjM2MzYzNjRRMzE2Ljk0ODgxODE4MTgxODIgMTEyLjkzNjM2MzYzNjM2MzY0IDMxNC43NDkyNDE0NzcyNzI3MyAxMDkuMzM3MjE1OTA5MDkwOVEzMTIuNTQ5NjY0NzcyNzI3MyAxMDUuNzM4MDY4MTgxODE4MTggMzE0LjExMDQ2NTkwOTA5MDkgOTguMzA1NjgxODE4MTgxODJMMzI1LjYwMTQwMzQwOTA5MDk1IDQzLjU4NjkzMTgxODE4MTgxSDMxOS42OTA2MDc5NTQ1NDU0NEwzMjMuMDQ1NzE1OTA5MDkwOSAyNy42MTAyMjcyNzI3MjcyNzJIMzI4Ljk1NjUxMTM2MzYzNjM3TDMzMi44NjQ2NTkwOTA5MDkxMyA5LjBIMzUzLjIzMDU2ODE4MTgxODE3TDM0OS4zMjI0MjA0NTQ1NDU0NyAyNy42MTAyMjcyNzI3MjcyNzJIMzU1LjIzMzIxNTkwOTA5MDlMMzUxLjg3ODEwNzk1NDU0NTQ0IDQzLjU4NjkzMTgxODE4MTgxSDM0NS45NjczMTI1TDMzNS41MDg3MTU5MDkwOTA5NCA5My4zODk3NzI3MjcyNzI3M1EzMzUuMDUzOTk0MzE4MTgxOCA5NS41NTUxMTM2MzYzNjM2NCAzMzUuNTcxOTIwNDU0NTQ1NSA5Ni40MzI5NTQ1NDU0NTQ1NVEzMzYuMDg5ODQ2NTkwOTA5MTMgOTcuMzEwNzk1NDU0NTQ1NDYgMzM4LjA3OTYxOTMxODE4MTggOTcuMzEwNzk1NDU0NTQ1NDZRMzM5LjQ4NDE2NDc3MjcyNzMgOTcuMzEwNzk1NDU0NTQ1NDYgMzQwLjY0NTI1NTY4MTgxODIgOTcuMDc2NzA0NTQ1NDU0NTVMMzM3LjY0NjU1MTEzNjM2MzY2IDExMS4zNTYyNVEzMzYuODk1MTE5MzE4MTgxODYgMTExLjU5MDM0MDkwOTA5MDkxIDMzMy4wNjY4NTUxMTM2MzY0IDExMi4yNjMzNTIyNzI3MjcyN1EzMjkuMjM4NTkwOTA5MDkwOTMgMTEyLjkzNjM2MzYzNjM2MzY0IDMyNS40MzQ2MTM2MzYzNjM2IDExMi45MzYzNjM2MzYzNjM2NFoiIGZpbGw9IiNGM0VCRjQiLz48cGF0aCBkPSJNMzcwLjMzMTc3MjcyNzI3MjggMTEyLjkzNjM2MzYzNjM2MzY0UTM1OS4xNTM5MzE4MTgxODE4MyAxMTIuOTM2MzYzNjM2MzYzNjQgMzUzLjc5ODUxNzA0NTQ1NDU2IDEwNS45NzIxNTkwOTA5MDkwOVEzNDguNDQzMTAyMjcyNzI3MyA5OS4wMDc5NTQ1NDU0NTQ1NCAzNTEuMDczMTEzNjM2MzYzNjQgODYuNDg0MDkwOTA5MDkwOTFMMzYxLjA1MjQwOTA5MDkwOTEgMzguOTYzNjM2MzYzNjM2MzU0UTM2NC4xOTg1OTA5MDkwOTA5NyAyMy45ODE4MTgxODE4MTgxODQgMzcxLjgxMDA1NjgxODE4MTg2IDE2LjAyMjcyNzI3MjcyNzI3M1EzNzkuNDIxNTIyNzI3MjcyNzYgOC4wNjM2MzYzNjM2MzYzNjMgMzkyLjgyMzIyNzI3MjcyNzMgOC4wNjM2MzYzNjM2MzYzNjNRNDAwLjEzODU2ODE4MTgxODIgOC4wNjM2MzYzNjM2MzYzNjMgNDA1LjI3OTIwNDU0NTQ1NDU1IDEwLjc1NTY4MTgxODE4MTgxM1E0MTAuNDE5ODQwOTA5MDkwOSAxMy40NDc3MjcyNzI3MjcyNjMgNDEyLjU3MjU5OTQzMTgxODE2IDE4LjgwMjU1NjgxODE4MTgxM1E0MTQuNzI1MzU3OTU0NTQ1NSAyNC4xNTczODYzNjM2MzYzNjMgNDEzLjAxNzA3OTU0NTQ1NDYgMzIuMjkyMDQ1NDU0NTQ1NDQ1TDQwOS4yODA5ODg2MzYzNjM2NSA1MC4wODI5NTQ1NDU0NTQ1NEgzODguNzk4MDM0MDkwOTA5MTRMMzkxLjk5MzM3NSAzNC44NjcwNDU0NTQ1NDU0NVEzOTIuOTY0MjY3MDQ1NDU0NTYgMzAuMjQzNzQ5OTk5OTk5OTkgMzkyLjEzMTc4MTI1IDI4LjYzNDM3NDk5OTk5OTk5UTM5MS4yOTkyOTU0NTQ1NDU1IDI3LjAyNDk5OTk5OTk5OTk5IDM4OC44NDEzNDA5MDkwOTA5NSAyNy4wMjQ5OTk5OTk5OTk5OVEzODUuOTczNzI3MjcyNzI3MyAyNy4wMjQ5OTk5OTk5OTk5OSAzODQuNTQyNTUzOTc3MjcyNzUgMjkuMTAyNTU2ODE4MTgxODFRMzgzLjExMTM4MDY4MTgxODIgMzEuMTgwMTEzNjM2MzYzNjMgMzgyLjM4NjI4NDA5MDkwOTEgMzQuNjMyOTU0NTQ1NDU0NTRMMzcxLjU1ODk5NDMxODE4MTkgODYuMTkxNDc3MjcyNzI3MjdRMzcwLjY2MTg0MDkwOTA5MDkgOTAuNDYzNjM2MzYzNjM2MzcgMzcxLjU1MTM4NjM2MzYzNjQgOTIuMjE5MzE4MTgxODE4MThRMzcyLjQ0MDkzMTgxODE4MTg3IDkzLjk3NSAzNzQuNzgxODQwOTA5MDkwOTMgOTMuOTc1UTM3Ny40MTUzNjM2MzYzNjM3IDkzLjk3NSAzNzguOTUyNzU1NjgxODE4MiA5MS44MDk2NTkwOTA5MDkxUTM4MC40OTAxNDc3MjcyNzI3NiA4OS42NDQzMTgxODE4MTgxOCAzODEuMjE1MjQ0MzE4MTgxOCA4Ni4xOTE0NzcyNzI3MjcyN0wzODUuMTExMTAyMjcyNzI3MyA2Ny42Mzk3NzI3MjcyNzI3M0g0MDUuODI4MTQ3NzI3MjcyOEw0MDEuNzM1NjUzNDA5MDkwOTYgODcuMTI3ODQwOTA5MDkwOVEzOTguODg0NDI2MTM2MzYzNyAxMDAuNzA1MTEzNjM2MzYzNjMgMzkwLjc1Mjk4NTc5NTQ1NDYgMTA2LjgyMDczODYzNjM2MzY0UTM4Mi42MjE1NDU0NTQ1NDU0NyAxMTIuOTM2MzYzNjM2MzYzNjQgMzcwLjMzMTc3MjcyNzI3MjggMTEyLjkzNjM2MzYzNjM2MzY0WiBNNDIwLjc4ODU5MDkwOTA5MDk0IDExMi45MzYzNjM2MzYzNjM2NFE0MTMuNDczMjUwMDAwMDAwMDYgMTEyLjkzNjM2MzYzNjM2MzY0IDQxMC4zNTI4MTgxODE4MTgyNCAxMDkuNTQyMDQ1NDU0NTQ1NDRRNDA3LjIzMjM4NjM2MzYzNjQgMTA2LjE0NzcyNzI3MjcyNzI3IDQwNy4wNjkxMDc5NTQ1NDU1MyAxMDAuMjM2OTMxODE4MTgxODJRNDA2LjkwNTgyOTU0NTQ1NDYgOTQuMzI2MTM2MzYzNjM2MzcgNDA4LjQ3ODkyMDQ1NDU0NTUgODYuODM1MjI3MjcyNzI3MjhRNDEwLjE2MjYxOTMxODE4MTg0IDc4LjgxNzYxMzYzNjM2MzYzIDQxMi44MTgwODgwNjgxODE4NSA3My42OTY4NzVRNDE1LjQ3MzU1NjgxODE4MTg2IDY4LjU3NjEzNjM2MzYzNjM3IDQxOS45OTUwMjI3MjcyNzI4IDY1LjI5ODg2MzYzNjM2MzYzUTQyNC41MTY0ODg2MzYzNjM3IDYyLjAyMTU5MDkwOTA5MDkxIDQzMS43MjU5MDM0MDkwOTA5NiA1OS43MzkyMDQ1NDU0NTQ1NEw0NDUuNjUxOTcxNTkwOTA5MTcgNTUuMjkxNDc3MjcyNzI3MjdMNDQ3LjU0NDU5NjU5MDkwOTEgNDYuMjc4OTc3MjcyNzI3Mjc1UTQ0OS4wMzE2NTkwOTA5MDkxNiAzOS4xOTc3MjcyNzI3MjcyNiA0NDQuNDA4MzYzNjM2MzYzNyAzOS4xOTc3MjcyNzI3MjcyNlE0NDAuMTk0NzI3MjcyNzI3MzMgMzkuMTk3NzI3MjcyNzI3MjYgNDM4Ljk5MDMyOTU0NTQ1NDYgNDQuOTMyOTU0NTQ1NDU0NTVMNDM3Ljg4NDI1MDAwMDAwMDA3IDUwLjE5OTk5OTk5OTk5OTk5Nkg0MTcuNTE4MzQwOTA5MDkwOTdRNDE3LjU1ODEzNjM2MzYzNjQ0IDQ5LjczMTgxODE4MTgxODE4IDQxNy43MTE3NTg1MjI3MjczNCA0OS4wMDAyODQwOTA5MDkwOVE0MTcuODY1MzgwNjgxODE4MjQgNDguMjY4NzUgNDE4LjA2MjAxNzA0NTQ1NDYgNDcuMzMyMzg2MzYzNjM2MzZRNDIwLjgxNDkyNjEzNjM2MzcgMzQuMjIzMjk1NDU0NTQ1NDUgNDI4LjEzODE2NzYxMzYzNjM3IDI4Ljc1MTQyMDQ1NDU0NTQ1M1E0MzUuNDYxNDA5MDkwOTA5MSAyMy4yNzk1NDU0NTQ1NDU0NTYgNDQ4Ljg2MzExMzYzNjM2MzY2IDIzLjI3OTU0NTQ1NDU0NTQ1NlE0NTUuODg1ODQwOTA5MDkxIDIzLjI3OTU0NTQ1NDU0NTQ1NiA0NjAuOTIzMTg0NjU5MDkwOTYgMjUuNzY2NzYxMzYzNjM2MzYzUTQ2NS45NjA1Mjg0MDkwOTA5NSAyOC4yNTM5NzcyNzI3MjcyNyA0NjguMTg4NDg4NjM2MzYzNyAzMy4xMTEzNjM2MzYzNjM2MzVRNDcwLjQxNjQ0ODg2MzYzNjQ1IDM3Ljk2ODc1IDQ2OC45MTcwOTY1OTA5MDkxIDQ1LjEwODUyMjcyNzI3MjczTDQ1NC44Njk4ODYzNjM2MzY0IDExMi4wSDQzNC4wMzU3OTU0NTQ1NDU1TDQzNi4yMjMzNzUwMDAwMDAwMyAxMDEuNTgyOTU0NTQ1NDU0NTRRNDMzLjU0NjU0NTQ1NDU0NTUgMTA3LjA4NDA5MDkwOTA5MDkgNDI5LjQyMDY5MzE4MTgxODI1IDExMC4wMTAyMjcyNzI3MjcyNlE0MjUuMjk0ODQwOTA5MDkwOTYgMTEyLjkzNjM2MzYzNjM2MzY0IDQyMC43ODg1OTA5MDkwOTA5NCAxMTIuOTM2MzYzNjM2MzYzNjRaTTQzMi40NTY4NTIyNzI3MjczIDk2LjY2NzA0NTQ1NDU0NTQ2UTQzNS4wMzE4NTIyNzI3MjczIDk2LjY2NzA0NTQ1NDU0NTQ2IDQzNi40MjI5Mzc1MDAwMDAwNSA5NC41MDE3MDQ1NDU0NTQ1NFE0MzcuODE0MDIyNzI3MjcyOCA5Mi4zMzYzNjM2MzYzNjM2NCA0MzguMzQyNDgyOTU0NTQ1NSA4OS44MTk4ODYzNjM2MzYzNkw0NDMuNDc5NjA3OTU0NTQ1NSA2NS4zNTczODYzNjM2MzYzN1E0MzguNzgwMjMyOTU0NTQ1NSA2Ny4xMTMwNjgxODE4MTgxOCA0MzUuODIxNjE2NDc3MjcyNzYgNjkuNzc1ODUyMjcyNzI3MjZRNDMyLjg2MzAwMDAwMDAwMDA2IDcyLjQzODYzNjM2MzYzNjM2IDQzMS43ODE1MDAwMDAwMDAwNSA3Ny41ODg2MzYzNjM2MzYzN0w0MjkuNDA5NTczODYzNjM2NCA4OC44ODM1MjI3MjcyNzI3MlE0MjcuNzc1MDM0MDkwOTA5MSA5Ni42NjcwNDU0NTQ1NDU0NiA0MzIuNDU2ODUyMjcyNzI3MyA5Ni42NjcwNDU0NTQ1NDU0NlogTTQ2NC45NDYwMjI3MjcyNzI3NSAxMTIuMCA0ODYuNTc2MDIyNzI3MjcyNzQgOS4wSDUwNy44NzgyOTU0NTQ1NDU1TDQ4Ni4yNDgyOTU0NTQ1NDU1IDExMi4wWiBNNDk2LjY3NTU2ODE4MTgxODIgMTEyLjAgNTE4LjMwNTU2ODE4MTgxODIgOS4wSDUzOS42MDc4NDA5MDkwOTFMNTE3Ljk3Nzg0MDkwOTA5MSAxMTIuMFogTTU1Mi43ODgwMjI3MjcyNzI3IDExMi45MzYzNjM2MzYzNjM2NFE1NDMuNDI0Mzg2MzYzNjM2NCAxMTIuOTM2MzYzNjM2MzYzNjQgNTM4LjYwMjExMzYzNjM2MzYgMTA5LjQyNVE1MzMuNzc5ODQwOTA5MDkwOSAxMDUuOTEzNjM2MzYzNjM2MzYgNTMyLjc2OTE1MzQwOTA5MDkgOTkuMzAwNTY4MTgxODE4MThRNTMxLjc1ODQ2NTkwOTA5MDkgOTIuNjg3NSA1MzMuNzEyNTM5NzcyNzI3MyA4My4zODIzODYzNjM2MzYzNkw1NDEuMTIzMjcyNzI3MjcyNyA0OC4wOTMxODE4MTgxODE4MlE1NDMuNjkxODM1MjI3MjcyOCAzNS44NjE5MzE4MTgxODE4MTYgNTUyLjAzNTcxMzA2ODE4MTggMjkuNTcwNzM4NjM2MzYzNjM2UTU2MC4zNzk1OTA5MDkwOTA5IDIzLjI3OTU0NTQ1NDU0NTQ1NiA1NzIuNjY5MzYzNjM2MzYzNiAyMy4yNzk1NDU0NTQ1NDU0NTZRNTk3Ljk1MTE4MTgxODE4MTggMjMuMjc5NTQ1NDU0NTQ1NDU2IDU5Mi43NDAzMTgxODE4MTgyIDQ4LjA5MzE4MTgxODE4MTgyTDU5MS40MDA3MzI5NTQ1NDU0IDU0LjQ3MjE1OTA5MDkwOTA5UTU4OC45NjczNTc5NTQ1NDU1IDY2LjA1OTY1OTA5MDkwOTEgNTg3Ljg5NzU2MjUgNzAuMDM5MjA0NTQ1NDU0NTRINTU3LjQ2NTc0NDMxODE4MThMNTUzLjkwMTcxMDIyNzI3MjcgODcuMDEwNzk1NDU0NTQ1NDZRNTUzLjQxMDExOTMxODE4MTggODkuMzUxNzA0NTQ1NDU0NTQgNTUzLjIyOTU3NjcwNDU0NTUgOTEuNjA0ODI5NTQ1NDU0NTVRNTUzLjA0OTAzNDA5MDkwOTEgOTMuODU3OTU0NTQ1NDU0NTUgNTUzLjc2NTkzNzUwMDAwMDEgOTUuMzIxMDIyNzI3MjcyNzJRNTU0LjQ4Mjg0MDkwOTA5MDkgOTYuNzg0MDkwOTA5MDkwOSA1NTYuNzY1MjI3MjcyNzI3MyA5Ni43ODQwOTA5MDkwOTA5UTU2MC4wNDI1IDk2Ljc4NDA5MDkwOTA5MDkgNTYxLjQ1Nzg3MjE1OTA5MDkgOTMuOTQ1NzM4NjM2MzYzNjRRNTYyLjg3MzI0NDMxODE4MTggOTEuMTA3Mzg2MzYzNjM2MzcgNTYzLjgzMTg0NjU5MDkwOTEgODYuNTQyNjEzNjM2MzYzNjRMNTY1LjYwMTU3Mzg2MzYzNjQgNzguMTE1MzQwOTA5MDkwOTJINTg2LjQzNTY2NDc3MjcyNzNMNTg1LjM5MTAzNDA5MDkwOTEgODMuMDg5NzcyNzI3MjcyNzNRNTgzLjMyNjM1MjI3MjcyNzMgOTIuOTIxNTkwOTA5MDkwOTEgNTc5LjUwMjc2OTg4NjM2MzcgOTkuNTYzOTIwNDU0NTQ1NDVRNTc1LjY3OTE4NzUgMTA2LjIwNjI1IDU2OS4yMDgwMzY5MzE4MTgyIDEwOS41NzEzMDY4MTgxODE4MlE1NjIuNzM2ODg2MzYzNjM2NCAxMTIuOTM2MzYzNjM2MzYzNjQgNTUyLjc4ODAyMjcyNzI3MjcgMTEyLjkzNjM2MzYzNjM2MzY0Wk01NTkuNTM2Mjc4NDA5MDkxIDU5LjYyMjE1OTA5MDkwOTA4Nkg1NjkuNDg1MTQyMDQ1NDU0Nkw1NzEuOTY3Njc2MTM2MzYzNyA0Ny44MDA1NjgxODE4MTgxOFE1NzIuOTYzMTQ3NzI3MjcyNyA0My4wNjAyMjcyNzI3MjcyNzUgNTcyLjIyODk4MDExMzYzNjUgNDAuOTgyNjcwNDU0NTQ1NDU2UTU3MS40OTQ4MTI1MDAwMDAxIDM4LjkwNTExMzYzNjM2MzY0IDU2OS4xNTM5MDM0MDkwOTEgMzguOTA1MTEzNjM2MzYzNjRRNTY2LjYzNzQyNjEzNjM2MzYgMzguOTA1MTEzNjM2MzYzNjQgNTY0Ljg0NDI4OTc3MjcyNzMgNDAuODk0ODg2MzYzNjM2MzZRNTYzLjA1MTE1MzQwOTA5MSA0Mi44ODQ2NTkwOTA5MDkwOCA1NjIuMDE4ODEyNSA0Ny44MDA1NjgxODE4MTgxOFogTTU4OC45Mjc4NDA5MDkwOTEgMTEyLjAgNjA3LjM2MjUgMjQuMjE1OTA5MDkwOTA5MDkzSDYyOC42NjQ3NzI3MjcyNzI3TDYyNi42MTIzODA2ODE4MTgyIDMzLjk4OTIwNDU0NTQ1NDU0UTYyOS4yMDMxODE4MTgxODE5IDI4Ljg5NzcyNzI3MjcyNzI2NiA2MzMuNjY3ODgwNjgxODE4MSAyNi4wMzAxMTM2MzYzNjM2M1E2MzguMTMyNTc5NTQ1NDU0NSAyMy4xNjI0OTk5OTk5OTk5OTQgNjQzLjk4NDg1MjI3MjcyNzMgMjMuMTYyNDk5OTk5OTk5OTk0TDY0MC4zMTAyMTAyMjcyNzI3IDQwLjY2MDc5NTQ1NDU0NTQ1UTYzNy43MzUyMTAyMjcyNzI4IDQwLjY2MDc5NTQ1NDU0NTQ1IDYzNC4wNDg1NzEwMjI3MjczIDQxLjIxNjc2MTM2MzYzNjM2UTYzMC4zNjE5MzE4MTgxODE4IDQxLjc3MjcyNzI3MjcyNzI2NiA2MjcuNDY3MTA1MTEzNjM2MyA0Mi43MzgzNTIyNzI3MjcyN1E2MjQuNTcyMjc4NDA5MDkwOSA0My43MDM5NzcyNzI3MjcyNyA2MjQuMzI2NDgyOTU0NTQ1NCA0NC44NzQ0MzE4MTgxODE4Mkw2MTAuMjMwMTEzNjM2MzYzNiAxMTIuMFoiIGZpbGw9IiNGRjRGQTMiLz48cGF0aCBkPSIgTTY0Ny40NzEwMjI3MjcyNzI3IDExMi4wIDY2OS4xMDEwMjI3MjcyNzI3IDkuMEg3MDAuNDY5MjA0NTQ1NDU0NUw2OTUuOTQzNjQyMDQ1NDU0NiA3MS43OTQ4ODYzNjM2MzYzN0w3MTcuNzMzNDA5MDkwOTA5IDkuMEg3NDkuMzk0MjA0NTQ1NDU0NUw3MjcuNzY0MjA0NTQ1NDU0NSAxMTIuMEg3MDguOTE5ODg2MzYzNjM2NEw3MjQuNTAzMzE4MTgxODE4MSAzNy43OTMxODE4MTgxODE4Mkw2OTcuMDk4Mjk1NDU0NTQ1NSAxMTIuMEg2NzguNjA1MTEzNjM2MzYzNkw2ODEuNjY0NjgxODE4MTgxOSAzNy43OTMxODE4MTgxODE4Mkw2NjYuMDgxMjUgMTEyLjBaIE03NDguMzc0NDMxODE4MTgxNyAxMTIuMCA3NTcuMzE3Mjg5NzcyNzI3MiA4Ljk0MTQ3NzI3MjcyNzI2OUg3NzYuOTIyNDAzNDA5MDkwOUw3NjkuNzQ4Njg3NSA3OS4wNTE3MDQ1NDU0NTQ1NEw3OTEuMjAxOTQ4ODYzNjM2MyA4Ljk0MTQ3NzI3MjcyNzI2OUg4MTAuODA3MDYyNDk5OTk5OUw3NzYuNDY1MzQwOTA5MDkwOSAxMTIuMFoiIGZpbGw9IiNGM0VCRjQiLz48L3N2Zz4=" alt="ShotCaller MV" title="ShotCaller MV" draggable="false" style="height:36px;width:auto;display:block;flex:none;user-select:none;">
     </div>
     <div style="height:24px;width:1px;background:var(--line);"></div>
     <input data-field="song" sc-camel-on-change="{{ onMeta }}" sc-camel-default-value="{{ metaSong }}" placeholder="Song title" style="background: transparent; border: none; color: var(--txt); font-weight: 600; font-size: 15px; outline: none; letter-spacing: -.01em; flex: 1 1 auto; min-width: 90px; width: 35px; height: 20px"><div style="display:flex;align-items:baseline;gap:10px;min-width:170px;flex:1 1 200px;">
@@ -327,6 +332,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       
+      <button data-probtn="1" sc-camel-on-click="{{ onProOpen }}" title="ShotCaller MV Pro: unlimited songs" style="{{ proBtnStyle }}">{{ proBtnLabel }}</button>
       <button sc-camel-on-click="{{ onToggleCaps }}" title="Every tool &amp; capability, by name" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.8vw,12px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">💡 Tips</button>
       <button sc-camel-on-click="{{ onToggleKeys }}" title="Mouse &amp; keyboard commands" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.8vw,12px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">⌨ Keys</button>
       
@@ -403,7 +409,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                       </sc-raw-select>
                     </sc-if>
                     <sc-if value="{{ r.mouthAsk }}" hint-placeholder-val="{{ false }}">
-                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
+                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
                         <button data-id="{{ r.id }}" data-v="vocal" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:#3DFFB0;color:#130F17;border:none;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:800;">Yes</button>
                         <button data-id="{{ r.id }}" data-v="lip" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:5px;padding:2px 7px;font-size:11px;font-weight:700;">No</button>
                       </span>
@@ -456,7 +462,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                     <input type="file" accept="image/*" data-id="{{ r.id }}" sc-camel-on-change="{{ onRefPick }}" style="display:none;">
                   </label>
                 </sc-if>
-                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSubjectStyle }}" title="Fill subject and style with Claude — read from the reference still above, or from this shot’s lyrics and section when there is no still" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill1Label }}</button>
+                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSubjectStyle }}" title="Fill subject and style with Claude — read from the reference still above, or from this shot’s lyrics and section when there is no still" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill1Label }}</button>
                 <input data-id="{{ r.id }}" data-field="pSubject" sc-camel-on-change="{{ onCamField }}" value="{{ r.pSubject }}" placeholder="subject" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
                 <input data-id="{{ r.id }}" data-field="pStyle" sc-camel-on-change="{{ onCamField }}" value="{{ r.pStyle }}" placeholder="style / aesthetic" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
               </div>
@@ -473,7 +479,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                 <div style="display:flex;align-items:center;gap:8px;">
                   <div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);">Whole song</div>
                   <div style="flex:1;"></div>
-                  <button data-id="{{ r.id }}" sc-camel-on-click="{{ onReanalyzeSong }}" title="Re-analyze the whole song — refresh or tighten the genre / mood / context read" style="cursor:pointer;background:rgba(255,176,32,.12);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;">{{ songReanalyzeLabel }}</button>
+                  <button data-id="{{ r.id }}" sc-camel-on-click="{{ onReanalyzeSong }}" title="Re-analyze the whole song — refresh or tighten the genre / mood / context read" style="cursor:pointer;background:rgba(255,176,32,.16);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;">{{ songReanalyzeLabel }}</button>
                 </div>
                 <textarea data-field="songQualText" sc-camel-on-change="{{ onMeta }}" value="{{ songQualLine }}" placeholder="Analyzing the whole song…" rows="3" style="width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;outline:none;resize:vertical;"></textarea>
                 <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);margin-top:2px;">Step 3 · density</div>
@@ -484,7 +490,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                       <span style="{{ r.densStyle }}">{{ r.densRating }}/10 · {{ r.densBand }}</span>
                     </sc-if>
                     <div style="flex:1;"></div>
-                    <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAnalyzeDensity }}" title="Re-analyze — tightens toward a more accurate rating each run" style="cursor:pointer;background:rgba(255,176,32,.12);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;">{{ r.analyzeLabel }}</button>
+                    <button data-id="{{ r.id }}" sc-camel-on-click="{{ onAnalyzeDensity }}" title="Re-analyze — tightens toward a more accurate rating each run" style="cursor:pointer;background:rgba(255,176,32,.16);border:1px solid #FFB02055;color:#FFC24D;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;">{{ r.analyzeLabel }}</button>
                   </div>
                   <sc-if value="{{ r.analyzed }}" hint-placeholder-val="{{ false }}">
                     <div style="font-family:'JetBrains Mono';font-size:10px;color:var(--dim);margin-top:6px;">RMS {{ r.rms }} · ZCR {{ r.zcr }} · {{ r.cent }}Hz · shot: {{ r.shotType }}{{ r.refineNote }}</div>
@@ -499,7 +505,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                 <button data-id="{{ r.id }}" sc-camel-on-click="{{ onGetPrompt }}" style="cursor:pointer;background:linear-gradient(180deg,#FFFFFF,var(--accent,#FF4FA3) 55%,color-mix(in srgb,var(--accent,#FF4FA3) 80%,#000));color:#130F17;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.22),0 3px 10px rgba(0,0,0,.55),0 0 16px rgba(255,244,247,.22);font-weight:700;border:none;border-radius:8px;padding:8px 12px;font-size:12px;">✦ Get prompt →</button>
               </sc-if>
               <sc-if value="{{ r.isManual }}" hint-placeholder-val="{{ true }}">
-                <div style="display:flex;align-items:center;gap:8px;"><div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);flex:1;">Song details</div><button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSongDetails }}" title="Fill genre / instrumentation / BPM / time signature and context / mood — from the song’s tempo, this shot’s measured energy, its lyrics and the reference still" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill2Label }}</button></div>
+                <div style="display:flex;align-items:center;gap:8px;"><div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);flex:1;">Song details</div><button data-id="{{ r.id }}" sc-camel-on-click="{{ onAutoSongDetails }}" title="Fill genre / instrumentation / BPM / time signature and context / mood — from the song’s tempo, this shot’s measured energy, its lyrics and the reference still" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ r.fill2Label }}</button></div>
                 <input data-id="{{ r.id }}" data-field="pGenre" sc-camel-on-change="{{ onCamField }}" value="{{ r.pGenre }}" placeholder="genre / instrumentation / bpm / time signature" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
                 <input data-id="{{ r.id }}" data-field="pMood" sc-camel-on-change="{{ onCamField }}" value="{{ r.pMood }}" placeholder="context / mood" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;">
                 <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);margin-top:2px;">Step 3 · footage criteria</div>
@@ -534,7 +540,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                   <button data-id="{{ r.id }}" sc-camel-on-click="{{ onClipDownload }}" title="Download this clip to run through an upscaler" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;padding:2px 8px;font-size:11px;">⬇</button>
                   <button data-id="{{ r.id }}" sc-camel-on-click="{{ onClearClip }}" title="Remove this video" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:2px 8px;font-size:11px;">✕ clear</button>
                 </div>
-                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onToggleEnhance }}" title="Upscale / restore this clip to high resolution with a dedicated engine, then re-upload the result" style="cursor:pointer;background:rgba(110,139,255,.14);border:1px solid #6E8BFF55;color:#B3C1FF;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;">✧ Enhance quality (4K)</button>
+                <button data-id="{{ r.id }}" sc-camel-on-click="{{ onToggleEnhance }}" title="Upscale / restore this clip to high resolution with a dedicated engine, then re-upload the result" style="cursor:pointer;background:rgba(110,139,255,.18);border:1px solid #6E8BFF55;color:#B3C1FF;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;">✧ Enhance quality (4K)</button>
                 <sc-if value="{{ r.enhanceOpen }}" hint-placeholder-val="{{ false }}">
                   <div style="background:var(--panel2);border:1px solid #6E8BFF44;border-radius:9px;padding:11px 12px;display:flex;flex-direction:column;gap:8px;">
                     <div style="font-size:11px;color:var(--soft);line-height:1.5;">True AI upscaling runs in a dedicated engine, not in the browser. <b style="color:var(--txt);">1.</b> Download this clip (⬇ above). <b style="color:var(--txt);">2.</b> Run it through an upscaler below. <b style="color:var(--txt);">3.</b> Drag the 4K result back onto this slot (✕ clear first).</div>
@@ -686,13 +692,13 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <!-- group 2 · tempo -->
               <div style="display:flex;align-items:center;gap:clamp(2px,0.20vw,4px);flex:none;background:#0E0B12;border:1px solid #2A2132;border-radius:12px;padding:clamp(3px,0.24vw,5px) clamp(4px,0.35vw,7px);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);">
                 <span title="BPM" style="{{ podLabelStyle }}">BPM</span>
-                <input type="number" value="{{ bpmInput }}" sc-camel-on-change="{{ onBpm }}" style="width:clamp(56px,3.6vw,72px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;background:#1A1520;border:1px solid #33293C;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);border-radius:8px;padding:0 clamp(3px,0.35vw,7px);outline:none;">
+                <input type="number" value="{{ bpmInput }}" sc-camel-on-change="{{ onBpm }}" style="width:clamp(56px,3.6vw,72px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;background:#1A1520;border:1px solid #3D314A;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);border-radius:8px;padding:0 clamp(3px,0.35vw,7px);outline:none;">
                 <button sc-camel-on-click="{{ onTap }}" style="cursor:pointer;background:transparent;border:1px solid transparent;color:var(--txt);border-radius:8px;height:clamp(18px,1.67vw,34px);padding:0 clamp(5px,0.54vw,11px);font-size:clamp(10px,0.64vw,13px);font-weight:600;" style-hover="background:#2A2132;border-color:#40344A;">Tap {{ tapHint }}</button>
               </div>
               <!-- group 3 · meter -->
               <div style="display:flex;align-items:center;gap:clamp(2px,0.20vw,4px);flex:none;background:#0E0B12;border:1px solid #2A2132;border-radius:12px;padding:clamp(3px,0.24vw,5px) clamp(4px,0.35vw,7px);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);">
                 <span title="Time" style="{{ podLabelStyle }}">Time</span>
-                <sc-raw-select value="{{ timeSigVal }}" sc-camel-on-change="{{ onTimeSig }}" title="{{ timeSigTitle }}" style="width:clamp(60px,5.2vw,96px);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;border-radius:8px;padding:0 clamp(2px,0.30vw,6px);outline:none;background:#1A1520;border:1px solid #33293C;">
+                <sc-raw-select value="{{ timeSigVal }}" sc-camel-on-change="{{ onTimeSig }}" title="{{ timeSigTitle }}" style="width:clamp(60px,5.2vw,96px);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:clamp(11px,0.68vw,14px);height:clamp(18px,1.67vw,34px);box-sizing:border-box;border-radius:8px;padding:0 clamp(2px,0.30vw,6px);outline:none;background:#1A1520;border:1px solid #3D314A;">
                   <sc-for list="{{ timeSigOptions }}" as="ts"><option value="{{ ts }}">{{ ts }}</option></sc-for>
                 </sc-raw-select>
               </div>
@@ -735,7 +741,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
         
 
         <sc-if value="{{ needsReupload }}" hint-placeholder-val="{{ false }}">
-          <div style="display:flex;align-items:center;gap:10px;background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.35);color:#FFE2A6;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;">
+          <div style="display:flex;align-items:center;gap:10px;background:rgba(255,176,32,.13);border:1px solid rgba(255,176,32,.45);color:#FFE2A6;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;">
             <span>Waveform restored from your last session. Re-upload the audio file to enable playback.</span>
             <label style="cursor:pointer;color:var(--coral);font-weight:600;text-decoration:underline;">Re-upload<input type="file" accept="audio/*" sc-camel-on-change="{{ onUpload }}" style="display:none;"></label>
           </div>
@@ -752,11 +758,12 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
 
               <label title="Import a .txt / .md lyric sheet" style="{{ dropStyle }}"><span style="font-size:13px;">☷</span><span>{{ lyricDropLabel }}</span><input type="file" accept=".txt,.md,.json" sc-camel-on-change="{{ onImportLyricFile }}" style="display:none;"></label>
               <button sc-camel-on-click="{{ onOpenLyricsModal }}" title="Open the lyric sheet and paste your lyrics" style="{{ pasteBtnStyle }}"><span style="font-size:13px;">✎</span><span>Paste lyrics</span></button>
-              <label title="Load word timing: prep.json or words.json from tools/prep (WhisperX / stable-ts JSON also works) — lip sync cuts then land on real word times" style="{{ pasteBtnStyle }}"><span>{{ alignLabel }}</span><input type="file" accept=".json,application/json" sc-camel-on-change="{{ onLoadAlignment }}" style="display:none;"></label>
+              <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><label title="Load word timing: prep.json or words.json from tools/prep (WhisperX / stable-ts JSON also works) — lip sync cuts then land on real word times" style="{{ pasteBtnStyle }}"><span>{{ alignLabel }}</span><input type="file" accept=".json,application/json" sc-camel-on-change="{{ onLoadAlignment }}" style="display:none;"></label></sc-if>
             </sc-if>
             <sc-if value="{{ su2 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): stems, word timing against your lyric sheet (or a transcription when there is none), and the beat grid" style="{{ prepStyle }}">{{ prepBtnShort }}</button>
-              <label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label>
+              <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): stems, word timing against your lyric sheet (or a transcription when there is none), and the beat grid" style="{{ prepStyle }}">{{ prepBtnShort }}</button></sc-if>
+              <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label></sc-if>
+              <button sc-camel-on-click="{{ onOpenLocalPrep }}" title="Auto prep: word timing and stems from a free script on your own computer" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px dashed var(--line);color:var(--soft);">{{ lpSetupLabel }}</button>
               <sc-if value="{{ hasDockNote }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onDockNotice }}" title="{{ dockNoteTitle }}" style="{{ dockNoteStyle }}">{{ dockNote }}</button></sc-if>
               <sc-if value="{{ hasStems }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-wrap:nowrap;align-items:center;gap:3px;">
@@ -769,6 +776,13 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             <sc-if value="{{ su3 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onStartBeat1 }}" title="Zooms to the 1/16 grid at the top of the song, then waits for your downbeat" style="{{ setB1Style }}">{{ setB1Label }}</button>
               <span style="{{ b1HintStyle }}">{{ b1Hint }}</span>
+              <span style="flex:none;display:flex;gap:4px;align-items:center;margin-left:auto;" data-tempofix="1">
+                <button data-f="x2" sc-camel-on-click="{{ onTempoScale }}" title="Double the tempo (the grid was half-time)" style="{{ fixBtnStyle }}">×2</button>
+                <button data-f="h2" sc-camel-on-click="{{ onTempoScale }}" title="Halve the tempo (the grid was double-time)" style="{{ fixBtnStyle }}">÷2</button>
+                <button data-f="t32" sc-camel-on-click="{{ onTempoScale }}" title="Triplet fix: tempo × 3/2" style="{{ fixBtnStyle }}">×3/2</button>
+                <button data-f="t23" sc-camel-on-click="{{ onTempoScale }}" title="Triplet fix: tempo × 2/3" style="{{ fixBtnStyle }}">×2/3</button>
+                <button sc-camel-on-click="{{ onRedetectBeat1 }}" title="Find the first downbeat again with the current tempo and time signature" style="{{ fixBtnStyle }}">↻ Find Beat 1</button>
+              </span>
             </sc-if>
             <sc-if value="{{ su4 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onToggleBeats }}" style="{{ beatToggleStyle }}">Beat grid</button>
@@ -791,7 +805,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           </sc-if>
           <sc-if value="{{ wfIs2 }}" hint-placeholder-val="{{ false }}">
             <sc-if value="{{ t2Micro }}" hint-placeholder-val="{{ true }}">
-              <button sc-camel-on-click="{{ onAutoMicroPending }}" title="Builds one micro section per lyric section from the word timing: first word start → last word end" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(110,139,255,.10);border:1px dashed #6E8BFF;color:#B3C1FF;">✦ Auto create micro sections</button>
+              <sc-if value="{{ hasAlignment }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAutoMicroPending }}" title="Builds one micro section per lyric section from the word timing: first word start → last word end" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(110,139,255,.13);border:1px dashed #6E8BFF;color:#B3C1FF;">✦ Auto create micro sections</button></sc-if>
               <button sc-camel-on-click="{{ onGoLyricBounds }}" title="Span each lyric group on the waveform by hand" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#6E8BFF;color:#130F17;border:none;">{{ lbGoLabel }}</button>
               <sc-if value="{{ lbMode }}" hint-placeholder-val="{{ false }}">
                 <button sc-camel-on-click="{{ onDoneLyricBounds }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#0F0C14;border:none;">✓ Done</button>
@@ -832,27 +846,27 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
           </sc-if>
           <sc-if value="{{ wfIs3 }}" hint-placeholder-val="{{ false }}"><sc-if value="{{ t3Special }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onBeatAlign }}" title="Move every unlocked lip sync and special card's edges to the nearest beat that isn't inside a sung word (checked cards only, if any are checked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;">♪ Put cards on the beat</button>
+              <button sc-camel-on-click="{{ onBeatAlign }}" title="Move every unlocked lip sync and special card's edges to the nearest beat that isn't inside a sung word (checked cards only, if any are checked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;">♪ Put cards on the beat</button>
               <button data-kind="Lyrical" sc-camel-on-click="{{ onLockKind }}" title="Lock every lip sync shot card" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:none;color:#130F17;background:#6E8BFF;">🔒 Lock all Lip Sync shot cards</button>
               <button data-kind="Special" sc-camel-on-click="{{ onLockKind }}" title="Lock every special shot card" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:none;color:#130F17;background:#FFB020;">🔒 Lock all Special shot cards</button>
           </sc-if></sc-if>
           <sc-if value="{{ wfIs4 }}" hint-placeholder-val="{{ false }}">
             <sc-if value="{{ t4s1 }}" hint-placeholder-val="{{ true }}">
-              <button sc-camel-on-click="{{ onT4Fill }}" title="Every uncovered stretch becomes a Gap card, titled with what it sounds like" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✦ Fill gaps</button>
-              <button sc-camel-on-click="{{ onT4Slice }}" title="Choose how to slice each unlocked gap card — three sizes built around your average shot length (and on the beat if that box is ticked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✂ Slice gaps to ASL</button>
+              <button sc-camel-on-click="{{ onT4Fill }}" title="Every uncovered stretch becomes a Gap card, titled with what it sounds like" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✦ Fill gaps</button>
+              <button sc-camel-on-click="{{ onT4Slice }}" title="Choose how to slice each unlocked gap card — three sizes built around your average shot length (and on the beat if that box is ticked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✂ Slice gaps to ASL</button>
               <button data-k="snapBeats" sc-camel-on-click="{{ onT4Toggle }}" title="Move each cut onto the nearest beat of your Beat 1 grid" style="{{ t4BeatsStyle }}">{{ t4BeatsLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s2 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onT4CheckJL }}" title="Flag every card edge that sits just off a section line" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
+              <button sc-camel-on-click="{{ onT4CheckJL }}" title="Flag every card edge that sits just off a section line" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
               <button sc-camel-on-click="{{ onT4Handle }}" title="Extra seconds before and after every card in generation audio and the export (click to change: off, 0.5, 1, 1.5, 2 s). Phase 3 trims them away again." style="{{ t4HandleStyle }}">{{ t4HandleLabel }}</button>
               <button data-k="leadIn" sc-camel-on-click="{{ onT4Toggle }}" title="Lip sync audio starts one full beat before the first sung word, so the mouth opens naturally" style="{{ t4LeadStyle }}">{{ t4LeadLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s3 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onT4LockGaps }}" title="Lock every gap slice once you have checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">🔒 Lock all gap slices</button>
+              <button sc-camel-on-click="{{ onT4LockGaps }}" title="Lock every gap slice once you have checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">🔒 Lock all gap slices</button>
             </sc-if>
             <sc-if value="{{ t4s4 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onExport }}" title="Export the shot list as a PDF" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:800;letter-spacing:.02em;white-space:nowrap;background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;">⬇ Export PDF</button>
-              <button sc-camel-on-click="{{ onT4Export }}" title="Save the shot list with exact times and frames (shot_cards.json)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⭳ Export shot list</button>
+              <button sc-camel-on-click="{{ onT4Export }}" title="Save the shot list with exact times and frames (shot_cards.json)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⭳ Export shot list</button>
               <button sc-camel-on-click="{{ onT4Copy }}" title="Copy the same JSON to the clipboard" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">⧉ Copy JSON</button>
             </sc-if>
           </sc-if>
@@ -1062,7 +1076,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <button sc-camel-on-click="{{ onGo }}" style="cursor:pointer;width:100%;background:linear-gradient(180deg,#FFFFFF,var(--accent,#FF4FA3) 55%,color-mix(in srgb,var(--accent,#FF4FA3) 80%,#000));color:#130F17;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.22),0 3px 10px rgba(0,0,0,.55),0 0 16px rgba(255,244,247,.22);font-weight:800;border:none;border-radius:10px;padding:14px;font-size:16px;letter-spacing:.06em;">GO →</button>
               <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;">
                 <sc-if value="{{ hasAlignment }}" hint-placeholder-val="{{ false }}">
-                  <button sc-camel-on-click="{{ onAutoFillLyrics }}" title="Fill every shot card's lyrics from the aligned word timings (skips locked cards)" style="cursor:pointer;background:rgba(183,125,255,.16);border:1px solid #B77DFF;color:#B77DFF;border-radius:8px;padding:8px 13px;font-size:12px;font-weight:700;">✴ Auto-fill card lyrics</button>
+                  <button sc-camel-on-click="{{ onAutoFillLyrics }}" title="Fill every shot card's lyrics from the aligned word timings (skips locked cards)" style="cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#B77DFF;border-radius:8px;padding:8px 13px;font-size:12px;font-weight:700;">✴ Auto-fill card lyrics</button>
                 </sc-if>
               </div>
             </div>
@@ -1166,7 +1180,7 @@ Hook line here
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onToggleLbLock }}" title="Lock this lyrical section" style="{{ lc.lockStyle }}">{{ lc.lockIcon }}</button>
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;">✕</button>
                   </div>
-                  <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.14);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button></div>
+                  <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button></div>
                   <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px;">
                     <input data-tmask="1" data-id="{{ lc.id }}" data-field="start" sc-camel-on-change="{{ onLbDraft }}" sc-camel-on-blur="{{ onLbTime }}" sc-camel-on-key-down="{{ onLbTimeKey }}" data-sync="1" data-v="{{ lc.start }}" sc-camel-default-value="{{ lc.start }}" disabled="{{ lc.locked }}" style="{{ lc.timeStyle }}">
                     <button data-t="{{ lc.startSec }}" data-k="{{ lc.id }}s" sc-camel-on-click="{{ onCopyTime }}" title="Copy start time" style="{{ lc.copyStartStyle }}">⧉</button>
@@ -1212,7 +1226,7 @@ Hook line here
           <div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:10px;">Macro-Sections <span style="color:var(--dim);font-weight:500;text-transform:none;letter-spacing:0;">{{ macroCountLabel }}</span></div>
           <sc-if value="{{ alwaysTrue }}" hint-placeholder-val="{{ true }}">
           <sc-if value="{{ setMacroActive }}" hint-placeholder-val="{{ false }}">
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:rgba(110,139,255,.1);border:1px solid #6E8BFF66;border-radius:9px;padding:10px 13px;margin-bottom:11px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:rgba(110,139,255,.13);border:1px solid #6E8BFF66;border-radius:9px;padding:10px 13px;margin-bottom:11px;">
               <span style="font-size:12.5px;color:#B3C1FF;line-height:1.45;flex:1;min-width:200px;">{{ setMacroHint }}</span>
               <button sc-camel-on-click="{{ onSaveSetMacro }}" style="cursor:pointer;background:#3DFFB0;color:#0F0C14;font-weight:800;border:none;border-radius:7px;padding:6px 13px;font-size:12px;">Save sections</button>
               <button sc-camel-on-click="{{ onResetSetMacro }}" title="Clear all placed boundaries and start over" style="cursor:pointer;background:transparent;border:1px solid #FFB02066;color:#FFE2A6;border-radius:7px;padding:6px 11px;font-size:12px;">↺ Reset</button>
@@ -1248,7 +1262,7 @@ Hook line here
                 <span style="color:var(--line);">|</span>
                 <input data-id="{{ mb.id }}" sc-camel-on-input="{{ onBrSliceLen }}" sc-camel-on-key-down="{{ onBrSliceKey }}" placeholder="4" sc-camel-max-length="1" style="width:44px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:4px 6px;font-size:11px;outline:none;">
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onSliceBracket }}" title="Unlocked macro-section: splits it into sub-sections. Locked: spawns blank pink cards in the card sequence" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;">✂ Slice</button>
-                <button data-kind="macro" data-id="{{ mb.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this macro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.14);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button>
+                <button data-kind="macro" data-id="{{ mb.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this macro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button>
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onDeleteMacro }}" title="Delete this macro section" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:28px;height:28px;font-size:12px;">✕</button>
               </div>
             </sc-for>
@@ -1365,10 +1379,10 @@ Hook line here
                     <button data-id="{{ s.id }}" sc-camel-on-click="{{ onJumpToWave }}" title="Show this card on the waveform" style="flex:none;width:10px;height:10px;border-radius:50%;background:{{ s.color }};border:none;cursor:pointer;padding:0;"></button>
                     <span title="Card number" style="flex:none;min-width:22px;height:22px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;background:{{ s.color }}22;border:1px solid {{ s.color }}66;color:{{ s.color }};border-radius:6px;font-family:'JetBrains Mono';font-size:12px;font-weight:700;">{{ s.num }}</span>
                     <sc-if value="{{ s.undated }}" hint-placeholder-val="{{ false }}">
-                      <span title="Created by length — type a start and stop, then press Apply. It stays here and off the waveform until then." style="flex:none;background:rgba(255,210,61,.16);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.undatedNote }}</span>
+                      <span title="Created by length — type a start and stop, then press Apply. It stays here and off the waveform until then." style="flex:none;background:rgba(255,210,61,.21);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.undatedNote }}</span>
                     </sc-if>
                     <sc-if value="{{ s.drift }}" hint-placeholder-val="{{ false }}">
-                      <span title="This card's words no longer sit where the card does. Unlock it and it re-times itself to its lyrics." style="flex:none;background:rgba(255,176,32,.16);border:1px solid #FFB020;color:#FFC24D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.driftLabel }}</span>
+                      <span title="This card's words no longer sit where the card does. Unlock it and it re-times itself to its lyrics." style="flex:none;background:rgba(255,176,32,.21);border:1px solid #FFB020;color:#FFC24D;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;">{{ s.driftLabel }}</span>
                     </sc-if>
                     <sc-raw-select value="{{ s.kind }}" data-id="{{ s.id }}" data-field="kind" sc-camel-on-change="{{ onSectionField }}" style="flex:none;background:var(--panel2);border:1px solid var(--line);color:{{ s.color }};font-weight:700;border-radius:8px;padding:6px 9px;font-size:13px;outline:none;">
                       <sc-for list="{{ s.kindOptions }}" as="t"><option value="{{ t.v }}">{{ t.label }}</option></sc-for>
@@ -1391,7 +1405,7 @@ Hook line here
                       </span>
                     </sc-if>
                     <sc-if value="{{ s.mouthAsk }}" hint-placeholder-val="{{ false }}">
-                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.12);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
+                      <span title="These lyrics look like sounds (ooh / ahh / la), not words. Vocalizing tells the video prompt to move the mouth with the sound instead of syncing each word." style="flex:none;display:inline-flex;align-items:center;gap:5px;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;border-radius:7px;padding:2px 4px 2px 8px;font-size:11px;font-weight:800;white-space:nowrap;">Vocalizing?
                         <button data-id="{{ s.id }}" data-v="vocal" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:#3DFFB0;color:#130F17;border:none;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:800;">Yes</button>
                         <button data-id="{{ s.id }}" data-v="lip" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:5px;padding:2px 7px;font-size:11px;font-weight:700;">No</button>
                       </span>
@@ -1512,7 +1526,7 @@ Hook line here
                   <input type="file" accept="image/*" data-id="{{ cv.id }}" sc-camel-on-change="{{ onCoverPick }}" style="display:none;">
                 </label>
               </sc-if>
-              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSubject }}" title="Fill subject and style with Claude — from the reference image, or from the song when there is none" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill1 }}</button>
+              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSubject }}" title="Fill subject and style with Claude — from the reference image, or from the song when there is none" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill1 }}</button>
               <input data-id="{{ cv.id }}" data-f="subject" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.subject }}" placeholder="subject" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
               <input data-id="{{ cv.id }}" data-f="style" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.style }}" placeholder="style / aesthetic" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
             </div>
@@ -1520,7 +1534,7 @@ Hook line here
             <div style="padding:16px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:9px;">
               <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);">Step 2 · format &amp; song details</div>
               <div style="display:flex;flex-wrap:wrap;gap:6px;"><sc-for list="{{ cv.fmts }}" as="f"><button data-id="{{ cv.id }}" data-v="{{ f.v }}" sc-camel-on-click="{{ onCoverFormat }}" style="{{ f.style }}">{{ f.label }}</button></sc-for></div>
-              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSong }}" title="Fill genre / instrumentation / BPM / time signature and context / mood for the whole song" style="cursor:pointer;background:rgba(183,125,255,.14);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill2 }}</button>
+              <button data-id="{{ cv.id }}" sc-camel-on-click="{{ onCoverAutoSong }}" title="Fill genre / instrumentation / BPM / time signature and context / mood for the whole song" style="cursor:pointer;background:rgba(183,125,255,.18);border:1px solid #B77DFF;color:#E0C8FF;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;text-align:left;">{{ cv.fill2 }}</button>
               <input data-id="{{ cv.id }}" data-f="genre" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.genre }}" placeholder="genre / instrumentation / bpm / time signature" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
               <input data-id="{{ cv.id }}" data-f="mood" sc-camel-on-change="{{ onCoverField }}" value="{{ cv.mood }}" placeholder="context / mood" style="background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 11px;font-size:13px;outline:none;width:100%;box-sizing:border-box;">
               <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#FF4FA3);margin-top:4px;">Step 3 · cover criteria</div>
@@ -1686,7 +1700,7 @@ Hook line here
       <button sc-camel-on-click="{{ onP3Tips }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;">💡 Phase 3 tips</button>
     </div>
     <sc-if value="{{ p3tipsOn }}" hint-placeholder-val="{{ false }}">
-      <div style="background:rgba(255,79,163,.08);border:1px solid var(--accent,#FF4FA3);border-radius:12px;padding:14px 18px;margin-bottom:16px;font-size:12.5px;line-height:1.65;color:var(--txt);">
+      <div style="background:rgba(255,79,163,.1);border:1px solid var(--accent,#FF4FA3);border-radius:12px;padding:14px 18px;margin-bottom:16px;font-size:12.5px;line-height:1.65;color:var(--txt);">
         <div style="font-weight:800;font-size:13.5px;">Filling The Shot Duration with clips</div>
         <div style="color:var(--soft);"><b>The Shot Duration</b> is the length of the shot card’s slice of the song. Every card says first whether its video is <b style="color:#FFB020;">too short</b>, <b style="color:#FF5C7A;">too long</b> or <b style="color:#3DFFB0;">matches</b> — pick the steps for that case below.</div>
         <div style="font-weight:800;margin:10px 0 4px;color:#3DFFB0;">Video matches</div>
@@ -1770,7 +1784,7 @@ Hook line here
                 <sc-if value="{{ c.noPendInfo }}" hint-placeholder-val="{{ true }}"><span title="Song time" style="display:flex;align-items:center;gap:5px;"><span style="font-size:8.5px;font-weight:800;letter-spacing:.08em;color:var(--dim);">SONG</span><span data-p3song="{{ c.id }}" style="font-family:'JetBrains Mono';font-size:12px;color:#3DFFB0;white-space:nowrap;">{{ c.songDurLabel }}</span></span></sc-if>
                 <sc-if value="{{ c.hasPendInfo }}" hint-placeholder-val="{{ false }}"><span style="font-family:'JetBrains Mono';font-size:12px;color:#fff;font-weight:700;">{{ c.pendInfo }}</span></sc-if>
                 <div style="flex:1;"></div>
-                <sc-if value="{{ c.markOn }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3MarkClear }}" title="Remove the playback marker" style="cursor:pointer;background:rgba(255,210,61,.12);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:10.5px;">{{ c.markLabel }} ✕</button></sc-if>
+                <sc-if value="{{ c.markOn }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3MarkClear }}" title="Remove the playback marker" style="cursor:pointer;background:rgba(255,210,61,.16);border:1px solid #FFD23D;color:#FFD23D;border-radius:6px;padding:2px 8px;font-family:'JetBrains Mono';font-size:10.5px;">{{ c.markLabel }} ✕</button></sc-if>
                 <span style="font-size:10px;color:var(--dim);">double-click to drop a playback marker</span>
               </div>
               <div style="display:flex;align-items:center;gap:10px;">
@@ -1862,7 +1876,7 @@ Hook line here
                 </sc-for>
               </div>
               <!-- 5 · the Shot Duration fill bar (same scale as the video timeline) + big ✓ -->
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim);"><sc-if value="{{ c.hasLeft }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3LeftToFrame }}" title="Put this time in the Frame box" style="cursor:pointer;background:rgba(255,176,32,.12);border:1px solid #FFB020;color:#FFB020;border-radius:6px;padding:3px 9px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;">{{ c.leftLabel }}</button></sc-if><span style="{{ c.seqNoteStyle }}">{{ c.seqNote }}</span><span style="color:var(--soft);">{{ c.selInfo }}</span></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim);"><sc-if value="{{ c.hasLeft }}" hint-placeholder-val="{{ false }}"><button data-id="{{ c.id }}" sc-camel-on-click="{{ onP3LeftToFrame }}" title="Put this time in the Frame box" style="cursor:pointer;background:rgba(255,176,32,.16);border:1px solid #FFB020;color:#FFB020;border-radius:6px;padding:3px 9px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;">{{ c.leftLabel }}</button></sc-if><span style="{{ c.seqNoteStyle }}">{{ c.seqNote }}</span><span style="color:var(--soft);">{{ c.selInfo }}</span></div>
               <div style="display:flex;align-items:center;gap:10px;">
                 <div style="flex:1;min-width:0;overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:#0E0B12;padding:4px 0;">
                   <div style="{{ c.fillWrapStyle }}">
@@ -2000,17 +2014,17 @@ Hook line here
 
   <!-- ============ SEND SECTIONS → SHOT CARDS (pick which) ============ -->
   <sc-if value="{{ sendPickOpen }}" hint-placeholder-val="{{ false }}">
-    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
-      <div style="background:#1A1520;border:1px solid #33293C;border-radius:16px;padding:20px;max-width:820px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
+    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+      <div style="background:#1A1520;border:1px solid #3D314A;border-radius:16px;padding:20px;max-width:820px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
           <div style="font-size:17px;font-weight:700;">{{ sendPickTitle }}</div>
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onSendPickCancel }}" title="Close without sending" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#93859A;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
+          <button sc-camel-on-click="{{ onSendPickCancel }}" title="Close without sending" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#AA9DB0;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
         </div>
-        <div style="font-size:12px;color:#93859A;line-height:1.5;margin-bottom:12px;">{{ sendPickNote }}</div>
+        <div style="font-size:12px;color:#AA9DB0;line-height:1.5;margin-bottom:12px;">{{ sendPickNote }}</div>
         <sc-if value="{{ sendPickIsCopy }}" hint-placeholder-val="{{ true }}">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-            <span style="font-size:11.5px;color:#BFB0C4;font-weight:700;white-space:nowrap;">Send to</span>
+            <span style="font-size:11.5px;color:#D3C6D8;font-weight:700;white-space:nowrap;">Send to</span>
             <sc-raw-select value="{{ sendPickDest }}" sc-camel-on-change="{{ onSendPickDest }}" style="flex:1;min-width:0;background:#211A28;border:1px solid #3DFFB088;color:#F3EBF4;border-radius:7px;padding:6px 8px;font-size:12.5px;font-weight:700;outline:none;">
               <sc-for list="{{ sendPickDests }}" as="d"><option value="{{ d.v }}">{{ d.label }}</option></sc-for>
             </sc-raw-select>
@@ -2022,28 +2036,28 @@ Hook line here
           </div>
         </sc-if>
         <div style="display:flex;align-items:center;gap:7px;margin-bottom:8px;">
-          <span style="font-size:11.5px;color:#BFB0C4;flex:1;">{{ sendPickCount }}</span>
-          <span style="font-size:11px;color:#93859A;">Set all:</span>
-          <button data-s="" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">As is</button>
-          <button data-s="L" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Large</button>
-          <button data-s="M" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Medium</button>
-          <button data-s="S" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 9px;font-size:11px;">Small</button>
+          <span style="font-size:11.5px;color:#D3C6D8;flex:1;">{{ sendPickCount }}</span>
+          <span style="font-size:11px;color:#AA9DB0;">Set all:</span>
+          <button data-s="" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">As is</button>
+          <button data-s="L" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">Large</button>
+          <button data-s="M" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">Medium</button>
+          <button data-s="S" sc-camel-on-click="{{ onSendPickSize }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 9px;font-size:11px;">Small</button>
           <button data-s="P" sc-camel-on-click="{{ onSendPickSize }}" title="Cut lengths follow the song: verses every 2–4 bars, pre-chorus speeding up, chorus every bar — needs BPM, Beat 1 and macro sections" style="cursor:pointer;background:#211A28;border:1px solid #B77DFF;color:#E0C8FF;border-radius:6px;padding:4px 9px;font-size:11px;">Song pace</button>
-          <span style="color:#33293C;">|</span>
-          <button data-on="1" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 10px;font-size:11px;">All</button>
-          <button data-on="0" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:4px 10px;font-size:11px;">None</button>
+          <span style="color:#3D314A;">|</span>
+          <button data-on="1" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 10px;font-size:11px;">All</button>
+          <button data-on="0" sc-camel-on-click="{{ onSendPickAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:4px 10px;font-size:11px;">None</button>
         </div>
-        <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:6px;">
+        <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:6px;">
           <sc-for list="{{ sendPickRows }}" as="pr" hint-placeholder-count="0">
             <label style="{{ pr.rowStyle }}">
               <input type="checkbox" data-key="{{ pr.key }}" checked="{{ pr.on }}" sc-camel-on-change="{{ onSendPickToggle }}" style="width:15px;height:15px;flex:none;cursor:pointer;accent-color:#FFF4F7;margin:0;">
               <span style="{{ pr.dotStyle }}"></span>
               <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
                 <span style="font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ pr.label }}</span>
-                <span style="font-size:11.5px;color:#93859A;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ pr.lyric }}</span>
+                <span style="font-size:11.5px;color:#AA9DB0;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ pr.lyric }}</span>
               </span>
-              <span style="font-family:'JetBrains Mono';font-size:11px;color:#BFB0C4;white-space:nowrap;flex:none;">{{ pr.times }}</span>
-              <sc-raw-select value="{{ pr.splitVal }}" data-key="{{ pr.key }}" sc-camel-on-change="{{ onSendPickSplit }}" style="flex:none;max-width:215px;background:#211A28;border:1px solid #33293C;color:#F3EBF4;border-radius:6px;padding:4px 6px;font-size:11px;outline:none;">
+              <span style="font-family:'JetBrains Mono';font-size:11px;color:#D3C6D8;white-space:nowrap;flex:none;">{{ pr.times }}</span>
+              <sc-raw-select value="{{ pr.splitVal }}" data-key="{{ pr.key }}" sc-camel-on-change="{{ onSendPickSplit }}" style="flex:none;max-width:215px;background:#211A28;border:1px solid #3D314A;color:#F3EBF4;border-radius:6px;padding:4px 6px;font-size:11px;outline:none;">
                 <sc-for list="{{ pr.splitOpts }}" as="so"><option value="{{ so.v }}">{{ so.label }}</option></sc-for>
               </sc-raw-select>
             </label>
@@ -2051,7 +2065,7 @@ Hook line here
         </div>
         <div style="display:flex;align-items:center;gap:8px;margin-top:14px;">
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onSendPickCancel }}" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:13px;">Cancel</button>
+          <button sc-camel-on-click="{{ onSendPickCancel }}" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:13px;">Cancel</button>
           <button sc-camel-on-click="{{ onSendPickGo }}" style="{{ sendPickGoStyle }}">{{ sendPickGoLabel }}</button>
         </div>
       </div>
@@ -2152,88 +2166,88 @@ Hook line here
           <h2 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em;">What are you making?</h2>
           <button sc-camel-on-click="{{ onToggleTips }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--dim);border-radius:8px;width:32px;height:32px;font-size:16px;">✕</button>
         </div>
-        <div style="font-size:12.5px;color:var(--dim);margin-bottom:14px;line-height:1.5;">Pick what you are using Shot Caller for — each one opens the tools to use, in order.</div>
+        <div style="font-size:12.5px;color:var(--dim);margin-bottom:14px;line-height:1.5;">Pick what you are using ShotCaller MV for — each one opens the tools to use, in order.</div>
         <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:24px;">
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">1</span>Plan a music video shoot (director, artist, crew)</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">1</span>Plan a music video shoot (director, artist, crew)</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: upload the song, paste the lyric sheet with headers like [Verse 1], check the BPM, drop Beat 1.</li><li style="margin:3px 0;">Tab 3: make the lip sync shots — <b>Create from Lyrics</b>, or <b>✦ Auto create Lip Sync Shots</b> with your target ASL in the box.</li><li style="margin:3px 0;">Add the B-roll / performance moments with <b>BEGIN MANUAL SPECIAL/OTHER SHOT CARDS</b> (Ctrl/⌘-click on the waveform, then click to close the shot).</li><li style="margin:3px 0;">Tab 4: <b>✦ Fill gaps</b>, then <b>✂ Slice gaps to ASL</b>. Give each card a title (the shot idea) and lock it.</li><li style="margin:3px 0;"><b>Export PDF</b> for the crew’s shot list. <b>💾 Save file</b> keeps the whole project to reopen later.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">2</span>Make an AI-generated music video</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">2</span>Make an AI-generated music video</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Build and lock your shot cards (Tabs 1–4 above, or type them in directly — no sectioning needed).</li><li style="margin:3px 0;">Set your models’ max shot lengths in <b>⚙ Generation rules</b> — cards too long for the model slice themselves on the beat when you lock them.</li><li style="margin:3px 0;"><b>Export PDF</b> and generate each shot in your video tool.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">3</span>Lip sync / performance video (singing to camera)</summary>
-            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Paste the lyric sheet with its headers. For exact word times, <b>⏱ Load word timing</b> (Tab 1) with the transcriber’s words.json.</li><li style="margin:3px 0;">Tab 3 → #1 Lip Sync Shots: <b>✦ Auto create Lip Sync Shots</b> (one shot per lyric line, sized by your ASL) or <b>Create from Lyrics</b>.</li><li style="margin:3px 0;">Check each card holds the right lines, then <b>🔒 Lock all Lip Sync shot cards</b>.</li><li style="margin:3px 0;"><b>⬇ mp3</b> / <b>⬇ wav</b> on a card gives the singer exactly that slice of audio to perform to.</li></ol>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">3</span>Lip sync / performance video (singing to camera)</summary>
+            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Paste the lyric sheet with its headers. For exact word times, turn on <b>⚙ Auto prep</b> (Tab 1, step 2).</li><li style="margin:3px 0;">Tab 3 → #1 Lip Sync Shots: <b>✦ Auto create Lip Sync Shots</b> (one shot per lyric line, sized by your ASL) or <b>Create from Lyrics</b>.</li><li style="margin:3px 0;">Check each card holds the right lines, then <b>🔒 Lock all Lip Sync shot cards</b>.</li><li style="margin:3px 0;"><b>⬇ mp3</b> / <b>⬇ wav</b> on a card gives the singer exactly that slice of audio to perform to.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">4</span>Edit footage you already shot to the song</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">4</span>Edit footage you already shot to the song</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Make shot cards any way you like — type them in the list (e.g. 00:13:250 - 00:25:600 Piano shot ↵), split, slice or use beat markers. No micro or macro sectioning needed.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">5</span>Short-form clip for TikTok, Reels or Shorts</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">5</span>Short-form clip for TikTok, Reels or Shorts</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Type just the hook as a card (e.g. 00:45:000 - 01:00:000 Hook ↵), or split a longer card around it.</li><li style="margin:3px 0;"><b>↗ Share</b> opens your phone’s share sheet so you can send it straight to the app.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">6</span>Dance and choreography counts</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">6</span>Dance and choreography counts</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: set BPM and time signature, drop Beat 1, then add beat markers <b>By measures</b> (Bar, 2 Bars, Phrase 8).</li><li style="margin:3px 0;"><b>Create Shot Cards from Beat Markers</b> makes a card for every stretch between markers — one per 8-count, for example.</li><li style="margin:3px 0;">Title each card with the move or formation.</li><li style="margin:3px 0;"><b>Export PDF</b> as a count sheet, and <b>⬇ mp3</b> any card to drill that section on repeat.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">7</span>Beat-synced edit or visualizer</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">7</span>Beat-synced edit or visualizer</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Add markers <b>By measures</b> (Beat, Bar or 2 Bars) and press <b>Create Shot Cards from Beat Markers</b> — every cut lands on the beat.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">8</span>Lyric video or karaoke timing</summary>
-            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Paste the lyric sheet, then <b>Create from Lyrics</b> so each card is a line with its start and stop time.</li><li style="margin:3px 0;">Load word timing for word-accurate times, and nudge any card in the list (the time boxes fill their own colons).</li><li style="margin:3px 0;"><b>⭳ Export shot list</b> (JSON) or <b>Export PDF</b> to carry the line timings into your lyric-video software.</li></ol>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">8</span>Lyric video or karaoke timing</summary>
+            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Paste the lyric sheet, then <b>Create from Lyrics</b> so each card is a line with its start and stop time.</li><li style="margin:3px 0;">For word-accurate times, turn on ⚙ Auto prep (Tab 1, step 2); nudge any card in the list (the time boxes fill their own colons).</li><li style="margin:3px 0;"><b>⭳ Export shot list</b> (JSON) or <b>Export PDF</b> to carry the line timings into your lyric-video software.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">9</span>Map a song’s structure (songwriting, production, teaching)</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">9</span>Map a song’s structure (songwriting, production, teaching)</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 2: <b>✦ Auto create micro sections</b> for the sung parts, then <b>✦ Auto create macro sections</b> (Verse, Chorus, Bridge…).</li><li style="margin:3px 0;">Arm macro sectioning to drag each line onto a measure line until its count isn’t red; pick a colour for each and lock.</li><li style="margin:3px 0;">Read off lengths and bar counts, and <b>Export PDF</b> as an arrangement map.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">10</span>Cut the song into audio pieces (samples, stems, rehearsal tracks)</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">10</span>Cut the song into audio pieces (samples, stems, rehearsal tracks)</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Make a card for each piece — <b>Split</b>, <b>Slice</b> or <b>Advanced Split or Slice</b> for exact times and equal lengths.</li><li style="margin:3px 0;"><b>⬇ mp3</b> / <b>⬇ wav</b> on any card, or tick several and use the list’s <b>⬇</b> button to download them together as a zip.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">11</span>Ad, promo or trailer timed to music</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">11</span>Ad, promo or trailer timed to music</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Type the exact spots as cards (00:00:000 - 00:15:000 Spot ↵), or <b>Advanced slice</b> e.g. 00:05:000 × 6 cards.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">12</span>Live show visuals or a VJ cue sheet</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">12</span>Live show visuals or a VJ cue sheet</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Macro sections give the song’s parts; shot cards become your cues — title each one with the visual to fire.</li><li style="margin:3px 0;"><b>Export PDF</b> for the cue sheet, or <b>⭳ Export shot list</b> for exact frame times.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">13</span>Try different versions of the edit</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">13</span>Try different versions of the edit</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Use shot lists: <b>+</b> beside the list tabs starts a new list; tick cards, <b>⧉ copy selected cards</b>, then <b>📋</b> paste them into another list.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
-            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">14</span>Hand the project to an editor or collaborator</summary>
+            <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">14</span>Hand the project to an editor or collaborator</summary>
             <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;"><b>💾 Save file</b> — it carries the audio inside, so <b>Open saved project</b> restores everything on another computer.</li></ol>
           </details>
         </div>
         <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:10px;">Good to know</div>
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:24px;">
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.10);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.13);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">★</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Shot cards can be made without any micro or macro sectioning.</b> Type start – stop times into the card list (<i>00:13:250 - 00:25:600 Piano shot</i> ↵), use the + between cards, split, slice, merge, or build them from lyrics or beat markers. You never have to section on the waveform.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.10);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,79,163,.13);border:1px solid #FF4FA3;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">ℹ</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Micro and macro sections are aids, not requirements.</b> They are guides you create to help you build shot cards faster and line them up with the song’s structure — skip them whenever you like.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.10);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.13);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">🔒</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Micro and macro sections can only be created or edited on the waveform while their sectioning is armed.</b> In tab 2, press <b>MANUAL CREATE MICRO SECTIONS →</b> in the Micro sections step, or <b>MANUAL EDIT OR CREATE MACRO SECTIONS →</b> in the Macro sections step. Press ✓ Done to disarm. Their times can still be typed in the lists below at any time.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.10);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.13);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">▦</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Reading the waveform.</b> While micro sectioning, each micro section is shaded in its own colour. Lightest pink = the plain song · medium pink = inside a finished macro section · darkest pink = under a shot card (locked or not). Locked shot cards show as a solid green bar in the card lane at the bottom.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.10);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(110,139,255,.13);border:1px solid #6E8BFF;border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">⌨</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Time boxes fill in their own colons.</b> Type digits only — <i>0015500</i> becomes 00:15:500 (mm:ss:mmm). A colon jumps to the next part; <i>1.5</i> and <i>3s 250ms</i> still work.</div>
         </div>
-        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,92,122,.08);border:1px solid rgba(255,92,122,.5);border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;background:rgba(255,92,122,.1);border:1px solid rgba(255,92,122,.65);border-radius:12px;padding:12px 14px;">
           <div style="flex:none;font-size:16px;line-height:1;">⟲</div>
           <div style="font-size:13px;line-height:1.55;color:var(--txt);"><b>Start Over</b> (right end of the dock in the Lip Sync, Special and Gap steps) wipes only that step’s cards so they can be rebuilt. Every other card stays, and Undo brings them back.</div>
         </div>
@@ -2373,6 +2387,72 @@ Hook line here
       </div>
     </div>
   </sc-if>
+  <!-- ============ ★ PRO / LICENCE ============ -->
+  <sc-if value="{{ proOpen }}" hint-placeholder-val="{{ false }}">
+    <div sc-camel-on-click="{{ onProClose }}" style="position:fixed;inset:0;z-index:395;background:rgba(14,11,18,.78);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;">
+      <div data-promodal="1" sc-camel-on-click="{{ stop }}" style="background:var(--panel);border:1px solid var(--accent,#FF4FA3);border-radius:14px;max-width:520px;width:100%;padding:22px 24px;box-shadow:0 0 40px rgba(255,79,163,.25),0 30px 80px rgba(0,0,0,.55);">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <div style="font-size:16px;font-weight:800;color:var(--txt);">★ ShotCaller MV Pro</div>
+          <div style="flex:1;"></div>
+          <button sc-camel-on-click="{{ onProClose }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;">✕ Close</button>
+        </div>
+        <sc-if value="{{ hasProMsg }}" hint-placeholder-val="{{ false }}"><div style="font-size:13.5px;color:var(--txt);font-weight:700;line-height:1.5;margin-bottom:10px;">{{ proMsg }}</div></sc-if>
+        <sc-if value="{{ notPro }}" hint-placeholder-val="{{ true }}">
+          <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:6px;">Pro removes the song limit: plan and export as many music videos as you like. <b style="color:var(--txt);">$9 a month</b>, or <b style="color:var(--txt);">$79 a year</b> (about $6.58 a month).</div>
+          <div style="font-size:11.5px;color:var(--dim);line-height:1.5;margin-bottom:14px;">{{ freeLine }}</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+            <button sc-camel-on-click="{{ onProBuy }}" style="{{ buyStyle }}">Get Pro</button>
+            <sc-if value="{{ buyOff }}" hint-placeholder-val="{{ false }}"><span style="font-size:11.5px;color:var(--dim);">Checkout opens soon.</span></sc-if>
+          </div>
+          <div style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:6px;">Already have a key?</div>
+          <div style="display:flex;gap:8px;">
+            <input data-prokey="1" sc-camel-on-change="{{ onProKeyDraft }}" placeholder="SCM-…" style="flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:12.5px;font-family:'JetBrains Mono',monospace;outline:none;">
+            <button sc-camel-on-click="{{ onProActivate }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;">Activate</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ isPro }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:8px;">Pro is on in this browser. Your key works on up to 3 browsers; press Remove key here to move it to another one.</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--txt);background:#0F0C14;border:1px solid var(--line);border-radius:8px;padding:8px 10px;word-break:break-all;margin-bottom:10px;user-select:all;">{{ licKeyShown }}</div>
+          <button sc-camel-on-click="{{ onProRemove }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:7px 12px;font-size:12px;font-weight:700;">Remove key</button>
+        </sc-if>
+        <sc-if value="{{ hasLicNote }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:var(--txt);margin-top:10px;">{{ licNote }}</div></sc-if>
+        <div style="font-size:11px;color:var(--dim);margin-top:14px;"><a href="/pricing" target="_blank" rel="noopener" style="color:var(--soft);">Pricing</a> · <a href="/refunds" target="_blank" rel="noopener" style="color:var(--soft);">Refunds</a> · <a href="/privacy" target="_blank" rel="noopener" style="color:var(--soft);">Privacy</a></div>
+      </div>
+    </div>
+  </sc-if>
+  <!-- ============ AUTO PREP (LOCAL) SETUP ============ -->
+  <sc-if value="{{ lpOpen }}" hint-placeholder-val="{{ false }}">
+    <div sc-camel-on-click="{{ onCloseLocalPrep }}" style="position:fixed;inset:0;z-index:390;background:rgba(14,11,18,.78);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;">
+      <div data-lpmodal="1" sc-camel-on-click="{{ stop }}" style="background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:720px;width:100%;max-height:88vh;overflow:auto;padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.55);">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+          <div style="font-size:16px;font-weight:800;color:var(--txt);">⚙ Auto prep <span style="font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.04em;">OPTIONAL · {{ lpStatus }}</span></div>
+          <div style="flex:1;"></div>
+          <button sc-camel-on-click="{{ onCloseLocalPrep }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;">✕ Close</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:12px;">Auto prep times every sung word and splits the song into stems, so micro sections and cuts land on real word times. It runs on your own computer with a free Python script; your song never leaves your machine. Everything in ShotCaller MV also works by hand without it. One-time setup, about 10 minutes:</div>
+        <div style="display:flex;gap:6px;margin-bottom:12px;">
+          <sc-for list="{{ lpTabs }}" as="t" hint-placeholder-count="3"><button data-os="{{ t.id }}" sc-camel-on-click="{{ onLpOs }}" style="{{ t.style }}">{{ t.label }}</button></sc-for>
+        </div>
+        <sc-for list="{{ lpSteps }}" as="st" hint-placeholder-count="5">
+          <div style="margin-bottom:10px;">
+            <div style="font-size:12.5px;color:var(--txt);font-weight:700;margin-bottom:5px;">{{ st.n }}. {{ st.title }}</div>
+            <div style="display:flex;align-items:flex-start;gap:8px;">
+              <pre style="flex:1;min-width:0;margin:0;background:#0F0C14;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.5;color:#E6DDE8;white-space:pre-wrap;word-break:break-all;">{{ st.code }}</pre>
+              <button data-i="{{ st.i }}" sc-camel-on-click="{{ onLpCopy }}" style="flex:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;">{{ st.copyLabel }}</button>
+            </div>
+          </div>
+        </sc-for>
+        <div style="font-size:11.5px;color:var(--dim);line-height:1.5;margin:4px 0 12px;font-family:'JetBrains Mono',monospace;">{{ lpNext }}</div>
+        <div style="font-size:12px;color:var(--soft);line-height:1.5;margin-bottom:12px;">Use Chrome, Edge or Firefox; Safari blocks websites from reaching your computer. If the browser asks to reach devices on your local network, allow it. The first run downloads the models (about 1–1.5 GB), then a song takes a few minutes.</div>
+        <sc-if value="{{ lpHasTest }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:var(--txt);margin-bottom:10px;">{{ lpTest }}</div></sc-if>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button sc-camel-on-click="{{ onLpTest }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;">Test connection</button>
+          <div style="flex:1;"></div>
+          <button sc-camel-on-click="{{ onLpToggle }}" style="{{ lpToggleStyle }}">{{ lpToggleLabel }}</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
   <!-- ============ INCOMPLETE GATE MODAL ============ -->
   <sc-if value="{{ showIncomplete }}" hint-placeholder-val="{{ false }}">
     <div sc-camel-on-click="{{ onCloseIncomplete }}" style="position:fixed;inset:0;z-index:80;background:rgba(14,11,18,.72);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;">
@@ -2388,7 +2468,7 @@ Hook line here
 
   <!-- ============ VIEW LYRICS MODAL ============ -->
   <sc-if value="{{ showLyricsModal }}" hint-placeholder-val="{{ false }}">
-    <div sc-camel-on-click="{{ onCloseLyricsModal }}" style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;--accent:{{ accent }};--coral:#FFB020;position:fixed;inset:0;z-index:200;background:rgba(14,11,18,.72);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+    <div sc-camel-on-click="{{ onCloseLyricsModal }}" style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;--accent:{{ accent }};--coral:#FFB020;position:fixed;inset:0;z-index:200;background:rgba(14,11,18,.72);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
       <div sc-camel-on-click="{{ onStopProp }}" style="background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:880px;width:100%;height:86vh;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
           <sc-if value="{{ lyrPage1 }}" hint-placeholder-val="{{ false }}">
@@ -2485,30 +2565,30 @@ First line…
 
   <!-- ============ IMPORT PREVIEW ============ -->
   <sc-if value="{{ importOpen }}" hint-placeholder-val="{{ false }}">
-    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
-      <div style="background:#1A1520;border:1px solid #33293C;border-radius:16px;padding:20px;max-width:640px;width:100%;height:78vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
+    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:26px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+      <div style="background:#1A1520;border:1px solid #3D314A;border-radius:16px;padding:20px;max-width:640px;width:100%;height:78vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:4px;">
           <div style="font-size:17px;font-weight:700;">Import shot cards</div>
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#93859A;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
+          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#AA9DB0;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
         </div>
-        <div style="font-size:12px;color:#93859A;margin-bottom:12px;">{{ importNote }}</div>
+        <div style="font-size:12px;color:#AA9DB0;margin-bottom:12px;">{{ importNote }}</div>
         <sc-if value="{{ importUndesignated }}" hint-placeholder-val="{{ false }}">
-          <div style="font-size:11.5px;color:#B3C1FF;background:rgba(110,139,255,.10);border:1px solid #6E8BFF44;border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.5;">Times-only import — these arrive as Undesignated cards, with lyrics filled in from whichever lyrical section each one lands in.</div>
+          <div style="font-size:11.5px;color:#B3C1FF;background:rgba(110,139,255,.13);border:1px solid #6E8BFF44;border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.5;">Times-only import — these arrive as Undesignated cards, with lyrics filled in from whichever lyrical section each one lands in.</div>
         </sc-if>
         <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">
           <sc-for list="{{ importRows }}" as="ir" hint-placeholder-count="0">
             <div style="display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:6px;background:#211A28;font-size:11.5px;">
-              <span style="font-family:'JetBrains Mono';color:#93859A;">{{ ir.n }}</span>
+              <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ ir.n }}</span>
               <span style="font-family:'JetBrains Mono';color:#F3EBF4;">{{ ir.times }}</span>
-              <span style="font-family:'JetBrains Mono';color:#93859A;">{{ ir.dur }}</span>
-              <span style="flex:1;min-width:0;color:#BFB0C4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ ir.title }}</span>
+              <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ ir.dur }}</span>
+              <span style="flex:1;min-width:0;color:#D3C6D8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ ir.title }}</span>
             </div>
           </sc-for>
-          <div style="font-size:11px;color:#93859A;padding:4px 8px;">{{ importMore }}</div>
+          <div style="font-size:11px;color:#AA9DB0;padding:4px 8px;">{{ importMore }}</div>
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
-          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">Cancel</button>
+          <button sc-camel-on-click="{{ onCancelImport }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">Cancel</button>
           <button sc-camel-on-click="{{ onConfirmImport }}" style="cursor:pointer;background:#FFF4F7;border:none;color:#130F17;border-radius:8px;padding:9px 16px;font-size:12px;font-weight:800;">Create new tab</button>
         </div>
       </div>
@@ -2517,8 +2597,8 @@ First line…
 
   <!-- ============ MERGE LISTS ============ -->
   <sc-if value="{{ mergeOpen }}" hint-placeholder-val="{{ false }}">
-    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#33293C;--soft:#BFB0C4;--dim:#93859A;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
-      <div style="background:#1A1520;border:1px solid #33293C;border-radius:16px;padding:20px;max-width:980px;width:100%;height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
+    <div style="--bg:#130F17;--panel:#1A1520;--panel2:#211A28;--line:#3D314A;--soft:#D3C6D8;--dim:#AA9DB0;--txt:#F3EBF4;position:fixed;inset:0;z-index:210;background:rgba(14,11,18,.74);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:22px;font-family:'Space Grotesk',sans-serif;color:#F3EBF4;">
+      <div style="background:#1A1520;border:1px solid #3D314A;border-radius:16px;padding:20px;max-width:980px;width:100%;height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
           <div style="font-size:17px;font-weight:700;">Merge shot lists</div>
           <div style="width:10px;"></div>
@@ -2526,20 +2606,20 @@ First line…
           <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="{{ mergeStep2Style }}">2 · Resolve</button>
           <button data-step="3" sc-camel-on-click="{{ onMergeStep }}" style="{{ mergeStep3Style }}">3 · Confirm</button>
           <div style="flex:1;"></div>
-          <button sc-camel-on-click="{{ onCloseMerge }}" style="cursor:pointer;background:transparent;border:1px solid #33293C;color:#93859A;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
+          <button sc-camel-on-click="{{ onCloseMerge }}" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#AA9DB0;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
         </div>
 
         <sc-if value="{{ mergeIs1 }}" hint-placeholder-val="{{ true }}">
-          <div style="font-size:11.5px;color:#93859A;margin-bottom:10px;line-height:1.5;">Only checked cards enter the merge. Locked cards can’t move, so they stay behind in their own list. Both source lists survive untouched.</div>
+          <div style="font-size:11.5px;color:#AA9DB0;margin-bottom:10px;line-height:1.5;">Only checked cards enter the merge. Locked cards can’t move, so they stay behind in their own list. Both source lists survive untouched.</div>
           <div style="flex:1 1 auto;min-height:0;display:flex;gap:12px;">
-            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:10px;">
-              <sc-raw-select data-side="a" value="{{ mergeA }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #33293C;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:10px;">
+              <sc-raw-select data-side="a" value="{{ mergeA }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #3D314A;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
                 <sc-for list="{{ mergeTabOpts }}" as="o"><option value="{{ o.id }}">{{ o.name }}</option></sc-for>
               </sc-raw-select>
               <div style="display:flex;align-items:center;gap:7px;margin-bottom:7px;">
-                <span style="font-size:11px;color:#93859A;flex:1;">{{ mergeACount }}</span>
-                <button data-side="a" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
-                <button data-side="a" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
+                <span style="font-size:11px;color:#AA9DB0;flex:1;">{{ mergeACount }}</span>
+                <button data-side="a" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
+                <button data-side="a" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
               </div>
               <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;">
                 <sc-for list="{{ mergeARows }}" as="mr" hint-placeholder-count="0">
@@ -2552,19 +2632,19 @@ First line…
                     </sc-if>
                     <span style="{{ mr.dotStyle }}"></span>
                     <span style="flex:1;min-width:0;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ mr.label }}</span>
-                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#93859A;">{{ mr.times }}</span>
+                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#AA9DB0;">{{ mr.times }}</span>
                   </div>
                 </sc-for>
               </div>
             </div>
-            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:10px;">
-              <sc-raw-select data-side="b" value="{{ mergeB }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #33293C;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:10px;">
+              <sc-raw-select data-side="b" value="{{ mergeB }}" sc-camel-on-change="{{ onMergePick }}" style="background:#211A28;border:1px solid #3D314A;color:#F3EBF4;border-radius:7px;padding:7px 8px;font-size:12px;font-weight:700;outline:none;margin-bottom:7px;">
                 <sc-for list="{{ mergeTabOpts }}" as="o"><option value="{{ o.id }}">{{ o.name }}</option></sc-for>
               </sc-raw-select>
               <div style="display:flex;align-items:center;gap:7px;margin-bottom:7px;">
-                <span style="font-size:11px;color:#93859A;flex:1;">{{ mergeBCount }}</span>
-                <button data-side="b" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
-                <button data-side="b" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
+                <span style="font-size:11px;color:#AA9DB0;flex:1;">{{ mergeBCount }}</span>
+                <button data-side="b" data-on="1" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">All</button>
+                <button data-side="b" data-on="0" sc-camel-on-click="{{ onMergeCheckAll }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:6px;padding:3px 8px;font-size:10px;">None</button>
               </div>
               <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;">
                 <sc-for list="{{ mergeBRows }}" as="mr" hint-placeholder-count="0">
@@ -2577,14 +2657,14 @@ First line…
                     </sc-if>
                     <span style="{{ mr.dotStyle }}"></span>
                     <span style="flex:1;min-width:0;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ mr.label }}</span>
-                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#93859A;">{{ mr.times }}</span>
+                    <span style="font-family:'JetBrains Mono';font-size:10.5px;color:#AA9DB0;">{{ mr.times }}</span>
                   </div>
                 </sc-for>
               </div>
             </div>
           </div>
           <sc-if value="{{ mergeDeep }}" hint-placeholder-val="{{ false }}">
-            <div style="margin-top:10px;font-size:11.5px;color:#FFC24D;background:rgba(255,176,32,.10);border:1px solid #FFB02066;border-radius:8px;padding:8px 10px;">{{ mergeDeepNote }}</div>
+            <div style="margin-top:10px;font-size:11.5px;color:#FFC24D;background:rgba(255,176,32,.13);border:1px solid #FFB02066;border-radius:8px;padding:8px 10px;">{{ mergeDeepNote }}</div>
           </sc-if>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
             <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#FFF4F7;border:none;color:#130F17;border-radius:8px;padding:9px 16px;font-size:12px;font-weight:800;">Next → Resolve</button>
@@ -2595,17 +2675,17 @@ First line…
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
             <span style="{{ mergeStatusStyle }}">{{ mergeStatus }}</span>
             <div style="flex:1;"></div>
-            <span style="font-size:10.5px;color:#93859A;">{{ mergeFloorNote }}</span>
+            <span style="font-size:10.5px;color:#AA9DB0;">{{ mergeFloorNote }}</span>
           </div>
           <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
             <sc-if value="{{ mergeNoCollisions }}" hint-placeholder-val="{{ false }}">
-              <div style="font-size:12.5px;color:#9CFFD6;background:rgba(31,227,154,.10);border:1px solid #1FE39A55;border-radius:9px;padding:12px 14px;">No overlaps — every checked card has its own stretch of the song. Go straight to Confirm.</div>
+              <div style="font-size:12.5px;color:#9CFFD6;background:rgba(31,227,154,.13);border:1px solid #1FE39A55;border-radius:9px;padding:12px 14px;">No overlaps — every checked card has its own stretch of the song. Go straight to Confirm.</div>
             </sc-if>
             <sc-for list="{{ mergeCollisions }}" as="mc" hint-placeholder-count="0">
               <div style="{{ mc.rowStyle }}">
                 <div style="display:flex;align-items:baseline;gap:9px;">
                   <span style="font-family:'JetBrains Mono';font-size:12px;font-weight:700;color:#FFC24D;">{{ mc.span }}</span>
-                  <span style="font-size:11px;color:#93859A;">{{ mc.kindNote }}</span>
+                  <span style="font-size:11px;color:#AA9DB0;">{{ mc.kindNote }}</span>
                 </div>
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                   <button data-key="{{ mc.key }}" data-val="a" sc-camel-on-click="{{ onMergeDecide }}" style="{{ mc.aStyle }}">{{ mc.aLabel }}</button>
@@ -2617,7 +2697,7 @@ First line…
               </div>
             </sc-for>
             <sc-if value="{{ mergeHasReds }}" hint-placeholder-val="{{ false }}">
-              <div style="border:1px solid #FFB020;background:rgba(255,176,32,.10);border-radius:9px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
+              <div style="border:1px solid #FFB020;background:rgba(255,176,32,.13);border-radius:9px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
                 <div style="font-size:11.5px;font-weight:700;color:#FFC24D;">Under the floor — delete these or give the winner the whole span</div>
                 <sc-for list="{{ mergeReds }}" as="mrd" hint-placeholder-count="0">
                   <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;">
@@ -2629,28 +2709,28 @@ First line…
             </sc-if>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-            <button data-step="1" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
+            <button data-step="1" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
             <button data-step="3" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#FFF4F7;border:none;color:#130F17;border-radius:8px;padding:9px 16px;font-size:12px;font-weight:800;">Next → Confirm</button>
           </div>
         </sc-if>
 
         <sc-if value="{{ mergeIs3 }}" hint-placeholder-val="{{ false }}">
           <div style="font-size:12.5px;color:#F3EBF4;font-weight:600;margin-bottom:3px;">{{ mergeSummary }}</div>
-          <div style="font-size:11.5px;color:#93859A;margin-bottom:10px;">Creates {{ mergeOutName }}. Both source lists stay exactly as they are.</div>
+          <div style="font-size:11.5px;color:#AA9DB0;margin-bottom:10px;">Creates {{ mergeOutName }}. Both source lists stay exactly as they are.</div>
           <div style="font-size:11.5px;color:#FFD23D;margin-bottom:10px;">{{ mergeAmberNote }}</div>
-          <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;background:#130F17;border:1px solid #33293C;border-radius:10px;padding:8px;">
+          <div style="flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;background:#130F17;border:1px solid #3D314A;border-radius:10px;padding:8px;">
             <sc-for list="{{ mergeOutRows }}" as="mo" hint-placeholder-count="0">
               <div style="{{ mo.style }}">
-                <span style="font-family:'JetBrains Mono';color:#93859A;">{{ mo.n }}</span>
+                <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ mo.n }}</span>
                 <span style="font-family:'JetBrains Mono';">{{ mo.times }}</span>
-                <span style="font-family:'JetBrains Mono';color:#93859A;">{{ mo.dur }}</span>
+                <span style="font-family:'JetBrains Mono';color:#AA9DB0;">{{ mo.dur }}</span>
                 <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ mo.label }}</span>
-                <span style="font-size:9px;font-weight:800;color:#93859A;">{{ mo.from }}</span>
+                <span style="font-size:9px;font-weight:800;color:#AA9DB0;">{{ mo.from }}</span>
               </div>
             </sc-for>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-            <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #33293C;color:#BFB0C4;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
+            <button data-step="2" sc-camel-on-click="{{ onMergeStep }}" style="cursor:pointer;background:#211A28;border:1px solid #3D314A;color:#D3C6D8;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:600;">← Back</button>
             <button sc-camel-on-click="{{ onConfirmMerge }}" style="cursor:pointer;background:#3DFFB0;border:none;color:#0F0C14;border-radius:8px;padding:9px 18px;font-size:12px;font-weight:800;">✓ Create {{ mergeOutName }}</button>
           </div>
         </sc-if>
@@ -2715,19 +2795,11 @@ First line…
     <div style="padding:18px 6px;color:#777;font-size:12px;">No shot cards yet.</div>
   </sc-if>
   <div style="margin-top:16px;padding-top:8px;border-top:1px solid #ddd;display:flex;justify-content:space-between;font-size:10px;color:#888;font-family:'JetBrains Mono',monospace;">
-    <span>SHOTCALLER MV · shot list</span><span>{{ printFooter }}</span>
+    ShotCaller MV · shot list/span><span>{{ printFooter }}</span>
   </div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script="" data-props="{&quot;accentColor&quot;:{&quot;editor&quot;:&quot;color&quot;,&quot;default&quot;:&quot;#FF4FA3&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;options&quot;:[&quot;#FF4FA3&quot;,&quot;#FFE14D&quot;,&quot;#A97BFF&quot;,&quot;#3DF2C0&quot;],&quot;section&quot;:&quot;Look&quot;},&quot;defaultShotDuration&quot;:{&quot;editor&quot;:&quot;int&quot;,&quot;default&quot;:2,&quot;min&quot;:1,&quot;max&quot;:30,&quot;unit&quot;:&quot;s&quot;,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;Defaults&quot;},&quot;maxLockSeconds&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;Off&quot;,&quot;options&quot;:[&quot;Off&quot;,&quot;10&quot;,&quot;15&quot;,&quot;20&quot;,&quot;30&quot;,&quot;45&quot;,&quot;60&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Gatekeeping&quot;},&quot;showBeatLabels&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Timeline&quot;},&quot;autoFollow&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Timeline&quot;}}">@@DC_SCRIPT@@</script>
 
 
-<div id="__claude_design_branding"><style>#__claude_design_branding{position:fixed;right:16px;bottom:16px;z-index:2147483646;display:flex;align-items:center;gap:7px;height:30px;padding:0 5px 0 10px;border-radius:999px;font-family:"Anthropic Sans",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-size:12.5px;font-weight:400;line-height:1;letter-spacing:normal;text-transform:none;color:#141413;background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);box-shadow:0 0 0 .5px rgba(31,30,29,.14),0 2px 10px rgba(0,0,0,.09)}
-#__claude_design_branding *{box-sizing:border-box;margin:0}
-#__claude_design_branding a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
-#__claude_design_branding a:hover span{text-decoration:underline}
-#__claude_design_branding svg{flex:none}
-#__claude_design_branding a svg{color:#D97757}
-#__claude_design_branding button{width:20px;height:20px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:currentColor;opacity:.55;border:0;background:none;cursor:pointer;flex:none;font:inherit;transition:opacity .14s}
-#__claude_design_branding button:hover{opacity:1;background:rgba(127,127,127,.22)}
-@media print{#__claude_design_branding{display:none}}</style><a href="https://claude.com/product/design" target="_blank" rel="noopener noreferrer"><svg width="14" height="14" viewBox="0 0 20 21" fill="none" aria-hidden="true"><path fill="currentColor" d="M9.99902 0C15.5258 0.000170936 19.999 4.50643 19.999 10.0547C19.999 11.7656 19.5863 12.9976 18.7861 13.8203C17.9924 14.6362 16.9465 14.9138 15.9854 15.0078C15.05 15.0993 14.0097 15.0262 13.2549 15.0186C12.8524 15.0145 12.5177 15.0267 12.2441 15.0703C11.9682 15.1144 11.8143 15.1813 11.7305 15.2432C11.4745 15.4322 11.3353 15.7121 11.2656 16.1602C11.2303 16.3875 11.2168 16.6362 11.209 16.9131C11.2017 17.1715 11.1986 17.4893 11.1807 17.7705C11.1469 18.2975 11.0495 19.0865 10.4199 19.5908C9.7846 20.0996 8.88652 20.1057 7.85449 19.877C7.36399 19.7682 6.88652 19.6232 6.42578 19.4453C2.66989 17.9949 0.000187748 14.3414 0 10.0547C0 4.50643 4.47223 0.000171048 9.99902 0ZM9.99902 1.60547C5.36781 1.60564 1.60547 5.38391 1.60547 10.0547C1.60566 13.6582 3.84823 16.7296 7.00391 17.9482C7.39027 18.0974 7.79085 18.2184 8.20215 18.3096C9.1375 18.5169 9.384 18.3633 9.41602 18.3379C9.4524 18.3087 9.54558 18.1915 9.5791 17.668C9.5947 17.4239 9.59473 17.1786 9.60352 16.8672C9.61179 16.5742 9.62831 16.2435 9.67969 15.9131C9.78359 15.2455 10.0474 14.4906 10.7764 13.9521C11.1479 13.6778 11.5842 13.5493 11.9912 13.4844C12.4007 13.4191 12.8434 13.4088 13.2705 13.4131C14.1753 13.4222 15.0071 13.4905 15.8291 13.4102C16.6257 13.3322 17.2249 13.1235 17.6357 12.7012C18.0401 12.2855 18.3935 11.5261 18.3936 10.0547C18.3936 5.38391 14.6302 1.60564 9.99902 1.60547ZM5.11621 9.86719C5.86386 9.91468 6.45486 10.5348 6.45508 11.2939C6.45506 12.0838 5.81519 12.7245 5.02539 12.7246C4.28481 12.7246 3.67573 12.1617 3.60254 11.4404L3.59473 11.2939L3.60156 11.1533C3.66942 10.4596 4.23282 9.91186 4.93359 9.86719H5.11621ZM14.9814 7.19141C15.729 7.23889 16.3199 7.85919 16.3203 8.61816C16.3203 9.40801 15.6804 10.0487 14.8906 10.0488C14.1501 10.0487 13.5409 9.48586 13.4678 8.76465L13.46 8.61816L13.4668 8.47754C13.5348 7.78403 14.0983 7.23618 14.7988 7.19141H14.9814ZM6.4541 4.93457C7.20161 4.9822 7.79275 5.60231 7.79297 6.36133C7.79288 7.151 7.15291 7.7917 6.36328 7.79199C5.62274 7.79199 5.01369 7.22903 4.94043 6.50781L4.93262 6.36133L4.93945 6.2207C5.00731 5.52698 5.5707 4.97922 6.27148 4.93457H6.4541ZM11.3867 3.59668C12.1343 3.64419 12.7253 4.26436 12.7256 5.02344C12.7256 5.81326 12.0857 6.45393 11.2959 6.4541C10.5553 6.4541 9.94622 5.89123 9.87305 5.16992L9.86523 5.02344L9.87207 4.88281C9.93996 4.18912 10.5033 3.64133 11.2041 3.59668H11.3867Z"></path></svg><span>Made with Claude Design</span></a><button type="button" aria-label="Dismiss" onclick="this.parentElement.remove()"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg></button></div></body></html>
+</body></html>

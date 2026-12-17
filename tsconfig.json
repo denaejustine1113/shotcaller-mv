@@ -1,0 +1,13 @@
+{
+  "//": "Type-checks the server function in api/ and server/ (the app has its own tsconfig in app/).",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2022", "DOM"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["api", "server"]
+}

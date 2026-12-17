@@ -1,0 +1,30 @@
+/* Pricing, refund and privacy pages: same tokens as the app. */
+:root { --bg: #130F17; --panel: #1A1520; --panel2: #211A28; --line: #3D314A; --txt: #F3EBF4; --soft: #D3C6D8; --dim: #AA9DB0; --accent: #FF4FA3; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--txt); font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: #fff; }
+.top { display: flex; align-items: center; gap: 18px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+.brand img { height: 30px; display: block; }
+.top nav { display: flex; gap: 16px; margin-left: auto; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+.top nav a { color: var(--soft); }
+main { max-width: 760px; margin: 0 auto; padding: 34px 22px 80px; line-height: 1.6; }
+h1 { font-size: 24px; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 6px; }
+h2 { font-size: 14px; letter-spacing: .08em; text-transform: uppercase; margin: 30px 0 8px; color: var(--soft); }
+p, li { color: var(--txt); font-size: 15px; }
+.muted { color: var(--dim); font-size: 13px; }
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 22px; }
+.plan { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.plan.pro { border-color: var(--accent); box-shadow: 0 0 34px rgba(255,79,163,.22); }
+.plan h2 { margin-top: 0; color: var(--txt); }
+.price { font-size: 32px; font-weight: 700; margin: 4px 0 10px; }
+.price small { font-size: 14px; font-weight: 500; color: var(--soft); }
+.plan ul { padding-left: 18px; margin: 0; }
+.buy-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.buy-row form { margin: 0; }
+.btn { display: inline-block; margin-top: 16px; padding: 9px 18px; border-radius: 8px; background: var(--accent); color: #130F17; font-weight: 800; border: 1px solid var(--accent); font: inherit; font-weight: 800; cursor: pointer; }
+.btn-ghost { background: transparent; color: var(--txt); }
+.btn:hover { filter: brightness(1.12); color: #130F17; }
+.btn-ghost:hover { color: #fff; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; filter: none; }
+footer { border-top: 1px solid var(--line); padding: 16px 22px; font-size: 12px; color: var(--dim); text-align: center; }

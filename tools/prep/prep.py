@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SHOTCALLER MV audio prep: stems, word timing and beat grid for one song.
+"""ShotCaller MV audio prep: stems, word timing and beat grid for one song.
 
 The browser app can't run the ML models, so this script does the heavy audio work
 and hands the app one file it already knows how to load.
@@ -17,8 +17,10 @@ Pipeline (each step can be skipped):
   2. words   stable-ts (Whisper). With a lyric sheet it ALIGNS your words to the
              dry vocal (it never rewrites them); without one it transcribes.
              Every word keeps a 0-1 confidence score so the app can flag shaky ones.
-  3. grid    BPM, beats, downbeats (Beat 1) from the drum stem with librosa,
-             or with allin1 (adds verse/chorus sections) when it is installed.
+  3. grid    BPM, beats, downbeats (Beat 1 = first downbeat, after any pickup) and the
+             time signature from beat_this on the full mix (MIT, CPU), counted bar by
+             bar into meter segments; also grid.beats (Sonic Visualiser). Falls back to
+             allin1 (adds verse/chorus sections) or librosa on the drum stem.
 """
 import argparse
 import email.parser
@@ -204,7 +206,93 @@ def align_words(vocal, lyrics_text, model='auto', device='auto', language=None):
 
 # ---------------------------------------------------------------- 3. grid
 
-def beat_grid(audio, meter=4):
+def canonical_grid(beats, downs, duration=None, meter=None):
+    """Time signature spec (Denae 2026-12-15) §4: beats with bar_index / beat_in_bar, meter
+    segments from downbeat-to-downbeat counting, pickup before the first downbeat, global
+    BPM = 60 / median inter-beat interval, constant vs variable tempo."""
+    import statistics
+    beats = sorted(float(b) for b in beats)
+    downs = sorted(float(d) for d in downs)
+    if len(beats) < 2:
+        return {'global_bpm': None, 'tempo_mode': 'constant', 'primary_time_signature': '%d/4' % (meter or 4),
+                'pickup_offset_seconds': 0.0, 'meter_segments': [], 'beats_detail': []}
+    ibis = [b - a for a, b in zip(beats, beats[1:])]
+    med = statistics.median(ibis)
+    cv = statistics.pstdev(ibis) / med if med else 0
+    # beat number inside its bar: count from the latest downbeat at or before it
+    detail, di, bar, n_in = [], -1, -1, 0
+    tol = med * 0.25
+    for b in beats:
+        while di + 1 < len(downs) and downs[di + 1] <= b + tol:
+            di += 1; bar += 1; n_in = 0
+        n_in += 1
+        is_down = di >= 0 and abs(b - downs[di]) <= tol and n_in == 1
+        detail.append({'time': round(b, 3), 'bar_index': max(bar, 0) if di >= 0 else -1,
+                       'beat_in_bar': n_in if di >= 0 else None, 'type': 'downbeat' if is_down else 'beat'})
+    # beats per bar = beats between consecutive downbeats; run-length → meter segments
+    counts = []
+    for a, b in zip(downs, downs[1:]):
+        counts.append(sum(1 for t in beats if a - tol <= t < b - tol))
+    if meter:
+        counts = [meter] * len(counts)
+    segs = []
+    for i, c in enumerate(counts):
+        if c < 1:
+            continue
+        if segs and segs[-1]['numerator'] == c and segs[-1]['end_bar'] == i:
+            segs[-1]['end_bar'] = i + 1; segs[-1]['end_time'] = round(downs[i + 1], 3)
+        else:
+            segs.append({'start_time': round(downs[i], 3), 'end_time': round(downs[i + 1], 3), 'start_bar': i,
+                         'end_bar': i + 1, 'numerator': c, 'denominator': 4, 'sub_beat_grouping': None})
+    # short glitches (a bar or two of a different count) fold into their neighbours
+    segs = [g for g in segs if g['end_bar'] - g['start_bar'] >= 2] or segs
+    bars_of = {}
+    for g in segs:
+        bars_of[g['numerator']] = bars_of.get(g['numerator'], 0) + g['end_bar'] - g['start_bar']
+    mode = max(bars_of, key=bars_of.get) if bars_of else (meter or 4)
+    # pickup beats count back from the first bar: 2 pickups before a 4/4 bar are beats 3, 4
+    pk = [d for d in detail if d['beat_in_bar'] is None]
+    for i, d in enumerate(pk):
+        d['beat_in_bar'] = max(1, mode - (len(pk) - i) + 1)
+    return {
+        'global_bpm': round(60.0 / med, 2),
+        'tempo_mode': 'variable' if cv > 0.03 else 'constant',
+        'primary_time_signature': '%d/4' % mode,
+        'pickup_offset_seconds': round(downs[0], 3) if downs else 0.0,
+        'pickup_beats': sum(1 for t in beats if downs and t < downs[0] - tol),
+        'meter_segments': segs,
+        'beats_detail': detail,
+        'duration_seconds': round(float(duration), 3) if duration else None,
+    }
+
+
+def write_beats_tsv(grid, path):
+    """Standard .beats file (time <tab> beat number, 1 = downbeat) for Sonic Visualiser."""
+    lines = ['%.3f\t%d' % (b['time'], b['beat_in_bar'] or 0) for b in grid.get('beats_detail', []) if b['beat_in_bar']]
+    Path(path).write_text('\n'.join(lines) + ('\n' if lines else ''))
+
+
+def beat_grid(audio, meter=None, drums=None, grid_model='final0'):
+    """Beats + downbeats. beat_this (MIT, CPU) on the full mix first; then allin1; then
+    librosa on the drum stem. meter=None lets the downbeats decide beats per bar."""
+    try:
+        from beat_this.inference import File2Beats
+        log('grid: beat_this (%s, CPU) on' % grid_model, Path(audio).name)
+        beats, downs = File2Beats(checkpoint_path=grid_model, device='cpu', dbn=False)(str(audio))
+        beats = [round(float(b), 3) for b in beats]
+        downs = [round(float(d), 3) for d in downs]
+        if len(beats) >= 8 and downs:
+            c = canonical_grid(beats, downs, meter=meter)
+            return {
+                'bpm': c['global_bpm'], 'beats': beats, 'downbeats': downs,
+                'beat_offset': downs[0], 'time_sig': c['primary_time_signature'],
+                'sections': [], 'tool': 'beat_this-' + grid_model, 'engine_used': 'beat_this', **c,
+            }
+        log('grid: beat_this found too few beats, falling back')
+    except ImportError:
+        pass
+    meter = meter or 4
+    audio = drums or audio
     try:
         import allin1  # optional: beats + downbeats + sections in one model
         log('grid: allin1 on', Path(audio).name)
@@ -217,7 +305,7 @@ def beat_grid(audio, meter=4):
             'time_sig': '%d/4' % meter,
             'sections': [{'label': s.label, 'start': round(float(s.start), 3), 'end': round(float(s.end), 3)}
                          for s in r.segments],
-            'tool': 'allin1',
+            'tool': 'allin1', 'engine_used': 'allin1', **canonical_grid(beats, downs, meter=meter),
         }
     except ImportError:
         pass
@@ -255,14 +343,15 @@ def beat_grid(audio, meter=4):
         'beat_offset': round(float(downs[0]), 3),
         'time_sig': '%d/4' % meter,
         'sections': [],
-        'tool': 'librosa',
+        'tool': 'librosa', 'engine_used': 'librosa',
+        **canonical_grid([float(b) for b in beats], [float(d) for d in downs], meter=meter),
     }
 
 
 # ---------------------------------------------------------------- the whole run
 
 def run(audio, lyrics_text='', out=None, stems=True, dry=True, quality='fast',
-        model='auto', device='auto', language=None, words=True, grid=True, meter=4):
+        model='auto', device='auto', language=None, words=True, grid=True, meter=None, grid_model='final0'):
     audio = Path(audio)
     out = Path(out) if out else DEFAULT_OUT / audio.stem
     out.mkdir(parents=True, exist_ok=True)
@@ -284,10 +373,11 @@ def run(audio, lyrics_text='', out=None, stems=True, dry=True, quality='fast',
         log('words: %d timed, %d shaky (score < 0.5)' % (len(wd['words']), shaky))
 
     if grid:
-        g = beat_grid(st.get('drums') or audio, meter=meter)
+        g = beat_grid(audio, meter=meter, drums=st.get('drums'), grid_model=grid_model)
         bundle['grid'] = g
         (out / 'grid.json').write_text(json.dumps(g, indent=1))
-        log('grid: %s BPM, Beat 1 at %.3fs' % (g['bpm'], g['beat_offset']))
+        write_beats_tsv(g, out / 'grid.beats')
+        log('grid: %s BPM, %s, Beat 1 at %.3fs (%s)' % (g['bpm'], g['time_sig'], g['beat_offset'], g.get('engine_used')))
 
     (out / 'prep.json').write_text(json.dumps(bundle, indent=1))
     log('done in %.0fs ->' % (time.time() - t0), out / 'prep.json')
@@ -419,7 +509,8 @@ def main(argv=None):
                        help='Whisper model: tiny, base, small, medium, large-v3 (auto = small on CPU, large-v3 on a GPU)')
         p.add_argument('--device', default='auto', help='auto, cuda, cpu or mps')
         p.add_argument('--language', default=None, help='lyric language code, e.g. en (default: en when aligning)')
-        p.add_argument('--meter', type=int, default=4, help='beats per bar for downbeats (default 4)')
+        p.add_argument('--meter', type=int, default=None, help='beats per bar (default: found from the downbeats)')
+        p.add_argument('--grid-model', default='final0', help='beat_this checkpoint: final0 (78 MB) or small0 (8 MB, faster)')
         p.add_argument('--no-words', action='store_true', help='skip word timing')
         p.add_argument('--no-grid', action='store_true', help='skip the beat grid')
 
@@ -435,7 +526,7 @@ def main(argv=None):
 
     a = ap.parse_args(argv)
     opts = dict(stems=not a.no_stems, dry=not a.no_dry, quality=a.quality, model=a.model,
-                device=a.device, language=a.language, words=not a.no_words, grid=not a.no_grid, meter=a.meter)
+                device=a.device, language=a.language, words=not a.no_words, grid=not a.no_grid, meter=a.meter, grid_model=a.grid_model)
     if a.cmd == 'run':
         lyrics = Path(a.lyrics).read_text(encoding='utf-8') if a.lyrics else ''
         run(a.audio, lyrics, out=a.out, **opts)

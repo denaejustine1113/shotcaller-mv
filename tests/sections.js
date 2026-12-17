@@ -29,6 +29,7 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   check('same colour as its header', await pg.evaluate(() => { const g = __inst._lyricGroups(); return g[2].color === g[3].color || g[2].name === g[3].name; }), null);
   check('Verse 2 = 52.2 → 53.4', micro[4][0] === 'Verse 2' && micro[4][1] === 52.2 && micro[4][2] === 53.4, micro[4]);
   check('Intro before, Outro after', micro[0][0] === 'Intro' && micro[0][2] === 9.3 && micro[5][0] === 'Outro' && micro[5][1] === 53.4, [micro[0], micro[5]]);
+  check('micro Intro starts at Beat 1, Outro stops at the last full bar (no overlap with Lead-in/out)', micro[0][1] === 1 && micro[5][2] === 59, [micro[0], micro[5]]);
   check('no macro sections yet', await pg.evaluate(() => (__inst.state.project.macro || []).length) === 0, null);
   await pg.screenshot({ path: shot('sc-sections-micro.png') });
 

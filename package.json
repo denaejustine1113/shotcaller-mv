@@ -1,3 +1,14 @@
-{ "name": "shotcaller-mv", "private": true, "version": "1.0.0",
-  "scripts": { "build": "./build.sh", "test:smoke": "node tests/mouth.js" },
-  "devDependencies": { "playwright": "^1.48.0" } }
+{
+  "name": "shotcaller-mv",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ShotCaller MV: music video shot list planner (https://shotcallermv.com)",
+  "scripts": {
+    "build": "./build.sh",
+    "test:smoke": "node tests/mouth.js",
+    "test:api": "npx -y -p typescript@5.8.3 tsc -p tsconfig.test.json --noCheck && node --test \".test-out/tests/api/*.test.js\""
+  },
+  "devDependencies": {
+    "playwright": "^1.48.0"
+  }
+}

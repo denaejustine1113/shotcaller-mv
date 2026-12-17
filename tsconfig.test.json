@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "outDir": ".test-out", "rootDir": ".", "noImplicitAny": false, "esModuleInterop": true },
+  "include": ["api", "server", "tests/api"]
+}

@@ -11,7 +11,8 @@ What one run produces (in `~/shotcaller-prep/<song>/`):
 | `stems/vocals_lead.wav`, `vocals_backing.wav` | lead vs backing vocals (karaoke model) |
 | `stems/vocals_dry.wav` | lead vocal with reverb / echo removed (what word timing runs on) |
 | `words.json` | every word with start, end and a 0–1 confidence `score` |
-| `grid.json` | BPM, beats, downbeats, Beat 1, time signature (and sections with allin1) |
+| `grid.json` | BPM, beats, downbeats, Beat 1, time signature, meter segments, pickup, per-beat bar/beat numbers (beat_this; sections with allin1) |
+| `grid.beats` | The same beats as a `.beats` file (time, beat number; 1 = downbeat) for Sonic Visualiser |
 | `prep.json` | all of the above in one file: this is what you load in the app |
 
 **Word timing is Whisper.** With a lyric sheet, it *aligns* your words to the dry vocal
@@ -68,6 +69,8 @@ Lyric sheet headers like `[Chorus]` or `Verse 2:` are skipped automatically.
 | `--no-dry` | | Skip lead/backing split and de-reverb. |
 | `--meter 3` | `4` | Beats per bar for downbeats. |
 | `--no-words`, `--no-grid` | | Skip a step. |
+| `--meter N` | from the downbeats | Force N beats per bar. |
+| `--grid-model` | `final0` | beat_this model: `final0` (78 MB) or `small0` (8 MB, faster on old CPUs). |
 | `--language` | `en` when aligning | Lyric language code. |
 
 Speed on CPU: stems are the slow part. Expect several minutes per song with the default
