@@ -763,7 +763,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             <sc-if value="{{ su2 }}" hint-placeholder-val="{{ false }}">
               <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): stems, word timing against your lyric sheet (or a transcription when there is none), and the beat grid" style="{{ prepStyle }}">{{ prepBtnShort }}</button></sc-if>
               <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label></sc-if>
-              <button sc-camel-on-click="{{ onOpenLocalPrep }}" title="Auto prep: word timing and stems from a free script on your own computer" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px dashed var(--line);color:var(--soft);">{{ lpSetupLabel }}</button>
+              <button sc-camel-on-click="{{ onOpenLocalPrep }}" title="Auto prep: word timing and stems from a free script on your own computer" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;">{{ lpSetupLabel }}</button>
               <sc-if value="{{ hasDockNote }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onDockNotice }}" title="{{ dockNoteTitle }}" style="{{ dockNoteStyle }}">{{ dockNote }}</button></sc-if>
               <sc-if value="{{ hasStems }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-wrap:nowrap;align-items:center;gap:3px;">
@@ -799,8 +799,6 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                   <button data-len="{{ gc.len }}" sc-camel-on-click="{{ onRemoveGuide }}" title="Remove these marker lines" style="{{ gc.miniStyle }}"><span style="font-size:8px;line-height:1;opacity:.8;">✕</span><span style="line-height:1;">{{ gc.miniLabel }}</span></button>
                 </sc-for>
               </div>
-              <div style="flex:1;min-width:14px;"></div>
-              <button sc-camel-on-click="{{ onCardsFromMarkers }}" title="Make a Special shot card from every stretch between your beat markers, then jump to the shot cards" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:none;color:#130F17;background:#FFB020;">Create Shot Cards from Beat Markers</button>
             </sc-if>
           </sc-if>
           <sc-if value="{{ wfIs2 }}" hint-placeholder-val="{{ false }}">
@@ -811,12 +809,13 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                 <button sc-camel-on-click="{{ onDoneLyricBounds }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#0F0C14;border:none;">✓ Done</button>
               </sc-if>
             </sc-if>
-            <sc-if value="{{ t2Copy }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onCardsFromLyricSections }}" title="Copy your micro (vocal) sections to a shot card list — as they are, or divided into shorter shots" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#6E8BFF;color:#130F17;border:none;">Copy micro sections to shot cards…</button>
-              <button sc-camel-on-click="{{ onMacroToCards }}" title="Copy your macro sections to a shot card list — as they are, or divided into shorter shots" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#FFC24D;color:#130F17;border:none;">Copy macro sections to shot cards…</button>
+            <sc-if value="{{ t2MicroChk }}" hint-placeholder-val="{{ false }}">
+              <button sc-camel-on-click="{{ onDockLock }}" title="Lock (or unlock) every micro section once you've checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#6E8BFF;color:#130F17;border:none;">🔒 Lock all micro sections</button>
+            </sc-if>
+            <sc-if value="{{ t2MacChk }}" hint-placeholder-val="{{ false }}">
+              <button sc-camel-on-click="{{ onDockLock }}" title="Lock (or unlock) every macro section once you've checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#FFC24D;color:#130F17;border:none;">🔒 Lock all macro sections</button>
             </sc-if>
             <sc-if value="{{ t2Mac }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onAutoMacroPending }}" title="Auto-create the macro sections from your micro sections — RECOMMENDED" style="{{ lyraBtnStyle }}">✦ Auto create macro sections</button>
               <button sc-camel-on-click="{{ onGoMacroBounds }}" title="Span each macro section on the waveform by hand — edges snap to the 16th" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#FFC24D;color:#130F17;border:none;">{{ mbGoLabel }}</button>
               <sc-if value="{{ mbMode }}" hint-placeholder-val="{{ false }}">
                 <button sc-camel-on-click="{{ onDoneMacroBounds }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#0F0C14;border:none;">✓ Done</button>
@@ -874,6 +873,9 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           <sc-if value="{{ t2Align }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignSectionsToLyrics }}" title="Lyrics changed? Re-pair the micro sections with the lyric sheet in order — section spans stay put" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #6E8BFF;color:#B3C1FF;">↻ Align sections to lyrics</button></sc-if>
           <sc-if value="{{ t2AlignMacro }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignMacrosToLyrics }}" title="Re-pair the macro sections with the micro sections in order — each takes its micro section's name; times stay put" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #FFC24D;color:#FFE2A6;">↻ Align sections to lyrics</button></sc-if>
           <sc-if value="{{ startOverOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onStartOver }}" title="{{ startOverTitle }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #FF5C7A;color:#FF5C7A;">⟲ Start Over</button></sc-if>
+          <sc-if value="{{ t2MicroChk }}" hint-placeholder-val="{{ false }}"><button data-send="micro" sc-camel-on-click="{{ onCardsFromLyricSections }}" title="Send your micro (vocal) sections to a shot card list, as they are or divided into shorter shots" style="flex:none;cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;">→ Send micro sections to shot cards</button></sc-if>
+          <sc-if value="{{ t2MacChk }}" hint-placeholder-val="{{ false }}"><button data-send="macro" sc-camel-on-click="{{ onMacroToCards }}" title="Send your macro sections to a shot card list, as they are or divided into shorter shots" style="flex:none;cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;">→ Send macro sections to shot cards</button></sc-if>
+          <sc-if value="{{ markersSendOn }}" hint-placeholder-val="{{ false }}"><button data-send="markers" sc-camel-on-click="{{ onCardsFromMarkers }}" title="Make a Special shot card from every stretch between your beat markers, then jump to the shot cards" style="flex:none;cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;">→ Send beat marker spans to shot cards</button></sc-if>
           
           
           
@@ -1114,7 +1116,7 @@ Hook line here
                 <div style="font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--dim);text-transform:uppercase;margin-bottom:8px;">Carved shot cards · {{ carvedCount }}</div>
                 <div style="display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto;">
                   <sc-for list="{{ carvedCards }}" as="cc" hint-placeholder-count="0">
-                    <div data-id="{{ cc.id }}" sc-camel-on-click="{{ onJumpToCarved }}" title="Jump to this shot card" style="display:flex;align-items:center;gap:9px;background:var(--panel2);border:1px solid var(--line);border-left:3px solid {{ cc.color }};border-radius:8px;padding:7px 10px;cursor:pointer;">
+                    <div data-id="{{ cc.id }}" sc-camel-on-click="{{ onJumpToCarved }}" title="Jump to this shot card" style="display:flex;align-items:center;gap:9px;background:var(--panel2);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-left:3px solid {{ cc.color }};border-radius:8px;padding:7px 10px;cursor:pointer;">
                       <span style="font-family:'JetBrains Mono';font-size:11px;font-weight:700;color:{{ cc.color }};flex:none;">{{ cc.num }}</span>
                       <span style="flex:1;min-width:0;font-size:12.5px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ cc.text }}</span>
                       <span style="flex:none;font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px;">{{ cc.macroLabel }}</span>
@@ -1168,7 +1170,19 @@ Hook line here
           <sc-if value="{{ hasLyricCards }}" hint-placeholder-val="{{ false }}">
             <div data-lbcardlist="1" style="display:flex;flex-direction:column;gap:9px;padding-right:4px;">
               <sc-for list="{{ lyricCards }}" as="lc" hint-placeholder-count="0">
-                <div data-lbcard="{{ lc.id }}" style="{{ lc.cardStyle }}">
+                <div data-lbcard="{{ lc.id }}" data-pend="{{ lc.pend }}" data-trail="{{ lc.trailing }}" style="{{ lc.cardStyle }}">
+                  <sc-if value="{{ lc.pend }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <sc-if value="{{ lc.titled }}" hint-placeholder-val="{{ true }}"><span style="width:10px;height:10px;border-radius:3px;background:{{ lc.color }};flex:none;"></span>
+                    <span style="font-family:'JetBrains Mono';font-size:12px;font-weight:800;color:{{ lc.color }};flex:none;">{{ lc.num }}</span>
+                    <span style="font-weight:700;font-size:13px;color:{{ lc.color }};">{{ lc.name }}</span></sc-if>
+                    <div style="flex:1;"></div>
+                    <span title="No times yet: press MANUAL CREATE MICRO SECTIONS, then draw this section on the waveform" style="font-family:'JetBrains Mono';font-size:11px;color:var(--dim);white-space:nowrap;">— → —</span>
+                  </div>
+                  <div style="{{ lc.pendLyrStyle }}">{{ lc.lyrics }}</div>
+                  </sc-if>
+                  <sc-if value="{{ lc.dated }}" hint-placeholder-val="{{ true }}">
+                  <sc-if value="{{ lc.titled }}" hint-placeholder-val="{{ true }}">
                   <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                     <input type="checkbox" data-id="{{ lc.id }}" checked="{{ lc.chk }}" sc-camel-on-change="{{ onRowCheck }}" title="Check to include this section in Lock all / Clear all / Create-from actions" style="{{ checkBoxStyle }}">
                     <button data-i="{{ lc.i }}" data-id="{{ lc.id }}" sc-camel-on-click="{{ onLbDot }}" title="Show this micro section on the waveform" style="cursor:pointer;width:9px;height:9px;border-radius:50%;background:{{ lc.color }};border:none;padding:0;flex:none;"></button>
@@ -1181,7 +1195,19 @@ Hook line here
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;">✕</button>
                   </div>
                   <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button></div>
-                  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px;">
+                  </sc-if>
+                  <sc-if value="{{ lc.trailing }}" hint-placeholder-val="{{ false }}">
+                  <div title="Trailing lines after a music break: no title, same bracket and macro section as the card above, its own lip sync card later" style="display:flex;align-items:center;gap:8px;">
+                    <input type="checkbox" data-id="{{ lc.id }}" checked="{{ lc.chk }}" sc-camel-on-change="{{ onRowCheck }}" title="Check to include this section in Lock all / Clear all / Create-from actions" style="{{ checkBoxStyle }}">
+                    <div style="flex:1;"></div>
+                    <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onRestartLb }}" title="Back to the start of this micro section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 8px;font-size:11px;flex:none;">⏮</button>
+                    <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onLbPlay }}" title="Play this lyrical section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 11px;font-size:11px;min-width:56px;flex:none;">{{ lc.playIcon }}</button>
+                    <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onToggleLbLock }}" title="Lock this lyrical section" style="{{ lc.lockStyle }}">{{ lc.lockIcon }}</button>
+                    <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;">✕</button>
+                    <button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button>
+                  </div>
+                  </sc-if>
+                  <div style="{{ lc.timesRowStyle }}">
                     <input data-tmask="1" data-id="{{ lc.id }}" data-field="start" sc-camel-on-change="{{ onLbDraft }}" sc-camel-on-blur="{{ onLbTime }}" sc-camel-on-key-down="{{ onLbTimeKey }}" data-sync="1" data-v="{{ lc.start }}" sc-camel-default-value="{{ lc.start }}" disabled="{{ lc.locked }}" style="{{ lc.timeStyle }}">
                     <button data-t="{{ lc.startSec }}" data-k="{{ lc.id }}s" sc-camel-on-click="{{ onCopyTime }}" title="Copy start time" style="{{ lc.copyStartStyle }}">⧉</button>
                     <span style="color:var(--dim);flex:none;">→</span>
@@ -1197,21 +1223,7 @@ Hook line here
                   <sc-if value="{{ lc.locked }}" hint-placeholder-val="{{ false }}">
                     <div style="margin-top:7px;font-size:12.5px;color:var(--soft);line-height:1.55;white-space:pre-wrap;font-style:italic;">{{ lc.lyrics }}</div>
                   </sc-if>
-                </div>
-              </sc-for>
-            </div>
-          </sc-if>
-          <sc-if value="{{ hasSheetPending }}" hint-placeholder-val="{{ false }}">
-            <div style="display:flex;flex-direction:column;gap:9px;margin-top:9px;">
-              <sc-for list="{{ sheetPending }}" as="sp" hint-placeholder-count="0">
-                <div style="{{ sp.style }}">
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <span style="width:10px;height:10px;border-radius:3px;background:{{ sp.color }};flex:none;"></span>
-                    <span style="font-weight:700;font-size:13px;color:{{ sp.color }};">{{ sp.name }}</span>
-                    <div style="flex:1;"></div>
-                    <span title="Set this section's boundary on the waveform to fill in its times" style="font-family:'JetBrains Mono';font-size:11px;color:var(--dim);white-space:nowrap;">— → —</span>
-                  </div>
-                  <div style="margin-top:6px;font-size:12.5px;color:var(--soft);line-height:1.55;white-space:pre-wrap;font-style:italic;">{{ sp.lyrics }}</div>
+                  </sc-if>
                 </div>
               </sc-for>
             </div>
@@ -1504,7 +1516,7 @@ Hook line here
     </div>
     <div style="display:flex;flex-direction:column;gap:16px;">
       <sc-for list="{{ coverRows }}" as="cv" hint-placeholder-count="0">
-        <div style="background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--accent,#FF4FA3);border-radius:14px;overflow:hidden;">
+        <div style="background:var(--panel);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-left:5px solid var(--accent,#FF4FA3);border-radius:14px;overflow:hidden;">
           <div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);">
             <span style="font-family:'JetBrains Mono';font-weight:800;color:var(--accent,#FF4FA3);">{{ cv.n }}</span>
             <span style="font-weight:700;font-size:14px;">{{ cv.fmtLabel }}</span>
@@ -1609,7 +1621,7 @@ Hook line here
       <sc-if value="{{ fxNoSel }}" hint-placeholder-val="{{ false }}"><div style="margin-top:14px;font-size:12px;color:var(--dim);">Click a shot on the timeline to feature it and give it effects.</div></sc-if>
       <!-- the featured shot + its effects -->
       <sc-if value="{{ fxHasSel }}" hint-placeholder-val="{{ false }}">
-        <div style="margin-top:14px;background:var(--panel);border:1px solid var(--line);border-left:5px solid {{ fxSelColor }};border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;">
+        <div style="margin-top:14px;background:var(--panel);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-left:5px solid {{ fxSelColor }};border-radius:14px;padding:16px;display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;">
           <div style="flex:1 1 320px;max-width:460px;min-width:260px;">
             <div style="font-weight:700;font-size:14px;margin-bottom:2px;">{{ fxSelTitle }}</div>
             <div style="font-family:'JetBrains Mono';font-size:11.5px;color:var(--dim);margin-bottom:10px;">{{ fxSelTimes }}</div>
@@ -2335,6 +2347,45 @@ Hook line here
           <sc-for list="{{ capRows }}" as="c" hint-placeholder-count="0">
             <div style="{{ c.rowStyle }}"><span style="{{ c.kStyle }}">{{ c.k }}</span><span style="color:var(--soft);">{{ c.v }}</span></div>
           </sc-for>
+        </div>
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);">
+          <div style="font-weight:800;color:var(--accent,#FF4FA3);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px;">Example lyric sheets</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <sc-for list="{{ exList }}" as="x" hint-placeholder-count="0">
+              <button data-i="{{ x.i }}" sc-camel-on-click="{{ onOpenExample }}" style="cursor:pointer;text-align:left;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 12px;font-size:12px;font-weight:600;">📄 {{ x.title }}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ============ EXAMPLE LYRIC SHEET (from Tips) ============ -->
+  <sc-if value="{{ exShow }}" hint-placeholder-val="{{ false }}">
+    <div sc-camel-on-click="{{ onCloseExample }}" style="position:fixed;inset:0;z-index:90;background:rgba(14,11,18,.78);backdrop-filter:blur(4px);display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;overflow:auto;">
+      <div sc-camel-on-click="{{ stop }}" data-exsheet="1" style="background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:860px;width:100%;padding:24px 26px;box-shadow:0 30px 80px rgba(0,0,0,.5);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;">
+          <h2 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-.02em;">Example lyric sheet</h2>
+          <button sc-camel-on-click="{{ onCloseExample }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--dim);border-radius:8px;width:32px;height:32px;font-size:16px;">✕</button>
+        </div>
+        <div style="font-size:12px;color:var(--dim);margin-bottom:14px;">{{ exTitle }}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;">
+          <div style="flex:1 1 320px;min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:13px;line-height:1.6;">
+            <sc-for list="{{ exRows }}" as="r" hint-placeholder-count="0"><div style="{{ r.style }}">{{ r.text }}</div></sc-for>
+          </div>
+          <div style="flex:1 1 260px;min-width:0;">
+            <div style="font-size:11px;font-weight:800;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px;">What it makes</div>
+            <div style="display:flex;gap:10px;font-size:11px;color:var(--dim);padding:0 0 4px;border-bottom:1px solid var(--line);"><span style="flex:1;">Micro section</span><span style="flex:1;">In macro section</span></div>
+            <sc-for list="{{ exOut }}" as="o" hint-placeholder-count="0">
+              <div style="display:flex;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px dotted #2A2132;"><span style="flex:1;{{ o.style }}">{{ o.micro }}</span><span style="flex:1;color:var(--soft);">{{ o.macro }}</span></div>
+            </sc-for>
+            <div style="font-size:11px;color:var(--dim);margin-top:8px;line-height:1.5;">Red = the lines after a music break under the same header. They become a trailing micro card with no title, right under the header's card, sharing its bracket colour and macro section.</div>
+          </div>
+        </div>
+        <div style="margin-top:16px;">
+          <div style="font-size:11px;font-weight:800;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px;">The cards it makes</div>
+          <sc-for list="{{ exShots }}" as="s" hint-placeholder-count="0"><img src="{{ s.src }}" alt="Example section cards" style="max-width:100%;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;"></sc-for>
+          <sc-if value="{{ exNoShots }}" hint-placeholder-val="{{ false }}"><div style="border:1.5px dashed var(--line);border-radius:10px;padding:22px;text-align:center;font-size:12px;color:var(--dim);">Screenshots of the micro and macro cards go here.</div></sc-if>
         </div>
       </div>
     </div>

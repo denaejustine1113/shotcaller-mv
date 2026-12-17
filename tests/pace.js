@@ -73,8 +73,8 @@ const path = require('path');
   check('phase 3 auto-trims handles', seg.length === 2 && seg[0].full && seg[0].off && seg[1].handleTrim && Math.abs(seg[1].start - 1) < 0.05 && Math.abs(seg[1].end - seg[1].start - 3.5) < 0.05 && !seg[1].off, seg);
 
   // copy popup shows the Song pace size
-  await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 2, subStepT: { 2: 3 }, subTab: 'design' })); await pg.waitForTimeout(400);
-  await pg.getByRole('button', { name: /Copy macro sections/ }).click(); await pg.waitForTimeout(400);
+  await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 2, subStepT: { 2: 4 }, subTab: 'design' })); await pg.waitForTimeout(400);
+  await pg.getByRole('button', { name: /Send macro sections/ }).click(); await pg.waitForTimeout(400);
   await pg.locator('button[data-s="P"]').click(); await pg.waitForTimeout(300);
   const rows = await pg.evaluate(() => __inst.renderVals().sendPickRows.map(r => r.splitVal + ' ' + (r.splitOpts.find(x => x.v === r.splitVal) || {}).label));
   check('popup: Song pace picked for every section', rows.length === 6 && rows.every(r => /^P Song pace/.test(r)), rows);

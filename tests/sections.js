@@ -34,7 +34,7 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   await pg.screenshot({ path: shot('sc-sections-micro.png') });
 
   // step 2 → macro sections appear, snapped to bars (Beat 1 = 1 s, bar = 2 s)
-  await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '2' } } })); await pg.waitForTimeout(800);
+  await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '3' } } })); await pg.waitForTimeout(800);
   const mac = await pg.evaluate(() => [...__inst.state.project.macro].sort((a,b)=>a.start-b.start).map(m => [m.label, m.start, m.end]));
   console.log('macro', JSON.stringify(mac));
   const lab = mac.map(m => m[0]);
