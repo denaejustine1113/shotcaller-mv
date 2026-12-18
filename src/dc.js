@@ -1939,14 +1939,12 @@ class Component extends DCLogic {
         const g = ctx.createGain(); g.gain.value = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume);
         src.connect(g); g.connect(ctx.destination);
         const lead = 0.02, rate = this.state.playRate || 1;
-        // audition pre-roll: word timing marks a word where the voice is already sounding, so
-        // a card that starts exactly where the previous one ends lost the first consonant
-        // (Denae's testing, 2026-12-15). Fresh plays start 80 ms early; the playhead and the
-        // card's own times are unchanged.
-        const pre = (from === start && !this._resumedMidClip) ? Math.min(0.08, from) : 0;
+        // A card plays exactly its own times: no pre-roll. The old 80 ms pre-roll replayed the
+        // tail of the card before (Denae, 2026-12-18). The first consonant is kept instead by
+        // starting lip sync cards a little before their first word (_onsetPad).
         src.playbackRate.value = rate;
-        src.start(ctx.currentTime + lead, from - pre, Math.max(0.01, end - from + pre));
-        this._ws = { src, gain: g, t0: ctx.currentTime + lead + pre / rate, from, end, id, rate };
+        src.start(ctx.currentTime + lead, from, Math.max(0.01, end - from));
+        this._ws = { src, gain: g, t0: ctx.currentTime + lead, from, end, id, rate };
         src.onended = () => { if(this._ws && this._ws.src === src) this._finishWS(); };
         this.audio.pause(); this._playUntil = null;
         this.setState({ playing: true, activePlayId: id });
@@ -8224,6 +8222,7 @@ class Component extends DCLogic {
           lane: 'top', locked: false, pending: false, timeSet: true, fromLyrics: true, microId: g.id });
       }
     }
+    { const padded = this._onsetPad(made); made.length = 0; made.push(...padded); }
     if(!made.length){ this.setState({ measureWarn: skipped ? '⚠ Every micro section sits under a locked card — unlock to auto create.' : '⚠ No sung micro sections to make cards from.' }); return; }
     this.logEvent('auto_lip_sync');
     this.updateProject(pr => {
@@ -8266,7 +8265,8 @@ class Component extends DCLogic {
     const it = (kind === 'macro' ? this._macroSendItems() : this._microSendItems()).find(x => x.id === id);
     if(!it) return;
     const before = new Set(this.state.project.sections.map(s => s.id));
-    const nid = this.spawnCard(round3(it.start), round3(it.end), kind === 'macro' ? 'Undesignated' : 'Lyrical');
+    const st0 = kind === 'macro' ? it.start : this._onsetPad([{ kind: 'Lyrical', start: round3(it.start), end: round3(it.end) }])[0].start;
+    const nid = this.spawnCard(round3(st0), round3(it.end), kind === 'macro' ? 'Undesignated' : 'Lyrical');
     if(!nid) return;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => {
       if(s.id !== nid) return s;
@@ -8303,10 +8303,40 @@ class Component extends DCLogic {
     // the cards inside their macro sections
     const fit = this._fitMacroLines(this.state.project.macro || []);
     if(fit.moved) this.updateProject(p => ({ ...p, macro: fit.macro }));
-    const fitted = this._fitCardsToMacro(cards, fit.macro);
+    const fitted = this._onsetPad(this._fitCardsToMacro(cards, fit.macro), fit.macro);
     this.logEvent('cards_from_lyric_sections');
     const notes = [nSplit ? nSplit + ' section' + (nSplit === 1 ? '' : 's') + ' split' : '', fit.moved ? fit.moved + ' macro line' + (fit.moved === 1 ? '' : 's') + ' moved off sung words' : ''].filter(Boolean).join(' · ');
     this._deliverCards(dest, fitted, notes);
+  }
+  // Word timing marks a word where the voice is already sounding, so a lip sync card that
+  // starts right on its first word clips the first consonant. Each one starts up to 80 ms
+  // earlier, into the silence before that word: never into the previous word, across a
+  // macro line, or before the song starts. A card in the same batch that ended on the old
+  // start ends on the new one, so the cards still butt and no audio plays twice (Denae,
+  // 2026-12-18, replaces the 80 ms playback pre-roll).
+  _onsetPad(cards, macro){
+    const words = (this._alignment && this._alignment.words) || [];
+    if(!words.length) return cards;
+    const PAD = 0.08, GAP = 0.01;
+    const lines = sanitizeMacro(macro || this.state.project.macro || []).map(m => m.start);
+    const out = cards.map(c => ({ ...c })).sort((x, y) => x.start - y.start);
+    out.forEach((c, i) => {
+      if(c.kind !== 'Lyrical' || c.undated) return;
+      const wi = words.findIndex(w => w.start >= c.start - 0.02 && w.start < c.end);
+      if(wi < 0) return;
+      const w = words[wi];
+      if(c.start < w.start - PAD + 0.0005) return;                 // already has room before the word
+      let a = Math.max(0, w.start - PAD);
+      if(wi > 0) a = Math.max(a, words[wi - 1].end + GAP);
+      lines.forEach(t => { if(t > a && t <= c.start + 0.0005) a = t; });
+      const prev = out[i - 1];
+      if(prev) a = Math.max(a, prev.start + 0.25);
+      a = round3(a);
+      if(a >= c.start) return;
+      if(prev && Math.abs(prev.end - c.start) < 0.002) prev.end = a;
+      c.start = a;
+    });
+    return out;
   }
   // Cards made from micro sections stay inside one macro section each. A card with no sung
   // words (micro Intro / Outro / a word-less bit) is trimmed at the macro line it crosses;

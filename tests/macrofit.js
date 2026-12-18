@@ -53,7 +53,7 @@ const path = require('path');
   });
   console.log('starts', JSON.stringify(st));
   check('same card resumes where it was paused', st[1] > 10.5, st);
-  check('after another card played, A starts from its own start (with pre-roll)', Math.abs(st[st.length - 1] - 9.92) < 0.002, st);
+  check('after another card played, A starts exactly at its own start (no pre-roll)', Math.abs(st[st.length - 1] - 10) < 0.002, st);
   check('no page errors', !errs.length, errs);
   console.log(fails ? fails + ' failed' : 'all passed'); await b.close(); process.exit(fails ? 1 : 0);
 })();
