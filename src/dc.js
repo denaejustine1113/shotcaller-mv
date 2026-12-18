@@ -7441,7 +7441,7 @@ class Component extends DCLogic {
   // ---------- Set lyrical boundaries (independent lyric-group markers) ----------
   onGoLyricBounds = () => {
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
-    if(!this.state.lbMode) alert('You are now setting lyrical boundaries.\n\nSet each start time at the very first utterance of the first word, and each stop time at the very last utterance of the last word, of every section of your song.\n\nDon\'t include ad-libs between sections that aren\'t in the provided lyrics.');
+    if(!this.state.lbMode) alert('You are now setting lyrical boundaries.\n\nSet each start time at the very first utterance of the first word, and each stop time at the very last utterance of the last word, of every section of your song.\n\nFor ad-libs between sections that aren\'t in the provided lyrics, please return to the lyrics and add them after a space/break at the end of the macro (section header) they belong to. If more trailing vocals are sung, always separate them with another break when instrumental bars are present.');
     this.logEvent('lyric_bounds_open');
     this.setState({ lbMode: true, mbMode: false, zoom: 10 }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
@@ -11796,7 +11796,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         {k: "Beat 1",v: "Drop it on the first heavy downbeat. The whole grid starts there and the view moves to 10× so you can check it. A red warning appears if it looks too late"},
         {k: "Beat markers",v: "Pick a level and + Add. The levels follow the time signature (Backbeat in 4/4, Macro-beat in 6/8, Group in 5/4 and 7/8). Bigger levels draw taller lines; 1/16 and 1/8 stay faint. ✕ a chip to remove it, or ✕ all"},
         {h: "2 · Micro & macro designation"},
-        {k: "Micro sections",v: "Span each sung section from the first sound of its first word to the last sound of its last word. Leave out ad-libs that aren’t on the lyric sheet"},
+        {k: "Micro sections",v: "Span each sung section from the first sound of its first word to the last sound of its last word. Ad-libs that aren’t on the lyric sheet: go back to the lyrics and add them after an empty line at the end of the section (header) they belong to. More trailing vocals after instrumental bars get another empty line"},
         {k: "Draw a section",v: "Ctrl-click where it starts, then click where it ends. While it’s armed, hold Ctrl to see the span shaded up to your pointer. Esc cancels"},
         {k: "Speed up to place ends",v: "When you play the song and follow along to place the last marker (the end of a section), speed the song up on the play bar. It saves a lot of time"},
         {k: "Trailing lines (no title)",v: "Editing the lyric sheet is the ONLY way to make a trailing micro card: put an empty line before the trailing lines under their header and Save. The card appears straight away (it’s also made for you when the lyrics are first uploaded), with blank start and stop times. Press MANUAL CREATE MICRO SECTIONS first, then draw it on the waveform: each section you draw fills the next blank card in sheet order"},
