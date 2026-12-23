@@ -200,6 +200,11 @@ function fmtDurPad(t){ t = Math.max(0, t||0); const whole = Math.floor(t); const
 // ({ segments[].words }). All become { words:[{ word, start, end, conf }] }; words the
 // aligner could not time are counted in `untimed` instead of vanishing silently.
 const SHAKY_CONF = 0.5;
+// what the "sections" portion of the 💾 Save popup holds
+const SECTION_KEYS = ['macro', 'macroMerges', 'macroSaved', 'macrosComplete', 'lyricGroups', 'lyricSpans', 'lyricBoundsSet'];
+const NUDGE_MS = 10;   // word editor: one nudge click
+const WF_SPEEDS = [{ v: 0.25, label: '\u00bc\u00d7' }, { v: 0.5, label: '\u00bd\u00d7' }, { v: 0.75, label: '\u00be\u00d7' }, { v: 1, label: '1\u00d7' }];
+const WF_COUNTS = [1, 3, 5, 7];   // word editor: words shown and played together
 // stems from tools/prep: chip symbol + colour (name shows on hover), in display order
 const STEM_DEFS = [
   { id: 'drums',          name: 'Drums',           sym: '◉', color: '#FF6B6B' },
@@ -238,6 +243,34 @@ function normAlignment(data){
 }
 // words the aligner was unsure of (low confidence), for the review list
 function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF && !w.approved); }
+// Slow a mono snippet to `rate` (< 1) and keep its pitch (WSOLA): overlapping windows are read
+// at the slow pace, each slid by up to 10 ms to line up with the one before it. Window
+// centres sit on out × rate, so a playhead moving at `rate` stays on what is heard.
+function stretchMono(x, sr, rate){
+  const n = x.length;
+  if(!n || rate >= 0.999) return x;
+  const W = Math.max(32, Math.min(Math.round(sr * 0.04), n)) & ~1, H = W >> 1, S = Math.round(sr * 0.01), N = Math.ceil(n / rate);
+  if(n < W) return x;
+  const out = new Float32Array(N), win = new Float32Array(W);
+  for(let i = 0; i < W; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / W);
+  let prev = 0;
+  for(let k = 0; k * H < N; k++){
+    let pos = Math.max(0, Math.min(n - W, Math.round((k * H + H) * rate) - H));
+    if(k){
+      const ref = prev + H, lo = Math.max(0, pos - S), hi = Math.min(n - W, pos + S);
+      const score = (q, step) => { let c = 0, e = 1e-9; for(let j = 0; j < H; j += step){ const r = ref + j < n ? x[ref + j] : 0, v = x[q + j]; c += r * v; e += v * v; } return c / Math.sqrt(e); };
+      let best = pos, bs = -Infinity;
+      for(let q = lo; q <= hi; q += 4){ const c = score(q, 4); if(c > bs){ bs = c; best = q; } }
+      const c0 = best; bs = -Infinity;
+      for(let q = Math.max(lo, c0 - 3); q <= Math.min(hi, c0 + 3); q++){ const c = score(q, 2); if(c > bs){ bs = c; best = q; } }
+      pos = best;
+    }
+    const o = k * H;
+    for(let i = 0; i < W && o + i < N; i++) out[o + i] += x[pos + i] * (k === 0 && i < H ? 1 : win[i]);
+    prev = pos;
+  }
+  return out;
+}
 class LyricsTimeline {
   constructor(data){ this.words = (normAlignment(data) || {}).words || []; }
   // words overlapping [a,b]; a word cut by the edge is marked with a dash (split-word rule)
@@ -787,6 +820,8 @@ class Component extends DCLogic {
       if(e.code === 'Space' || e.key === ' '){
         if(typing || !this.state.project.duration) return;
         e.preventDefault();
+        // word editor open: SPACE plays / stops the words shown, not the song
+        if(this.state.showLyricsModal && this.state.wordEdit != null){ if(!e.repeat) this._wfToggle(this._wfCount() > 1 ? 'view' : 'word'); return; }
         // Mapping page: SPACE does nothing — sectioning there is mouse-driven
         if(this.state.view === 'mapping') return;
         if(this.state.view !== 'timeline' && this.state.view !== 'lyricbounds') return;
@@ -876,6 +911,7 @@ class Component extends DCLogic {
       this._mwT = setTimeout(() => { this._mwShown = null; this.setState({ measureWarn: '' }); }, /^\u26a0|^⚠/.test(this.state.measureWarn) ? 12000 : 7000);
     }
     this._bindVideoSrc();
+    this._wfPaint();
     // uncontrolled time boxes (data-sync): follow the stored value whenever you're not typing in them
     document.querySelectorAll('input[data-sync]').forEach(el => { if(document.activeElement !== el && el.dataset.v != null && el.value !== el.dataset.v) el.value = el.dataset.v; });
     if(this.state.view === 'timeline') this._draw();
@@ -918,7 +954,7 @@ class Component extends DCLogic {
     }
   }
   componentWillUnmount(){ window.removeEventListener('beforeunload', this._onBeforeUnload);
-    this._armHover(false);
+    this._armHover(false); this._wfStop(true);
     cancelAnimationFrame(this._raf); clearInterval(this._interval);
     window.removeEventListener('scroll', this._onScrollWave);
     window.removeEventListener('resize', this._onScrollWave);
@@ -3550,16 +3586,19 @@ class Component extends DCLogic {
     const t = this._mainTab();
     const cards = this._cardsOfTab(t);
     if(!cards.length){ alert('This list has no cards to export.'); return; }
-    const p = this.state.project;
-    const payload = { kind: 'shotcaller.cards', v: 1, savedAt: new Date().toISOString(),
-      song: p.meta.song || p.meta.name || '', artist: p.meta.artist || '',
-      duration: p.duration || 0, bpm: p.bpm || null, listName: (t && t.name) || 'Tab A',
-      cards: cards.map(c => ({ start: c.start, end: c.end, kind: c.kind, title: c.title || '',
-        lyrics: c.lyrics || '', moodNotes: c.moodNotes || '', shotType: c.shotType || '',
-        movement: c.movement || '', w0: c.w0 == null ? null : c.w0, w1: c.w1 == null ? null : c.w1 })) };
+    const payload = this._cardPack(t);
     const base = (payload.song || 'shot-cards').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-');
     this._saveFile(base + '.cards.json', JSON.stringify(payload, null, 2));
     this.logEvent('export_cards');
+  }
+  _cardPack(t){
+    const p = this.state.project;
+    return { kind: 'shotcaller.cards', v: 1, savedAt: new Date().toISOString(),
+      song: p.meta.song || p.meta.name || '', artist: p.meta.artist || '',
+      duration: p.duration || 0, bpm: p.bpm || null, listName: (t && t.name) || 'Tab A',
+      cards: this._cardsOfTab(t).map(c => ({ start: c.start, end: c.end, kind: c.kind, title: c.title || '',
+        lyrics: c.lyrics || '', moodNotes: c.moodNotes || '', shotType: c.shotType || '',
+        movement: c.movement || '', w0: c.w0 == null ? null : c.w0, w1: c.w1 == null ? null : c.w1 })) };
   }
   // times like 1:14.480 · 0:01.5 · 74.48 — returns seconds
   _parseTimeToken(s){
@@ -4591,7 +4630,10 @@ class Component extends DCLogic {
         await new Promise(r => this.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: '[Verse 1]\n' + out.join('\n') } }), r));
         this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
         this.setState({ flashLyrics: true });
-      } else if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+      } else {
+        if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+        if(hadLyrics && al) this._openTxPage(al);
+      }
     } finally { this.setState({ txBusy: false }); }
   }
   // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
@@ -4603,8 +4645,16 @@ class Component extends DCLogic {
       const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
       if(!data) return;
       const al = normAlignment(data);
-      if(al && al.words && al.words.length){ await this._storeAlignment(al); this.setState({ flashTxPage: true }); }
+      if(al && al.words && al.words.length){ await this._storeAlignment(al); this._openTxPage(al, true); }
     } finally { this.setState({ txBusy: false, alignPending: false }); }
+  }
+  // word timing against the lyric sheet just finished → open the Lyric Transcription page
+  // (the lyric sheet's 2nd page) on its own, wherever you are
+  _openTxPage(al, force){
+    const ws = (al && al.words) || [];
+    if(!ws.length || (!force && ((al.meta || {}).mode === 'transcribe' || !(this.state.project.meta.lyrics || '').trim()))) return;
+    this._txCloseOk = false;
+    this.setState({ showLyricsModal: true, lyrPage: 1, wordEdit: null, flashTxPage: false, flashLyrics: false });
   }
   // no lyric sheet yet: transcribe, then build the sheet and sections from the words
   onTranscribeLyrics = async () => {
@@ -4767,7 +4817,9 @@ class Component extends DCLogic {
       const data = await this._callPrep();
       if(data){
         await this._loadAlignmentData(data, 'prep');
-        if(await this._loadStemsFromPrep(data)) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+        const ns = await this._loadStemsFromPrep(data);
+        if(ns){ this._pushDock('STEM SEPARATION COMPLETE:', 'stems'); this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + ns + ' stem' + (ns === 1 ? '' : 's') + ' loaded — they show as lanes under the waveform (stem chips in Tab 1 step 2 add or hide them).' })); }
+        this._openTxPage(this._alignment);
       }
     } finally { this.setState({ txBusy: false }); }
   }
@@ -4839,7 +4891,9 @@ class Component extends DCLogic {
     if(hasWords) await this._storeAlignment(data);
     const gridDone = hasGrid ? await this._applyGrid(data.grid) : false;
     this.logEvent(how === 'prep' ? 'prep_service' : 'lyra_alignment_loaded');
-    const st = data.stems && Object.keys(data.stems).length ? ' Stems saved to ' + (data.out_dir || 'the prep folder') + '.' : '';
+    // from the service the stems load on their own (onRunPrep adds the count); a prep.json
+    // from `prep.py run` only names files on disk, so say where they are and how to load them
+    const st = data.stems && Object.keys(data.stems).length && !data.stem_urls ? ' Stems are on disk' + (data.out_dir ? ' in ' + data.out_dir + '/stems' : ' in the prep folder (~/shotcaller-prep/<song>/stems)') + ' — press \uff0b Stems in Tab 1 step 2 and pick the .wav files to see them under the waveform.' : '';
     this.setState({ measureWarn: '✴ ' + (hasWords ? 'Word timing loaded — ' + data.words.length + (data.words.length === 1 ? ' word' : ' words') + ((data.meta && data.meta.mode) === 'align' ? ' aligned to your lyric sheet' : '') + '.' : '') +
       (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + st +
       (hasWords ? ' Auto Section Map now cross-checks against word timing (Method C), and “Fill lyrics from alignment” can populate every card. ' + this._alignmentReport(data) : '') });
@@ -8886,19 +8940,38 @@ class Component extends DCLogic {
   // lane view: stemView = { lanes: [ids shown under the master], off: { id|master: true },
   // solo: id|'master'|null }. Each stem is an <audio> element kept in step with whatever
   // is playing (the master <audio> or the sample-exact Web Audio path) in _syncStems.
+  // Every stem the bundle lists is fetched from the service; one that can't be fetched or
+  // decoded is reported (never silently dropped) with the folder to pick it from by hand.
   async _loadStemsFromPrep(data){
-    const urls = data && data.stem_urls; if(!urls) return 0;
-    let n = 0;
+    if(!(data && data.stem_urls)) return 0;   // a prep.json from `prep.py run`: stems are on disk only (＋ Stems)
+    const urls = data.stem_urls, listed = Object.keys((data && data.stems) || {}).filter(id => STEM_DEF[id]);
+    let n = 0; const bad = [];
     for(const d of STEM_DEFS){
-      const u = urls[d.id]; if(!u) continue;
-      try { const r = await fetch(u); if(!r.ok) continue; const blob = await r.blob(); await idbPut('stem_' + d.id, blob); await this._initStem(d.id, blob); n++; } catch(err){}
+      const u = urls[d.id]; if(!u){ if(listed.includes(d.id)) bad.push(d.name + ' (no link from the service)'); continue; }
+      try {
+        const r = await fetch(u); if(!r.ok){ bad.push(d.name + ' (service answered ' + r.status + ')'); continue; }
+        const blob = await r.blob(); await idbPut('stem_' + d.id, blob);
+        if(await this._initStem(d.id, blob)) n++; else bad.push(d.name + ' (the browser could not decode it)');
+      } catch(err){ bad.push(d.name + ' (' + ((err && err.message) || err) + ')'); }
     }
     if(n) await this._setStemNames(Object.keys(this._stems || {}));
+    if(bad.length){
+      const dir = (data && data.out_dir) ? data.out_dir + '/stems' : 'the prep folder (~/shotcaller-prep/<song>/stems)';
+      this._pushDock('STEMS: ' + bad.length + ' DID NOT LOAD — CLICK FOR DETAILS', 'stemfail');
+      this._stemFail = bad.length + ' stem' + (bad.length === 1 ? '' : 's') + ' did not load: ' + bad.join(', ') + '. Pick the .wav files from ' + dir + ' with \uff0b Stems in Tab 1 step 2.';
+      this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + this._stemFail }));
+    }
     return n;
   }
+  // First time stems arrive they show straight away as lanes under the master (drums, bass,
+  // other, lead vocal); after that the lanes are whatever the chips / ✕ leave in view.
   async _setStemNames(ids){
     const order = STEM_DEFS.map(d => d.id).filter(id => ids.includes(id));
-    await new Promise(r => this.updateProject(p => ({ ...p, stemNames: order, stemView: { lanes: [], off: {}, solo: null, ...(p.stemView || {}) } }), r));
+    const lead = order.includes('vocals_lead') ? 'vocals_lead' : order.includes('vocals') ? 'vocals' : null;
+    const first = ['drums', 'bass', 'other', lead].filter(id => id && order.includes(id));
+    await new Promise(r => this.updateProject(p => { const v = { lanes: [], off: {}, solo: null, ...(p.stemView || {}) };
+      return { ...p, stemNames: order, stemView: v.shown ? v : { ...v, lanes: [...new Set([...v.lanes, ...first])], shown: true } }; }, r));
+    try { this._measure(); this._draw(); } catch(err){}
   }
   async _initStem(id, blob){
     this._stems = this._stems || {};
@@ -8921,6 +8994,7 @@ class Component extends DCLogic {
       st.peaks = peaks;
     } catch(err){ st.peaks = []; }
     this._draw();
+    return st.peaks.length > 0;
   }
   async _restoreStems(){
     const ids = this.state.project.stemNames || [];
@@ -8937,6 +9011,7 @@ class Component extends DCLogic {
       await idbPut('stem_' + d.id, f); await this._initStem(d.id, f); n++;
     }
     if(!n){ this._notice('No stems found in those files — pick drums.wav, bass.wav, other.wav, vocals*.wav from the prep folder.'); return; }
+    this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(x => x.kind !== 'stemfail') }));
     await this._setStemNames(Object.keys(this._stems || {}));
     this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
   }
@@ -8973,8 +9048,8 @@ class Component extends DCLogic {
     const blocks = this.parseLyrics(this.state.project.meta.lyrics || ''), rows = [];
     const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
     const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
-      return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 checked' : ''),
-        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
+      return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 approved' : ''),
+        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : w.approved ? 'rgba(61,255,176,.55)' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
     let k = 0;
     const counted = blocks.reduce((t, b) => t + b.lines.reduce((u, l) => u + l.split(/\s+/).filter(Boolean).length, 0), 0);
     if(words.length && Math.abs(counted - words.length) <= Math.max(2, words.length * 0.03)){
@@ -8992,40 +9067,285 @@ class Component extends DCLogic {
     return rows;
   }
   onLyrPage = (e) => { const n = Number(e.currentTarget.dataset.p) || 0; this.setState({ lyrPage: n, wordEdit: null, ...(n === 1 ? { flashTxPage: false } : {}) }); }
-  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); this.setState({ wordEdit: this.state.wordEdit === i ? null : i }); }
+  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); this._wtDraft = null; this.setState({ wordEdit: this.state.wordEdit === i ? null : i, wordTimeNote: '' }); }
   onWordClose = () => this.setState({ wordEdit: null });
-  onWordPlay = (e) => {
+  // ✓ Approve works on every word, red or not (Denae 2026-12-17): the timing is right as it
+  // is. The popup then moves to the next word that isn't approved yet. Click again to un-approve.
+  onWordApprove = () => {
     const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return;
-    const wide = e.currentTarget.dataset.wide === '1';
-    const a = wide && w[i-1] ? w[i-1].start : w[i].start, b = wide && w[i+1] ? w[i+1].end : w[i].end;
-    if(this.marks) delete this.marks.wordplay;
-    this.playRange('wordplay', Math.max(0, a - (wide ? 0 : 0.03)), b + (wide ? 0 : 0.03));
+    if(w[i].approved){ w[i].approved = false; this._storeAlignment(this._alignment); this.setState({ wordTick: (this.state.wordTick || 0) + 1 }); return; }
+    w[i].approved = true; this._storeAlignment(this._alignment);
+    let nx = i + 1; while(nx < w.length && w[nx].approved) nx++;
+    this.setState({ wordTimeNote: "", wordEdit: nx < w.length ? nx : null, wordTick: (this.state.wordTick || 0) + 1 });
   }
-  onWordApprove = () => { const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return; w[i].approved = true; this._storeAlignment(this._alignment); this.setState({ wordEdit: null }); }
-  // move the whole word (start + end) by dms milliseconds; it stops 1 ms short of its
-  // neighbours, which never move
-  _nudgeWord(i, dms){
-    const ws = this._alignment && this._alignment.words; if(!ws || !ws[i]) return;
-    const x = ws[i], prev = ws[i-1], next = ws[i+1], GAP = 0.001; let d = dms / 1000;
-    if(d < 0){ let lim = -x.start; if(prev) lim = Math.max(lim, Math.min(0, prev.end + GAP - x.start)); d = Math.max(d, lim); }
-    if(d > 0){ const dur = this.state.project.duration || Infinity; let lim = dur - x.end; if(next) lim = Math.min(lim, Math.max(0, next.start - GAP - x.end)); d = Math.min(d, lim); }
-    if(!d) return;
+  // Start / end boxes in the word popup: typing a time resizes THAT word only. It can't
+  // overlap its neighbours (it stops 1 ms short of them), and stays at least 10 ms long.
+  onWordTimeDraft = (e) => { this._wtDraft = this._wtDraft || {}; this._wtDraft[e.currentTarget.dataset.field] = e.target.value; }
+  onWordTimeKey = (e) => { if(e.key === 'Enter'){ e.preventDefault(); this.onWordTime(e); e.currentTarget.blur(); } else if(e.key === 'Escape'){ const el = e.currentTarget; if(this._wtDraft) delete this._wtDraft[el.dataset.field]; el.value = el.dataset.v || ''; el.blur(); } }
+  onWordTime = (e) => {
+    const el = e.currentTarget, f = el.dataset.field, i = this.state.wordEdit, ws = this._alignment && this._alignment.words;
+    const raw = (this._wtDraft || {})[f] != null ? this._wtDraft[f] : el.value; if(this._wtDraft) delete this._wtDraft[f];
+    if(i == null || !ws || !ws[i] || (f !== 'start' && f !== 'end')) return;
+    const r = this._setWordTime(i, f, parseClock(raw));
+    if(r == null){ el.value = el.dataset.v || ''; return; }
+    this.setState({ wordTick: (this.state.wordTick || 0) + 1, wordTimeNote: r });
+    this._storeAlignment(this._alignment);
+  }
+  // returns '' when the time went in as typed, a short note when it had to be held back, null if unreadable
+  _setWordTime(i, f, t){
+    const ws = this._alignment.words, x = ws[i], prev = ws[i-1], next = ws[i+1], GAP = 0.001, MIN = 0.01;
+    if(!isFinite(t)) return null;
+    t = round3(t); let note = '';
+    if(!x.est) x.est = [x.start, x.end];   // the transcription's own estimate, for ⊞ Auto frame
+    if(f === 'start'){
+      const lo = prev ? round3(prev.end + GAP) : 0, hi = round3(x.end - MIN);
+      if(t < lo){ t = lo; note = prev ? 'Start held at ' + fmtClock(lo) + ' — \u201c' + prev.word + '\u201d ends there (shorten it first to go earlier).' : 'Start held at 00:00:000.'; }
+      if(t > hi){ t = hi; note = 'Start held 10 ms before the end.'; }
+      if(t === x.start) return note;
+      x.start = t;
+    } else {
+      const dur = this.state.project.duration || Infinity, lo = round3(x.start + MIN), hi = next ? round3(next.start - GAP) : dur;
+      if(t > hi){ t = round3(hi); note = next ? 'End held at ' + fmtClock(t) + ' — \u201c' + next.word + '\u201d starts there (shorten it first to go later).' : 'End held at the end of the song.'; }
+      if(t < lo){ t = lo; note = 'End held 10 ms after the start.'; }
+      if(t === x.end) return note;
+      x.end = t;
+    }
+    x.edited = true; x.approved = true;
+    this._timeline = new LyricsTimeline(this._alignment);
+    return note;
+  }
+  // move the whole word (start + end) by d seconds; it stops 1 ms short of its neighbours,
+  // which never move. Returns a note when it was held back, else ''.
+  _shiftWord(i, d){
+    const ws = this._alignment && this._alignment.words; if(!ws || !ws[i] || !isFinite(d)) return '';
+    const x = ws[i], prev = ws[i-1], next = ws[i+1], GAP = 0.001, want = d; let note = '';
+    if(d < 0){ let lim = -x.start; if(prev) lim = Math.max(lim, Math.min(0, prev.end + GAP - x.start)); d = Math.max(d, lim); if(d > want + 0.0005) note = prev ? 'Held here \u2014 \u201c' + prev.word + '\u201d ends at ' + fmtClock(prev.end) + ' (shorten it first to go earlier).' : 'Held at the start of the song.'; }
+    if(d > 0){ const dur = this.state.project.duration || Infinity; let lim = Math.max(0, dur - x.end); if(next) lim = Math.min(lim, Math.max(0, next.start - GAP - x.end)); d = Math.min(d, lim); if(d < want - 0.0005) note = next ? 'Held here \u2014 \u201c' + next.word + '\u201d starts at ' + fmtClock(next.start) + ' (move its start first to go later).' : 'Held at the end of the song.'; }
+    if(Math.abs(d) < 0.0005) return note;
+    if(!x.est) x.est = [x.start, x.end];
     x.start = round3(x.start + d); x.end = round3(x.end + d); x.edited = true; x.approved = true;
     this._timeline = new LyricsTimeline(this._alignment);
-    this.setState({ wordTick: (this.state.wordTick || 0) + 1 });
+    return note;
+  }
+  // Nudge buttons (Denae, 2026-12-23): 10 ms a click on ONE edge of the frame, so they
+  // stretch or shrink the word; dragging the frame is what moves it. Held = 10 steps a second.
+  _nudgeEdge(i, edge, dir){
+    const ws = this._alignment && this._alignment.words; if(!ws || !ws[i]) return;
+    const note = this._setWordTime(i, edge, ws[i][edge] + dir * NUDGE_MS / 1000) || '';
+    this._wfStop(true);
+    this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wordTimeNote: note, wfPlaying: null }));
   }
   onNudgeDown = (e) => {
-    const i = this.state.wordEdit; if(i == null) return;
-    const dir = Number(e.currentTarget.dataset.dir) || 1;
-    this._nudgeWord(i, dir);            // a click = 1 ms
+    const i = this.state.wordEdit; if(i == null || e.button) return;
+    const dir = Number(e.currentTarget.dataset.dir) || 1, edge = e.currentTarget.dataset.edge === 'start' ? 'start' : 'end';
     this._nudgeStop();
-    // held: after a short pause it keeps going at half real time (2 real ms = 1 ms)
-    const t0 = performance.now(); let done = 1;
-    this._nudgeTimer = setInterval(() => { const held = performance.now() - t0 - 350; if(held <= 0) return; const want = 1 + Math.floor(held / 2); if(want > done){ this._nudgeWord(i, dir * (want - done)); done = want; } }, 20);
+    this._nudgeEdge(i, edge, dir);
+    const t0 = performance.now(); let done = 0;
+    this._nudgeTimer = setInterval(() => { const want = Math.floor((performance.now() - t0 - 350) / 100); if(want > done){ done = want; this._nudgeEdge(i, edge, dir); } }, 25);
     const up = () => { this._nudgeStop(); this._storeAlignment(this._alignment); };
     this._nudgeUp = up; window.addEventListener('pointerup', up, { once: true }); window.addEventListener('pointercancel', up, { once: true });
   }
   _nudgeStop(){ if(this._nudgeTimer){ clearInterval(this._nudgeTimer); this._nudgeTimer = null; } if(this._nudgeUp){ window.removeEventListener('pointerup', this._nudgeUp); window.removeEventListener('pointercancel', this._nudgeUp); this._nudgeUp = null; } }
+  // ---------- Word frame editor (Denae, 2026-12-23) ----------
+  // Like ⊞ Frame in the video editor: the words are the "picture", the timeline under them is
+  // zoomed to the words shown (1 / 3 / 5 / 7 around the picked one) plus at least 200 ms
+  // either side, and the frame is the picked word's start → end. The other words show their
+  // own start and stop; clicking one moves the frame to it and the view stays put.
+  // Positions are painted here, not through the template, so a drag never re-renders the
+  // page. this._wf = { x: the picked word, lo, hi: words shown, n, v0, v1: view in seconds }.
+  _wfWord(){ const i = this.state.wordEdit, ws = this._alignment && this._alignment.words; return (this.state.showLyricsModal && this.state.lyrPage === 1 && i != null && ws && ws[i]) || null; }
+  _wfCount(){ if(this._wfCountV == null){ let v = 0; try { v = Number(localStorage.getItem('sc_word_count')); } catch(err){} this._wfCountV = WF_COUNTS.includes(v) ? v : 3; } return this._wfCountV; }
+  _wfFit(){
+    const x = this._wfWord(); if(!x) return;
+    const ws = this._alignment.words, i = this.state.wordEdit, n = this._wfCount(), h = n >> 1, dur = this.state.project.duration || Infinity;
+    // a rest of 2 s or more ends the group, so the words never shrink to slivers
+    let lo = i, hi = i;
+    while(lo > 0 && i - lo < h && ws[lo].start - ws[lo - 1].end < 2) lo--;
+    while(hi < ws.length - 1 && hi - i < h && ws[hi + 1].start - ws[hi].end < 2) hi++;
+    const a = ws[lo].start, b = Math.max(ws[hi].end, x.end), m = n > 1 ? 0.3 : Math.max(0.3, Math.min(0.5, (b - a) / 2));
+    this._wf = { x, lo, hi, n, ws, v0: Math.max(0, a - m), v1: Math.min(Math.max(dur, b), b + m) };
+  }
+  // the view only moves when the frame gets within 200 ms of a side, and never mid-drag
+  _wfKeepRoom(){
+    const x = this._wfWord(); if(!x) return;
+    const f = this._wf, i = this.state.wordEdit, dur = this.state.project.duration || Infinity;
+    if(this._wfDrag && f) return;
+    if(!f || f.ws !== this._alignment.words || f.n !== this._wfCount() || i < f.lo || i > f.hi
+      || (f.v0 > 0 && x.start - f.v0 < 0.2) || (f.v1 < dur && f.v1 - x.end < 0.2)) this._wfFit();
+    else f.x = x;
+  }
+  _wfPaint(){
+    const x = this._wfWord();
+    if(!x){ if(this._wf){ this._wf = null; this._wfLast = null; this._wfStop(); } return; }
+    if(this._wfLast !== x){ this._wfLast = x; this._wfStop(); }
+    const box = document.querySelector('[data-wfbox]'); if(!box) return;
+    this._wfKeepRoom();
+    const f = this._wf, L = f.v1 - f.v0, pct = (t) => Math.max(0, Math.min(100, (t - f.v0) / L * 100)), q = (sel) => box.querySelector(sel);
+    const fr = q('[data-wf="move"]'); if(!fr) return;
+    fr.style.left = pct(x.start) + '%'; fr.style.width = Math.max(0, pct(x.end) - pct(x.start)) + '%';
+    q('[data-wf="l"]').style.left = pct(x.start) + '%'; q('[data-wf="r"]').style.left = pct(x.end) + '%';
+    const lab = q('[data-wflab]'); lab.textContent = Math.round((x.end - x.start) * 1000) + ' ms'; lab.style.left = (pct(x.start) + pct(x.end)) / 2 + '%';
+    // every other word in view, as a block with its own start and stop
+    const hold = q('[data-wfwords]'), show = this._alignment.words.map((w, i) => ({ w, i })).filter(o => o.w !== x && o.w.end > f.v0 && o.w.start < f.v1);
+    while(hold.children.length > show.length) hold.lastChild.remove();
+    show.forEach((o, k) => {
+      let el = hold.children[k];
+      if(!el){ el = document.createElement('div'); el.title = 'Click to work on this word'; el.style.cssText = 'position:absolute;top:20px;bottom:0;box-sizing:border-box;cursor:pointer;background:rgba(255,255,255,.06);border-left:1px solid #D3C6D8;border-right:1px solid #D3C6D8;color:#F3EBF4;font-size:11px;font-weight:700;display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;overflow:hidden;white-space:nowrap;'; hold.appendChild(el); }
+      if(el.textContent !== o.w.word) el.textContent = o.w.word;
+      el.dataset.i = o.i; el.style.left = pct(o.w.start) + '%'; el.style.width = Math.max(0, pct(o.w.end) - pct(o.w.start)) + '%';
+    });
+    if(!this._wfP) q('[data-wfph]').style.display = 'none';
+    this._wfDraw(box.querySelector('canvas'));
+    this._wfSource().catch(() => {});
+  }
+  // the word being heard lights up in the picture while the playhead is on it
+  _wfLight(t){
+    const ws = (this._alignment && this._alignment.words) || [];
+    document.querySelectorAll('[data-wfw]').forEach(el => { const w = ws[+el.dataset.wfw], on = t != null && w && t >= w.start && t < w.end, v = on ? '0 0 18px #3DFFB0, 0 0 4px #3DFFB0' : ''; if(el._lit !== v){ el._lit = v; el.style.textShadow = v; } });
+  }
+  onWfWord = (e) => { const el = e.target.closest && e.target.closest('[data-i],[data-wfw]'); if(!el) return; const i = Number(el.dataset.i != null ? el.dataset.i : el.dataset.wfw); if(i === this.state.wordEdit) return; this._wtDraft = null; this.setState({ wordEdit: i, wordTimeNote: '' }); }
+  onWfCount = (e) => { this._wfCountV = Number(e.currentTarget.dataset.v) || 3; try { localStorage.setItem('sc_word_count', String(this._wfCountV)); } catch(err){} this._wfStop(true); this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 })); }
+  _wfDraw(cv){
+    if(!cv || !this._wf) return;
+    const f = this._wf, r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = Math.round(r.width), H = Math.round(r.height); if(!W || !H) return;
+    if(cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)){ cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext('2d'), L = f.v1 - f.v0, RUL = 20, NB = 20; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    // ruler: milliseconds from the left side of the view
+    const pxMs = W / (L * 1000), lab = [50, 100, 200, 500, 1000, 2000].find(s => s * pxMs >= 46) || 5000, tick = [10, 50, 100, 500].find(s => s * pxMs >= 5) || 1000;
+    g.font = "10px 'JetBrains Mono',monospace"; g.textBaseline = 'top'; g.fillStyle = '#AA9DB0';
+    for(let ms = 0; ms <= L * 1000 + 0.01; ms += tick){ const px = Math.round(ms * pxMs) + 0.5, big = ms % lab === 0; g.strokeStyle = big ? 'rgba(170,157,176,.55)' : 'rgba(170,157,176,.22)'; g.beginPath(); g.moveTo(px, big ? 0 : RUL - 6); g.lineTo(px, big ? H : RUL); g.stroke(); if(big && px < W - 34) g.fillText(ms + (ms === 0 ? ' ms' : ''), px + 3, 2); }
+    const src = this._wfSrcNow; if(!src) return;
+    const a0 = f.v0 * src.sr, per = L * src.sr / W, mid = (RUL + H - NB) / 2, amp = (H - RUL - NB) / 2 - 3, pk = new Float32Array(W); let mx = 0.02;
+    for(let i = 0; i < W; i++){ let m = 0; const b = Math.min(src.n, Math.ceil(a0 + (i + 1) * per)); for(let j = Math.max(0, Math.floor(a0 + i * per)); j < b; j++){ const v = Math.abs(src.at(j)); if(v > m) m = v; } pk[i] = m; if(m > mx) mx = m; }
+    for(let i = 0; i < W; i++){ const t = f.v0 + (i + 0.5) / W * L, h = Math.max(0.5, pk[i] / mx * amp); g.fillStyle = t >= f.x.start && t <= f.x.end ? '#D9BDFF' : 'rgba(183,125,255,.38)'; g.fillRect(i, mid - h, 1, h * 2); }
+  }
+  // What the editor draws and plays: the cleanest vocal stem when there is one (word edges
+  // are hard to see or hear in a full mix), or the song. Decoded once, kept as mono.
+  _wfStemId(){ return ['vocals_dry', 'vocals_lead', 'vocals'].find(id => this._stems && this._stems[id]) || null; }
+  async _wfSource(){
+    const id = this.state.wfSrc === 'song' ? null : this._wfStemId();
+    const wrap = (key, buf) => { const c = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, k) => buf.getChannelData(k)); return { key, buf, sr: buf.sampleRate, n: buf.length, at: c.length > 1 ? (j) => (c[0][j] + c[1][j]) / 2 : (j) => c[0][j] }; };
+    let src = null;
+    if(id){
+      const st = this._stems[id], have = this._wfStem;
+      if(!have || have.key !== st.url){
+        if(this._wfLoading !== st.url){
+          this._wfLoading = st.url;
+          this._wfLoad = (async () => { const ctx = this._stemCtx || (this._stemCtx = new (window.AudioContext || window.webkitAudioContext)()); const b = await ctx.decodeAudioData(await (await fetch(st.url)).arrayBuffer()); this._wfStem = wrap(st.url, b); })().catch(err => { console.warn('vocal stem would not decode, using the song', err); this._wfStem = { key: st.url, bad: true }; });
+        }
+        await this._wfLoad;
+      }
+      if(this._wfStem && this._wfStem.key === st.url && !this._wfStem.bad) src = this._wfStem;
+    }
+    if(!src){
+      // one decode at a time, however often the editor repaints; no song stored = no popup
+      const buf = this._dlBuf || await (this._wfDec || (this._wfDec = idbGet('current').then(b => b ? this._decodedAudio() : null).catch(() => null).finally(() => { this._wfDec = null; })));
+      if(buf) src = this._wfSong && this._wfSong.buf === buf ? this._wfSong : (this._wfSong = wrap('song', buf));
+    }
+    // a slower load must not overwrite a source picked meanwhile
+    if(id !== (this.state.wfSrc === 'song' ? null : this._wfStemId())) return this._wfSource();
+    if(src !== this._wfSrcNow){ this._wfSrcNow = src; const cv = document.querySelector('[data-wfbox] canvas'); if(cv) this._wfDraw(cv); }
+    return src;
+  }
+  // Play the frame ('word') or everything on screen ('view') at the chosen slow speed, pitch
+  // kept. Only audio inside the frame is used, so what you hear is exactly what is framed.
+  _wfToggle(mode){ if(this._wfP && this._wfP.mode === mode){ this._wfStop(); return; } this._wfPlay(mode); }
+  onWordPlay = (e) => this._wfToggle(e.currentTarget.dataset.wide === '1' ? 'view' : 'word');
+  async _wfPlay(mode){
+    this._wfStop(true); this._stopWS(); this._activeId = null; this._playUntil = null; if(this.audio && !this.audio.paused) this.audio.pause();
+    const x = this._wfWord(); if(!x) return;
+    const tok = this._wfTok = {};
+    const AC = window.AudioContext || window.webkitAudioContext, ctx = this._wsCtx || (this._wsCtx = new AC()); if(ctx.state === 'suspended') ctx.resume();
+    const src = await this._wfSource();
+    if(tok !== this._wfTok || this._wfWord() !== x || !this._wf) return;
+    if(!src){ this.setState({ playing: false, wfPlaying: null, wordTimeNote: 'No audio loaded \u2014 upload the song again to hear this word.' }); return; }
+    const a = mode === 'view' ? this._wf.v0 : x.start, b = mode === 'view' ? this._wf.v1 : x.end, rate = this._wfRate();
+    const i0 = Math.max(0, Math.round(a * src.sr)), i1 = Math.min(src.n, Math.round(b * src.sr)); if(i1 - i0 < 32) return;
+    const snip = new Float32Array(i1 - i0); for(let j = i0; j < i1; j++) snip[j - i0] = src.at(j);
+    const pcm = stretchMono(snip, src.sr, rate).slice(), fade = Math.min(Math.round(src.sr * 0.003), pcm.length >> 1);
+    for(let j = 0; j < fade; j++){ pcm[j] *= j / fade; pcm[pcm.length - 1 - j] *= j / fade; }
+    const buf = ctx.createBuffer(1, pcm.length, src.sr); buf.copyToChannel(pcm, 0);
+    const node = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume);
+    node.buffer = buf; node.connect(g); g.connect(ctx.destination);
+    const p = this._wfP = { mode, node, g, a, b, rate, t0: ctx.currentTime + 0.03 };
+    node.onended = () => { if(this._wfP === p) this._wfStop(); };
+    node.start(p.t0);
+    const step = () => {
+      if(this._wfP !== p) return;
+      const el = document.querySelector('[data-wfph]'), f = this._wf;
+      if(el && f){ const t = Math.max(a, Math.min(b, a + (ctx.currentTime - (ctx.outputLatency || 0) - p.t0) * rate)); p.at = t; this._wfLight(t); el.style.display = 'block'; el.style.left = (t - f.v0) / (f.v1 - f.v0) * 100 + '%'; }
+      p.raf = requestAnimationFrame(step);
+    };
+    step();
+    this.setState({ playing: false, activePlayId: null, wfPlaying: mode, wordTimeNote: '' });
+  }
+  _wfStop(quiet){
+    this._wfTok = null;
+    const p = this._wfP; if(!p) return; this._wfP = null; cancelAnimationFrame(p.raf);
+    try { p.node.onended = null; p.node.stop(); } catch(err){} try { p.node.disconnect(); p.g.disconnect(); } catch(err){}
+    this._wfLight(null);
+    const el = document.querySelector('[data-wfph]'); if(el) el.style.display = 'none';
+    if(!quiet) this.setState({ wfPlaying: null });
+  }
+  _wfRate(){ if(this._wfRateV == null){ let v = 0; try { v = Number(localStorage.getItem('sc_word_speed2')); } catch(err){} this._wfRateV = WF_SPEEDS.some(s => s.v === v) ? v : 0.75; } return this._wfRateV; }
+  onWfSpeed = (e) => { this._wfRateV = Number(e.currentTarget.dataset.v) || 0.75; try { localStorage.setItem('sc_word_speed2', String(this._wfRateV)); } catch(err){} this._wfStop(true); this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 })); }
+  onWfSrc = () => { this._wfStop(true); this.setState(st => ({ wfPlaying: null, wfSrc: st.wfSrc === 'song' ? 'vocal' : 'song' })); }
+  // drag the frame = move the word; drag a side = resize it
+  onWfDown = (e) => {
+    const x = this._wfWord(), box = document.querySelector('[data-wfbox]'); if(!x || !box || !this._wf || e.button) return;
+    e.preventDefault(); if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    this._wfStop(); this._wfKeepRoom();
+    const i = this.state.wordEdit, mode = e.currentTarget.dataset.wf, f = this._wf, sp = (f.v1 - f.v0) / box.getBoundingClientRect().width, x0 = e.clientX, s0 = x.start, e0 = x.end;
+    let note = ''; this._wfDrag = true;
+    const mv = (ev) => {
+      const d = (ev.clientX - x0) * sp;
+      if(mode === 'move') note = this._shiftWord(i, Math.max(f.v0, Math.min(f.v1 - (e0 - s0), s0 + d)) - x.start);
+      else note = this._setWordTime(i, mode === 'l' ? 'start' : 'end', Math.max(f.v0, Math.min(f.v1, (mode === 'l' ? s0 : e0) + d))) || '';
+      ['start', 'end'].forEach(k => { const el = document.querySelector('input[data-wtime="' + k + '"]'); if(el) el.value = fmtClock(x[k]); });
+      this._wfPaint();
+    };
+    const up = () => {
+      ['pointermove', 'pointerup', 'pointercancel'].forEach((n, k) => window.removeEventListener(n, k ? up : mv));
+      this._wfDrag = false;
+      // letting go outside the window must not count as a click on the backdrop (which closes it)
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', eat, true), 0);
+      if(x.start !== s0 || x.end !== e0) this._storeAlignment(this._alignment);
+      this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wordTimeNote: note }));
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  }
+  // ⊞ Auto frame: back to the span the transcription tool estimated for this word
+  onWordAutoFrame = () => {
+    const x = this._wfWord(); if(!x) return;
+    const i = this.state.wordEdit, ws = this._alignment.words, prev = ws[i-1], next = ws[i+1]; let note = '';
+    this._wfStop(true);
+    if(x.est && (x.est[0] !== x.start || x.est[1] !== x.end)){
+      const a = Math.max(x.est[0], prev && prev.edited ? round3(prev.end + 0.001) : 0), b = Math.min(x.est[1], next && next.edited ? round3(next.start - 0.001) : Infinity);
+      if(b - a < 0.01) note = 'The words either side now cover the estimated span \u2014 shorten them first.';
+      else {
+        x.start = a; x.end = b; x.edited = false; x.approved = false;
+        if(a !== x.est[0] || b !== x.est[1]) note = 'Framed as much of the estimate as the words either side leave free.';
+        this._timeline = new LyricsTimeline(this._alignment); this._storeAlignment(this._alignment);
+      }
+    }
+    this._wfFit();
+    this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wfPlaying: null, wordTimeNote: note }));
+  }
+  onWordStep = (e) => {
+    const i = this.state.wordEdit, ws = (this._alignment && this._alignment.words) || [], n = i + (Number(e.currentTarget.dataset.d) || 1);
+    if(i == null || !ws[n]) return;
+    this._wtDraft = null; this.setState({ wordEdit: n, wordTimeNote: '' });
+  }
+  _wfWordVals(ws, i, w){
+    if(!w || !this._wfWord()) return { wfWords: [], wfCounts: [], wordPrev: '', wordNext: '' };
+    this._wfKeepRoom();
+    const f = this._wf, k = f.hi - f.lo + 1, size = k > 5 ? 24 : k > 3 ? 28 : k > 1 ? 36 : 44, seg = (on) => 'cursor:pointer;border:none;padding:5px 9px;font-size:11px;font-weight:800;font-family:\'JetBrains Mono\',monospace;' + (on ? 'background:#B77DFF;color:#130F17;' : 'background:var(--panel2);color:var(--soft);');
+    return {
+      wfWords: ws.slice(f.lo, f.hi + 1).map((q, j) => ({ i: f.lo + j, word: q.word, title: f.lo + j === i ? 'The word in the frame' : 'Work on this word', style: 'cursor:pointer;padding:0 2px;border-bottom:3px solid ' + (f.lo + j === i ? '#B77DFF' : 'transparent') + ';font-size:' + size + 'px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:' + (f.lo + j === i ? '#FFFFFF' : '#8E8296') + ';' })),
+      wfCounts: WF_COUNTS.map(v => ({ v, label: String(v), style: seg(v === this._wfCount()) })),
+      wordPrev: ws[i-1] ? '\u2039' : '', wordNext: ws[i+1] ? '\u203a' : '',
+    };
+  }
   _txVals(){
     const page = this.state.lyrPage || 0, al = this._alignment, ws = (al && al.words) || [], i = this.state.wordEdit, w = i != null ? ws[i] : null;
     const sh = al ? shakyWords(al).length : 0;
@@ -9034,10 +9354,22 @@ class Component extends DCLogic {
       txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : ''),
       txRows: page === 1 ? this._txRows() : [],
       txEmpty: page === 1 && !ws.length,
-      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to play or nudge it' : '',
+      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to frame, play and approve it' : '',
+      txApproved: ws.length ? '\u2713 ' + ws.filter(x => x.approved).length + ' / ' + ws.length + ' approved' : '', txHasApproved: !!ws.length,
+      wordStart: w ? fmtClock(w.start) : '', wordEnd: w ? fmtClock(w.end) : '', wordDur: w ? Math.round((w.end - w.start) * 1000) + ' ms' : '',
+      wordApproved: !!(w && w.approved), wordApproveLabel: w && w.approved ? '\u2713 Approved' : '\u2713 Approve',
+      wordApproveStyle: 'cursor:pointer;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:800;' + (w && w.approved ? 'background:transparent;border:1px solid #3DFFB0;color:#3DFFB0;' : 'background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;'),
+      wordApproveTitle: w && w.approved ? 'Approved \u2014 click to take the approval back' : 'The timing is right \u2014 approve it and go to the next word',
+      wordTimeNote: this.state.wordTimeNote || '', hasWordTimeNote: !!this.state.wordTimeNote,
+      onWordTimeDraft: this.onWordTimeDraft, onWordTime: this.onWordTime, onWordTimeKey: this.onWordTimeKey,
       txEmptyNote: this.state.txBusy ? 'Working on it\u2026 the prep service is running.' : 'No word timing yet. It fills in after the prep runs (\u2726 Prep in Tab 1 step 2) and you save the lyric sheet.',
-      wordOn: !!w, wordText: w ? w.word : '', wordTimes: w ? fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + '  \u00b7  ' + Math.round((w.end - w.start) * 1000) + ' ms' : '',
+      wordOn: !!w, wordText: w ? w.word : '', 
       wordShaky: !!(w && w.conf != null && w.conf < SHAKY_CONF && !w.approved), wordConf: w && w.conf != null ? 'confidence ' + Math.round(w.conf * 100) + '%' : '',
+      ...this._wfWordVals(ws, i, w),
+      wfSpeeds: WF_SPEEDS.map(s => ({ v: s.v, label: s.label, style: 'cursor:pointer;border:none;padding:5px 8px;font-size:11px;font-weight:800;font-family:\'JetBrains Mono\',monospace;' + (s.v === this._wfRate() ? 'background:#B77DFF;color:#130F17;' : 'background:var(--panel2);color:var(--soft);') })),
+      wfPlayWord: this.state.wfPlaying === 'word' ? '\u25a0 Stop' : '\u25b6 This word', wfPlayView: this.state.wfPlaying === 'view' ? '\u25a0 Stop' : '\u25b6 Play ' + (this._wfCount() > 1 ? 'all words' : 'all shown'),
+      wfHasVocal: !!w && !!this._wfStemId(), wfSrcLabel: this.state.wfSrc === 'song' ? '\u266b Full song' : '\u266a Vocal only',
+      onWfWord: this.onWfWord, onWfCount: this.onWfCount, onWfDown: this.onWfDown, onWfSpeed: this.onWfSpeed, onWfSrc: this.onWfSrc, onWordAutoFrame: this.onWordAutoFrame, onWordStep: this.onWordStep,
       onLyrPage: this.onLyrPage, onWordPick: this.onWordPick, onWordClose: this.onWordClose, onWordPlay: this.onWordPlay, onWordApprove: this.onWordApprove, onNudgeDown: this.onNudgeDown,
     };
   }
@@ -9241,6 +9573,7 @@ class Component extends DCLogic {
     const q = [...(st.dockNotes || [])], cur = q.shift();
     // the lyrics notice can't be clicked away: it clears when the lyric sheet is reviewed
     if(cur && cur.kind === 'lyrics'){ return { showLyricsModal: true }; }
+    if(cur && cur.kind === 'stemfail' && this._stemFail) return { dockNotes: q, measureWarn: this._stemFail };
     return { dockNotes: q };
   });
   // closing the lyric sheet after a transcription = reviewed → show the stems notice
@@ -10343,6 +10676,114 @@ Return ONLY a JSON array like:
     }
     return proj;
   }
+  // ---------- 💾 Save popup (Denae, 2026-12-23): tick portions, or save the whole project ----------
+  // Word timing leaves in the shape tools/prep writes prep.json: version, song, stems,
+  // words { word, start, end, score }, meta, formatted_text, grid. A word fixed by hand also
+  // carries approved / edited / est (extra keys the prep doesn't have), so it reloads green.
+  _prepBundle(){
+    const al = this._alignment; if(!al || !al.words || !al.words.length) return null;
+    const p = this.state.project, lyr = (p.meta.lyrics || '').trim() || al.formatted_text || '', m = al.meta || {};
+    const words = al.words.map(w => ({ word: w.word, start: round3(w.start), end: round3(w.end), score: w.conf == null ? null : w.conf,
+      ...(w.approved ? { approved: true } : {}), ...(w.edited ? { edited: true } : {}), ...(w.est ? { est: w.est } : {}) }));
+    const grid = this._prepGrid();
+    return { version: 1, song: p.audioName || al.song || '', stems: al.stems || {}, words,
+      meta: { ...m, model: m.model || 'unknown', mode: m.mode || 'align', source: m.source || p.audioName || '', tool: m.tool || 'shotcaller' },
+      ...(lyr ? { formatted_text: lyr } : {}), ...(grid ? { grid } : {}) };
+  }
+  // the prep's own grid while the app still uses it; else the app's BPM / Beat 1 / time
+  // signature written out the same way (canonical_grid in prep.py)
+  _prepGrid(){
+    const p = this.state.project, bpm = p.bpm, off = round3(p.beatOffset || 0), sig = p.timeSig || '4/4', g = this._alignment && this._alignment.grid;
+    if(!bpm) return null;
+    if(g && g.bpm && Math.abs(g.bpm - bpm) < 0.05 && Math.abs((g.beat_offset || 0) - off) < 0.01 && (g.time_sig || sig) === sig) return g;
+    const T = 60 / bpm, n = this._beatsPerBar(), dur = p.duration || 0, den = Number(sig.split('/')[1]) || 4, num = Number(sig.split('/')[0]) || n;
+    const beats = [], downs = [], detail = [];
+    for(let k = -Math.floor(off / T + 1e-6); off + k * T <= dur + 1e-6; k++){
+      const t = Math.max(0, round3(off + k * T)), pos = ((k % n) + n) % n;
+      beats.push(t); if(k >= 0 && pos === 0) downs.push(t);
+      detail.push({ time: t, bar_index: k < 0 ? -1 : Math.floor(k / n), beat_in_bar: pos + 1, type: k >= 0 && pos === 0 ? 'downbeat' : 'beat' });
+    }
+    return { bpm: Math.round(bpm * 100) / 100, beats, downbeats: downs, beat_offset: off, time_sig: sig, sections: (g && g.sections) || [], tool: 'shotcaller', engine_used: 'shotcaller',
+      global_bpm: Math.round(bpm * 100) / 100, tempo_mode: 'constant', primary_time_signature: sig, pickup_offset_seconds: off, pickup_beats: beats.filter(t => t < off - T / 4).length,
+      meter_segments: downs.length > 1 ? [{ start_time: downs[0], end_time: downs[downs.length - 1], start_bar: 0, end_bar: downs.length - 1, numerator: num, denominator: den, sub_beat_grouping: null }] : [],
+      beats_detail: detail, duration_seconds: dur ? round3(dur) : null };
+  }
+  _saveParts(){
+    const p = this.state.project, al = this._alignment, nW = al && al.words ? al.words.length : 0, ok = nW ? al.words.filter(w => w.approved).length : 0;
+    const lists = this._tabs().map(t => ({ t, n: this._cardsOfTab(t).length })).filter(x => x.n), nC = lists.reduce((s, x) => s + x.n, 0);
+    const lines = (p.meta.lyrics || '').split('\n').filter(l => l.trim()).length, nMi = (p.lyricGroups || []).length, nMa = (p.macro || []).length, stems = (p.stemNames || []).filter(id => STEM_DEF[id]);
+    const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    return [
+      { id: 'timing', name: '⏱ Word timings', n: nW, info: pl(nW, 'word') + ' · ' + ok + ' green', file: '.prep.json — same format as the auto prep file' },
+      { id: 'lyrics', name: '♪ Lyrics', n: lines, info: pl(lines, 'line'), file: '.txt' },
+      { id: 'sections', name: '▤ Micro + macro sections', n: nMi + nMa, info: nMi + ' micro · ' + nMa + ' macro', file: '.sections.json' },
+      { id: 'cards', name: '▦ Shot cards', n: nC, info: pl(nC, 'card') + (lists.length > 1 ? ' in ' + lists.length + ' lists' : ''), file: '.cards.json' },
+      { id: 'audio', name: '♫ Song audio', n: this.state.hasAudio ? 1 : 0, info: p.audioName || 'audio', file: 'the file you uploaded' },
+      { id: 'stems', name: '◉ Stems', n: stems.length, info: pl(stems.length, 'stem'), file: '.wav files' },
+    ];
+  }
+  onSaveOpen = () => {
+    let pick = {}; try { pick = JSON.parse(localStorage.getItem('sc_save_parts') || '{}') || {}; } catch(err){}
+    this.setState({ savePop: { pick, busy: false } });
+  }
+  onSaveClose = () => this.setState({ savePop: null });
+  _setSavePick(fn){ this.setState(st => { if(!st.savePop) return {}; const pick = fn({ ...st.savePop.pick }); try { localStorage.setItem('sc_save_parts', JSON.stringify(pick)); } catch(err){} return { savePop: { ...st.savePop, pick } }; }); }
+  onSavePick = (e) => { const id = e.currentTarget.dataset.id, part = this._saveParts().find(x => x.id === id); if(!part || !part.n) return; this._setSavePick(k => ({ ...k, [id]: !k[id] })); }
+  onSavePickAll = () => { const av = this._saveParts().filter(x => x.n), all = av.every(x => ((this.state.savePop || {}).pick || {})[x.id]); this._setSavePick(k => { av.forEach(x => { k[x.id] = !all; }); return k; }); }
+  onSaveWhole = async () => { this.setState({ savePop: null }); await this.onSaveProject(); }
+  // one portion → that file on its own; several → one .zip
+  onSaveChecked = async () => {
+    const sp = this.state.savePop; if(!sp || sp.busy) return;
+    const want = this._saveParts().filter(x => x.n && sp.pick[x.id]).map(x => x.id); if(!want.length) return;
+    if(want.includes('cards') && !this._allowExport()){ this.setState({ savePop: null }); return; }
+    this.logEvent('save_parts');
+    this.setState({ savePop: { ...sp, busy: true } });
+    const p = this.state.project, clean = (x) => String(x || '').replace(/[^\p{L}\p{N}_\- ]+/gu, '').trim().replace(/\s+/g, '-');
+    const base = clean(p.meta.song || p.meta.name) || clean(String(p.audioName || '').replace(/\.[a-z0-9]+$/i, '')) || 'song';
+    const files = [], missing = [], json = (name, o, ind) => files.push({ name, data: new Blob([JSON.stringify(o, null, ind)], { type: 'application/json' }) });
+    try {
+      for(const id of want){
+        if(id === 'timing') json(base + '.prep.json', this._prepBundle(), 1);
+        if(id === 'lyrics') files.push({ name: base + '.lyrics.txt', data: new Blob([p.meta.lyrics], { type: 'text/plain' }) });
+        if(id === 'sections') json(base + '.sections.json', { kind: 'shotcaller.sections', v: 1, savedAt: new Date().toISOString(), song: p.meta.song || p.meta.name || '', duration: p.duration || 0,
+          ...Object.fromEntries(SECTION_KEYS.map(k => [k, p[k]])) }, 2);
+        if(id === 'cards') this._tabs().filter(t => this._cardsOfTab(t).length).forEach((t, i, all) => json(base + (all.length > 1 ? '.' + (i + 1) + '-' + (clean(t.name) || 'list') : '') + '.cards.json', this._cardPack(t), 2));
+        if(id === 'audio'){ const b = await idbGet('current'); if(b) files.push({ name: p.audioName && /\.[a-z0-9]+$/i.test(p.audioName) ? p.audioName : base + '.' + ((/wav/.test(b.type) && 'wav') || 'mp3'), data: b }); else missing.push('the song audio'); }
+        if(id === 'stems') for(const sid of (p.stemNames || []).filter(x => STEM_DEF[x])){ const b = await idbGet('stem_' + sid); if(b) files.push({ name: 'stems/' + sid + '.wav', data: b }); else missing.push(STEM_DEF[sid].name); }
+      }
+      if(!files.length) throw new Error('nothing found in this browser to save');
+      let out = files[0], r;
+      if(files.length > 1) out = { name: base + '.zip', data: makeZip(await Promise.all(files.map(async f => ({ name: f.name, data: new Uint8Array(await f.data.arrayBuffer()) })))) };
+      r = await this._saveFile(out.name.split('/').pop(), out.data);
+      this.setState({ savePop: null, ...(r === 'saved' ? { measureWarn: (missing.length ? '⚠ ' : '') + 'Saved ' + out.name.split('/').pop() + (files.length > 1 ? ' (' + files.length + ' files)' : '') + '.' + (missing.length ? ' Not found in this browser, so not saved: ' + missing.join(', ') + '.' : '') } : {}) });
+    } catch(err){ this.setState({ savePop: null, measureWarn: '⚠ Couldn’t save: ' + ((err && err.message) || err) }); }
+  }
+  _saveVals(){
+    const sp = this.state.savePop; if(!sp) return { saveOpen: false, saveParts: [] };
+    const parts = this._saveParts(), av = parts.filter(x => x.n), n = av.filter(x => sp.pick[x.id]).length, all = av.length > 0 && n === av.length;
+    const box = (on) => 'flex:none;width:18px;height:18px;box-sizing:border-box;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;border:1px solid ' + (on ? '#3DFFB0' : '#AA9DB0') + ';background:' + (on ? '#3DFFB0' : 'transparent') + ';color:#0F0C14;';
+    return { saveOpen: true, saveBoxAll: box(all), saveTickAll: all ? '✓' : '', saveNone: !av.length,
+      saveParts: parts.map(x => { const on = !!(x.n && sp.pick[x.id]); return { id: x.id, name: x.name, info: x.n ? x.info : 'nothing here yet', file: x.file, tick: on ? '✓' : '', box: box(on), on: on ? 'true' : 'false',
+        style: 'cursor:' + (x.n ? 'pointer' : 'default') + ';opacity:' + (x.n ? 1 : 0.45) + ';width:100%;text-align:left;display:flex;align-items:center;gap:11px;border:1px solid ' + (on ? '#3DFFB0' : 'var(--line)') + ';background:' + (on ? 'rgba(61,255,176,.08)' : 'var(--panel2)') + ';color:var(--txt);border-radius:9px;padding:9px 12px;' }; }),
+      saveGoLabel: sp.busy ? 'Saving…' : 'Save checked' + (n ? ' (' + n + ')' : ''),
+      saveGoStyle: 'cursor:' + (n ? 'pointer' : 'default') + ';opacity:' + (n ? 1 : 0.45) + ';flex:1;background:#3DFFB0;color:#0F0C14;border:1px solid #3DFFB0;border-radius:9px;padding:10px 14px;font-size:13px;font-weight:800;' };
+  }
+  // 📂 Open saved project also takes the single portions the popup saves
+  async _openPart(d, name){
+    const words = Array.isArray(d.words) || Array.isArray(d.word_segments) || (Array.isArray(d.segments) && d.segments.some(x => x && Array.isArray(x.words)));
+    if(words){
+      const cur = this._alignment && this._alignment.words ? this._alignment.words.length : 0;
+      if(cur && !await this._ask('Load the word timings in "' + name + '"? They replace the ' + cur + ' word timings on screen. Everything else stays.')) return true;
+      await this._loadAlignmentData(d, 'file'); return true;
+    }
+    if(d.kind === 'shotcaller.sections'){
+      if(!await this._ask('Load the sections in "' + name + '"? They replace the micro and macro sections on screen. Everything else stays, and Undo brings the old ones back.')) return true;
+      this.updateProject(p => { const q = { ...p }; SECTION_KEYS.forEach(k => { if(d[k] !== undefined) q[k] = d[k]; }); return q; }, () => { this._draw(); this.setState({ measureWarn: 'Sections loaded.' }); });
+      return true;
+    }
+    if(d.kind === 'shotcaller.cards'){ await this.onImportCards({ target: { files: [new File([JSON.stringify(d)], name)], value: '' } }); return true; }
+    return false;
+  }
   // ---------- project file save / open (.mvp.json — works at ANY progress level) ----------
   onSaveProject = async () => {
     this.logEvent('save_project_file');
@@ -10372,6 +10813,7 @@ Return ONLY a JSON array like:
     rd.onload = async () => {
       let payload = null;
       try { payload = JSON.parse(rd.result); } catch(err){}
+      if(payload && payload.magic !== 'mvp-project' && await this._openPart(payload, file.name)) return;
       if(!payload || payload.magic !== 'mvp-project' || !payload.project){ alert('Not a valid project file — expected a .mvp.json saved by this tool.'); return; }
       if(!await this._ask('Open "' + file.name + '"? This replaces the project currently on screen (it is backed up to memory first).')) return;
       this.logEvent('open_project_file');
@@ -11840,6 +12282,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // sections list
       sectionCount: sections.length, noSections: sections.length===0, sectionRows, cardGroups,
       onSectionField: this.onSectionField, onMouthAnswer: this.onMouthAnswer, onMouthSet: this.onMouthSet, onIdentifyMouth: this.onIdentifyMouth, onMouthAll: this.onMouthAll, onToggleCardJ: this.onToggleCardJ, onToggleCardL: this.onToggleCardL, onSplitKey: this.onSplitKey, onRowDraft: this.onRowDraft, onApplyRow: this.onApplyRow, onDeleteSection: this.onDeleteSection, onSeekSection: this.onSeekSection,
+      ...this._saveVals(), onSaveOpen: this.onSaveOpen, onSaveClose: this.onSaveClose, onSavePick: this.onSavePick, onSavePickAll: this.onSavePickAll, onSaveWhole: this.onSaveWhole, onSaveChecked: this.onSaveChecked,
       onSaveProject: this.onSaveProject, onOpenProject: this.onOpenProject,
       onSelectCardBar: this.onSelectCardBar, onDeleteSelected: this.onDeleteSelected, onUnlockSelected: this.onUnlockSelected,
       showCardFilter: (this.state.view === 'shots' || this.state.view === 'cut' || this.state.view === 'phase4') && ((p.cardTabs||[]).length > 1 || sections.length > 0),
