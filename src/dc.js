@@ -201,7 +201,8 @@ function fmtDurPad(t){ t = Math.max(0, t||0); const whole = Math.floor(t); const
 // aligner could not time are counted in `untimed` instead of vanishing silently.
 const SHAKY_CONF = 0.5;
 const NUDGE_MS = 10;   // word editor: one nudge click
-const WF_SPEEDS = [{ v: 0.125, label: '\u215b\u00d7' }, { v: 0.25, label: '\u00bc\u00d7' }, { v: 0.5, label: '\u00bd\u00d7' }, { v: 1, label: '1\u00d7' }];
+const WF_SPEEDS = [{ v: 0.25, label: '\u00bc\u00d7' }, { v: 0.5, label: '\u00bd\u00d7' }, { v: 0.75, label: '\u00be\u00d7' }, { v: 1, label: '1\u00d7' }];
+const WF_COUNTS = [1, 3, 5, 7];   // word editor: words shown and played together
 // stems from tools/prep: chip symbol + colour (name shows on hover), in display order
 const STEM_DEFS = [
   { id: 'drums',          name: 'Drums',           sym: '◉', color: '#FF6B6B' },
@@ -817,8 +818,8 @@ class Component extends DCLogic {
       if(e.code === 'Space' || e.key === ' '){
         if(typing || !this.state.project.duration) return;
         e.preventDefault();
-        // word editor open: SPACE plays / stops the framed word, not the song
-        if(this.state.showLyricsModal && this.state.wordEdit != null){ if(!e.repeat) this._wfToggle('word'); return; }
+        // word editor open: SPACE plays / stops the words shown, not the song
+        if(this.state.showLyricsModal && this.state.wordEdit != null){ if(!e.repeat) this._wfToggle(this._wfCount() > 1 ? 'view' : 'word'); return; }
         // Mapping page: SPACE does nothing — sectioning there is mouse-driven
         if(this.state.view === 'mapping') return;
         if(this.state.view !== 'timeline' && this.state.view !== 'lyricbounds') return;
@@ -9141,26 +9142,37 @@ class Component extends DCLogic {
   }
   _nudgeStop(){ if(this._nudgeTimer){ clearInterval(this._nudgeTimer); this._nudgeTimer = null; } if(this._nudgeUp){ window.removeEventListener('pointerup', this._nudgeUp); window.removeEventListener('pointercancel', this._nudgeUp); this._nudgeUp = null; } }
   // ---------- Word frame editor (Denae, 2026-12-23) ----------
-  // One word at a time, like ⊞ Frame in the video editor: the word is the "picture", the
-  // timeline under it is zoomed to the word plus at least 200 ms either side, and the frame
-  // is the word's start → end. Positions are painted here, not through the template, so a
-  // drag never re-renders the page. this._wf = { x: the word, v0, v1: the view in seconds }.
+  // Like ⊞ Frame in the video editor: the words are the "picture", the timeline under them is
+  // zoomed to the words shown (1 / 3 / 5 / 7 around the picked one) plus at least 200 ms
+  // either side, and the frame is the picked word's start → end. The other words show their
+  // own start and stop; clicking one moves the frame to it and the view stays put.
+  // Positions are painted here, not through the template, so a drag never re-renders the
+  // page. this._wf = { x: the picked word, lo, hi: words shown, n, v0, v1: view in seconds }.
   _wfWord(){ const i = this.state.wordEdit, ws = this._alignment && this._alignment.words; return (this.state.showLyricsModal && this.state.lyrPage === 1 && i != null && ws && ws[i]) || null; }
+  _wfCount(){ if(this._wfCountV == null){ let v = 0; try { v = Number(localStorage.getItem('sc_word_count')); } catch(err){} this._wfCountV = WF_COUNTS.includes(v) ? v : 3; } return this._wfCountV; }
   _wfFit(){
     const x = this._wfWord(); if(!x) return;
-    const dur = this.state.project.duration || Infinity, m = Math.max(0.3, Math.min(0.5, (x.end - x.start) / 2));
-    this._wf = { x, v0: Math.max(0, x.start - m), v1: Math.min(Math.max(dur, x.end), x.end + m) };
+    const ws = this._alignment.words, i = this.state.wordEdit, n = this._wfCount(), h = n >> 1, dur = this.state.project.duration || Infinity;
+    // a rest of 2 s or more ends the group, so the words never shrink to slivers
+    let lo = i, hi = i;
+    while(lo > 0 && i - lo < h && ws[lo].start - ws[lo - 1].end < 2) lo--;
+    while(hi < ws.length - 1 && hi - i < h && ws[hi + 1].start - ws[hi].end < 2) hi++;
+    const a = ws[lo].start, b = Math.max(ws[hi].end, x.end), m = n > 1 ? 0.3 : Math.max(0.3, Math.min(0.5, (b - a) / 2));
+    this._wf = { x, lo, hi, n, ws, v0: Math.max(0, a - m), v1: Math.min(Math.max(dur, b), b + m) };
   }
   // the view only moves when the frame gets within 200 ms of a side, and never mid-drag
   _wfKeepRoom(){
-    const f = this._wf, x = this._wfWord(); if(!x) return;
-    const dur = this.state.project.duration || Infinity;
-    if(!f || f.x !== x || (!this._wfDrag && (x.start < f.v0 || x.end > f.v1 || (f.v0 > 0 && x.start - f.v0 < 0.2) || (f.v1 < dur && f.v1 - x.end < 0.2)))) this._wfFit();
+    const x = this._wfWord(); if(!x) return;
+    const f = this._wf, i = this.state.wordEdit, dur = this.state.project.duration || Infinity;
+    if(this._wfDrag && f) return;
+    if(!f || f.ws !== this._alignment.words || f.n !== this._wfCount() || i < f.lo || i > f.hi
+      || (f.v0 > 0 && x.start - f.v0 < 0.2) || (f.v1 < dur && f.v1 - x.end < 0.2)) this._wfFit();
+    else f.x = x;
   }
   _wfPaint(){
     const x = this._wfWord();
-    if(!x){ if(this._wf){ this._wf = null; this._wfStop(); } return; }
-    if(this._wf && this._wf.x !== x) this._wfStop();
+    if(!x){ if(this._wf){ this._wf = null; this._wfLast = null; this._wfStop(); } return; }
+    if(this._wfLast !== x){ this._wfLast = x; this._wfStop(); }
     const box = document.querySelector('[data-wfbox]'); if(!box) return;
     this._wfKeepRoom();
     const f = this._wf, L = f.v1 - f.v0, pct = (t) => Math.max(0, Math.min(100, (t - f.v0) / L * 100)), q = (sel) => box.querySelector(sel);
@@ -9168,12 +9180,26 @@ class Component extends DCLogic {
     fr.style.left = pct(x.start) + '%'; fr.style.width = Math.max(0, pct(x.end) - pct(x.start)) + '%';
     q('[data-wf="l"]').style.left = pct(x.start) + '%'; q('[data-wf="r"]').style.left = pct(x.end) + '%';
     const lab = q('[data-wflab]'); lab.textContent = Math.round((x.end - x.start) * 1000) + ' ms'; lab.style.left = (pct(x.start) + pct(x.end)) / 2 + '%';
-    const ws = this._alignment.words, i = this.state.wordEdit;
-    [-1, 1].forEach(d => { const el = q('[data-wfnb="' + d + '"]'), w = ws[i + d], on = !!w && w.end > f.v0 && w.start < f.v1; el.style.display = on ? 'block' : 'none'; if(on){ el.textContent = w.word; el.style.left = pct(w.start) + '%'; el.style.width = Math.max(0, pct(w.end) - pct(w.start)) + '%'; } });
+    // every other word in view, as a block with its own start and stop
+    const hold = q('[data-wfwords]'), show = this._alignment.words.map((w, i) => ({ w, i })).filter(o => o.w !== x && o.w.end > f.v0 && o.w.start < f.v1);
+    while(hold.children.length > show.length) hold.lastChild.remove();
+    show.forEach((o, k) => {
+      let el = hold.children[k];
+      if(!el){ el = document.createElement('div'); el.title = 'Click to work on this word'; el.style.cssText = 'position:absolute;top:20px;bottom:0;box-sizing:border-box;cursor:pointer;background:rgba(255,255,255,.06);border-left:1px solid #D3C6D8;border-right:1px solid #D3C6D8;color:#F3EBF4;font-size:11px;font-weight:700;display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;overflow:hidden;white-space:nowrap;'; hold.appendChild(el); }
+      if(el.textContent !== o.w.word) el.textContent = o.w.word;
+      el.dataset.i = o.i; el.style.left = pct(o.w.start) + '%'; el.style.width = Math.max(0, pct(o.w.end) - pct(o.w.start)) + '%';
+    });
     if(!this._wfP) q('[data-wfph]').style.display = 'none';
     this._wfDraw(box.querySelector('canvas'));
     this._wfSource().catch(() => {});
   }
+  // the word being heard lights up in the picture while the playhead is on it
+  _wfLight(t){
+    const ws = (this._alignment && this._alignment.words) || [];
+    document.querySelectorAll('[data-wfw]').forEach(el => { const w = ws[+el.dataset.wfw], on = t != null && w && t >= w.start && t < w.end, v = on ? '0 0 18px #3DFFB0, 0 0 4px #3DFFB0' : ''; if(el._lit !== v){ el._lit = v; el.style.textShadow = v; } });
+  }
+  onWfWord = (e) => { const el = e.target.closest && e.target.closest('[data-i],[data-wfw]'); if(!el) return; const i = Number(el.dataset.i != null ? el.dataset.i : el.dataset.wfw); if(i === this.state.wordEdit) return; this._wtDraft = null; this.setState({ wordEdit: i, wordTimeNote: '' }); }
+  onWfCount = (e) => { this._wfCountV = Number(e.currentTarget.dataset.v) || 3; try { localStorage.setItem('sc_word_count', String(this._wfCountV)); } catch(err){} this._wfStop(true); this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 })); }
   _wfDraw(cv){
     if(!cv || !this._wf) return;
     const f = this._wf, r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = Math.round(r.width), H = Math.round(r.height); if(!W || !H) return;
@@ -9242,7 +9268,7 @@ class Component extends DCLogic {
     const step = () => {
       if(this._wfP !== p) return;
       const el = document.querySelector('[data-wfph]'), f = this._wf;
-      if(el && f){ const t = Math.max(a, Math.min(b, a + (ctx.currentTime - (ctx.outputLatency || 0) - p.t0) * rate)); p.at = t; el.style.display = 'block'; el.style.left = (t - f.v0) / (f.v1 - f.v0) * 100 + '%'; }
+      if(el && f){ const t = Math.max(a, Math.min(b, a + (ctx.currentTime - (ctx.outputLatency || 0) - p.t0) * rate)); p.at = t; this._wfLight(t); el.style.display = 'block'; el.style.left = (t - f.v0) / (f.v1 - f.v0) * 100 + '%'; }
       p.raf = requestAnimationFrame(step);
     };
     step();
@@ -9252,11 +9278,12 @@ class Component extends DCLogic {
     this._wfTok = null;
     const p = this._wfP; if(!p) return; this._wfP = null; cancelAnimationFrame(p.raf);
     try { p.node.onended = null; p.node.stop(); } catch(err){} try { p.node.disconnect(); p.g.disconnect(); } catch(err){}
+    this._wfLight(null);
     const el = document.querySelector('[data-wfph]'); if(el) el.style.display = 'none';
     if(!quiet) this.setState({ wfPlaying: null });
   }
-  _wfRate(){ if(this._wfRateV == null){ let v = 0; try { v = Number(localStorage.getItem('sc_word_speed')); } catch(err){} this._wfRateV = WF_SPEEDS.some(s => s.v === v) ? v : 0.25; } return this._wfRateV; }
-  onWfSpeed = (e) => { this._wfRateV = Number(e.currentTarget.dataset.v) || 0.25; try { localStorage.setItem('sc_word_speed', String(this._wfRateV)); } catch(err){} this._wfStop(true); this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 })); }
+  _wfRate(){ if(this._wfRateV == null){ let v = 0; try { v = Number(localStorage.getItem('sc_word_speed2')); } catch(err){} this._wfRateV = WF_SPEEDS.some(s => s.v === v) ? v : 0.75; } return this._wfRateV; }
+  onWfSpeed = (e) => { this._wfRateV = Number(e.currentTarget.dataset.v) || 0.75; try { localStorage.setItem('sc_word_speed2', String(this._wfRateV)); } catch(err){} this._wfStop(true); this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 })); }
   onWfSrc = () => { this._wfStop(true); this.setState(st => ({ wfPlaying: null, wfSrc: st.wfSrc === 'song' ? 'vocal' : 'song' })); }
   // drag the frame = move the word; drag a side = resize it
   onWfDown = (e) => {
@@ -9304,6 +9331,16 @@ class Component extends DCLogic {
     if(i == null || !ws[n]) return;
     this._wtDraft = null; this.setState({ wordEdit: n, wordTimeNote: '' });
   }
+  _wfWordVals(ws, i, w){
+    if(!w || !this._wfWord()) return { wfWords: [], wfCounts: [], wordPrev: '', wordNext: '' };
+    this._wfKeepRoom();
+    const f = this._wf, k = f.hi - f.lo + 1, size = k > 5 ? 24 : k > 3 ? 28 : k > 1 ? 36 : 44, seg = (on) => 'cursor:pointer;border:none;padding:5px 9px;font-size:11px;font-weight:800;font-family:\'JetBrains Mono\',monospace;' + (on ? 'background:#B77DFF;color:#130F17;' : 'background:var(--panel2);color:var(--soft);');
+    return {
+      wfWords: ws.slice(f.lo, f.hi + 1).map((q, j) => ({ i: f.lo + j, word: q.word, title: f.lo + j === i ? 'The word in the frame' : 'Work on this word', style: 'cursor:pointer;padding:0 2px;border-bottom:3px solid ' + (f.lo + j === i ? '#B77DFF' : 'transparent') + ';font-size:' + size + 'px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:' + (f.lo + j === i ? '#FFFFFF' : '#8E8296') + ';' })),
+      wfCounts: WF_COUNTS.map(v => ({ v, label: String(v), style: seg(v === this._wfCount()) })),
+      wordPrev: ws[i-1] ? '\u2039' : '', wordNext: ws[i+1] ? '\u203a' : '',
+    };
+  }
   _txVals(){
     const page = this.state.lyrPage || 0, al = this._alignment, ws = (al && al.words) || [], i = this.state.wordEdit, w = i != null ? ws[i] : null;
     const sh = al ? shakyWords(al).length : 0;
@@ -9323,11 +9360,11 @@ class Component extends DCLogic {
       txEmptyNote: this.state.txBusy ? 'Working on it\u2026 the prep service is running.' : 'No word timing yet. It fills in after the prep runs (\u2726 Prep in Tab 1 step 2) and you save the lyric sheet.',
       wordOn: !!w, wordText: w ? w.word : '', 
       wordShaky: !!(w && w.conf != null && w.conf < SHAKY_CONF && !w.approved), wordConf: w && w.conf != null ? 'confidence ' + Math.round(w.conf * 100) + '%' : '',
-      wordPrev: w && ws[i-1] ? '\u2039 ' + ws[i-1].word : '', wordNext: w && ws[i+1] ? ws[i+1].word + ' \u203a' : '',
+      ...this._wfWordVals(ws, i, w),
       wfSpeeds: WF_SPEEDS.map(s => ({ v: s.v, label: s.label, style: 'cursor:pointer;border:none;padding:5px 8px;font-size:11px;font-weight:800;font-family:\'JetBrains Mono\',monospace;' + (s.v === this._wfRate() ? 'background:#B77DFF;color:#130F17;' : 'background:var(--panel2);color:var(--soft);') })),
-      wfPlayWord: this.state.wfPlaying === 'word' ? '\u25a0 Stop' : '\u25b6 Play word', wfPlayView: this.state.wfPlaying === 'view' ? '\u25a0 Stop' : '\u25b6 Play all shown',
+      wfPlayWord: this.state.wfPlaying === 'word' ? '\u25a0 Stop' : '\u25b6 This word', wfPlayView: this.state.wfPlaying === 'view' ? '\u25a0 Stop' : '\u25b6 Play ' + (this._wfCount() > 1 ? 'all words' : 'all shown'),
       wfHasVocal: !!w && !!this._wfStemId(), wfSrcLabel: this.state.wfSrc === 'song' ? '\u266b Full song' : '\u266a Vocal only',
-      onWfDown: this.onWfDown, onWfSpeed: this.onWfSpeed, onWfSrc: this.onWfSrc, onWordAutoFrame: this.onWordAutoFrame, onWordStep: this.onWordStep,
+      onWfWord: this.onWfWord, onWfCount: this.onWfCount, onWfDown: this.onWfDown, onWfSpeed: this.onWfSpeed, onWfSrc: this.onWfSrc, onWordAutoFrame: this.onWordAutoFrame, onWordStep: this.onWordStep,
       onLyrPage: this.onLyrPage, onWordPick: this.onWordPick, onWordClose: this.onWordClose, onWordPlay: this.onWordPlay, onWordApprove: this.onWordApprove, onNudgeDown: this.onNudgeDown,
     };
   }
