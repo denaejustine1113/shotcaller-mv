@@ -1,5 +1,5 @@
 // Lyric Transcription page: words under the sheet's headers, shaky words red, word popup
-// (play, nudge sooner / later with click = 1 ms and hold = half real time, approve),
+// (typed times, 10 ms edge nudges, approve; the frame + slow playback are in wordframe.js),
 // close guard while shaky words remain, Beat 1 rule, and pass 2 on lyric save (mocked).
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 const path = require('path');
@@ -36,31 +36,31 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   // popup for the shaky word
   await pg.locator('button[data-i="8"][title*="→"]').click(); await pg.waitForTimeout(300);
   const wtS = pg.locator('input[data-wtime="start"]'), wtE = pg.locator('input[data-wtime="end"]');
-  const pv = await Promise.all([wtS.inputValue(), wtE.inputValue(), pg.locator('[data-wdur]').innerText()]);
+  const pv = await Promise.all([wtS.inputValue(), wtE.inputValue(), pg.locator('[data-wflab]').innerText()]);
   check('popup shows start / end boxes + duration', pv[0] === '00:41:700' && pv[1] === '00:42:200' && /500 ms/.test(pv[2]), pv);
   await pg.screenshot({ path: shot('sc-tx-popup.png') });
-  const later = pg.locator('button:has-text("Nudge later")'), sooner = pg.locator('button:has-text("Nudge sooner")');
-  await later.click(); await pg.waitForTimeout(150);
+  // nudges: 10 ms a click, on one edge of the word (Denae 2026-12-23)
+  const nudge = (edge, dir) => pg.locator('button[data-edge="' + edge + '"][data-dir="' + dir + '"]');
+  await nudge('end', -1).click(); await pg.waitForTimeout(150);
   let w = await pg.evaluate(() => __inst._alignment.words[8]);
-  check('click = 1 ms later, whole word moves', w.start === 41.701 && w.end === 42.201, w);
-  await sooner.click(); await sooner.click(); await pg.waitForTimeout(150);
+  check('end nudge = 10 ms shorter, start stays', w.start === 41.7 && w.end === 42.19, w);
+  await nudge('start', 1).click(); await nudge('start', 1).click(); await nudge('start', -1).click(); await pg.waitForTimeout(150);
   w = await pg.evaluate(() => __inst._alignment.words[8]);
-  check('two clicks = 2 ms sooner', w.start === 41.699 && w.end === 42.199, w);
-  // hold for ~1.35 s on "tonight" (room to move) → 350 ms pause then ~500 ms at half speed
+  check('start nudges move only the start', w.start === 41.71 && w.end === 42.19, w);
+  // hold ~1.35 s on the end of "tonight" (room to grow) → first step, 350 ms pause, then 10 steps a second
   await pg.locator('button[data-i="4"][title*="→"]').click(); await pg.waitForTimeout(200);
-  const bb = await later.boundingBox();
+  const bb = await nudge('end', 1).boundingBox();
   await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.down(); await pg.waitForTimeout(1350); await pg.mouse.up(); await pg.waitForTimeout(100);
   w = await pg.evaluate(() => __inst._alignment.words[4]);
-  const moved = Math.round((w.start - 10.4) * 1000);
-  check('hold nudges at half real time (~500 ms for 1 s held)', moved > 380 && moved < 560 && Math.round((w.end - w.start) * 1000) === 800, { moved, w });
+  const grown = Math.round((w.end - 11.2) * 1000);
+  check('hold keeps nudging in 10 ms steps', grown >= 80 && grown <= 140 && grown % 10 === 0 && w.start === 10.4, { grown, w });
   await pg.locator('button[data-i="8"][title*="→"]').click(); await pg.waitForTimeout(200);
   // neighbours never move; a nudge stops 1 ms short of the next word
-  for(let k = 0; k < 3; k++){ await later.click(); }
+  for(let k = 0; k < 13; k++) await nudge('end', 1).click();
   const nb = await pg.evaluate(() => [__inst._alignment.words[7], __inst._alignment.words[9]]);
   check('neighbours untouched', nb[0].start === 41 && nb[0].end === 41.6 && nb[1].start === 42.3 && nb[1].end === 43, nb);
-  await pg.evaluate(() => { for(let k = 0; k < 400; k++) __inst._nudgeWord(8, 5); });
   w = await pg.evaluate(() => __inst._alignment.words[8]);
-  check('stops 1 ms before the next word', w.end === 42.299, w);
+  check('stops 1 ms before the next word', w.end === 42.299 && /starts there/.test(await pg.locator('[data-wtnote]').innerText()), w);
   check('nudged word no longer red', !/255, 51, 102/.test(await pg.locator('button[data-i="8"][title*="→"]').getAttribute('style')), null);
 
   // start / end boxes resize THIS word only (Denae 2026-12-17)
@@ -72,7 +72,7 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   await typeTime(wtS, '0012100');
   w = await pg.evaluate(() => __inst._alignment.words.slice(4, 7));
   check('typed start moves only the start', w[1].start === 12.1 && w[1].end === 12.5 && w[2].start === 12.55 && w[2].end === 12.9, w);
-  check('duration follows', /400 ms/.test(await pg.locator('[data-wdur]').innerText()) && await wtS.inputValue() === '00:12:100', await pg.locator('[data-wdur]').innerText());
+  check('duration follows', /400 ms/.test(await pg.locator('[data-wflab]').innerText()) && await wtS.inputValue() === '00:12:100', await pg.locator('[data-wflab]').innerText());
   await typeTime(wtE, '0012450');
   w = await pg.evaluate(() => __inst._alignment.words[5]);
   check('typed end shrinks the back end', w.start === 12.1 && w.end === 12.45, w);
