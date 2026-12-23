@@ -200,6 +200,8 @@ function fmtDurPad(t){ t = Math.max(0, t||0); const whole = Math.floor(t); const
 // ({ segments[].words }). All become { words:[{ word, start, end, conf }] }; words the
 // aligner could not time are counted in `untimed` instead of vanishing silently.
 const SHAKY_CONF = 0.5;
+// what the "sections" portion of the 💾 Save popup holds
+const SECTION_KEYS = ['macro', 'macroMerges', 'macroSaved', 'macrosComplete', 'lyricGroups', 'lyricSpans', 'lyricBoundsSet'];
 const NUDGE_MS = 10;   // word editor: one nudge click
 const WF_SPEEDS = [{ v: 0.25, label: '\u00bc\u00d7' }, { v: 0.5, label: '\u00bd\u00d7' }, { v: 0.75, label: '\u00be\u00d7' }, { v: 1, label: '1\u00d7' }];
 const WF_COUNTS = [1, 3, 5, 7];   // word editor: words shown and played together
@@ -3584,16 +3586,19 @@ class Component extends DCLogic {
     const t = this._mainTab();
     const cards = this._cardsOfTab(t);
     if(!cards.length){ alert('This list has no cards to export.'); return; }
-    const p = this.state.project;
-    const payload = { kind: 'shotcaller.cards', v: 1, savedAt: new Date().toISOString(),
-      song: p.meta.song || p.meta.name || '', artist: p.meta.artist || '',
-      duration: p.duration || 0, bpm: p.bpm || null, listName: (t && t.name) || 'Tab A',
-      cards: cards.map(c => ({ start: c.start, end: c.end, kind: c.kind, title: c.title || '',
-        lyrics: c.lyrics || '', moodNotes: c.moodNotes || '', shotType: c.shotType || '',
-        movement: c.movement || '', w0: c.w0 == null ? null : c.w0, w1: c.w1 == null ? null : c.w1 })) };
+    const payload = this._cardPack(t);
     const base = (payload.song || 'shot-cards').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-');
     this._saveFile(base + '.cards.json', JSON.stringify(payload, null, 2));
     this.logEvent('export_cards');
+  }
+  _cardPack(t){
+    const p = this.state.project;
+    return { kind: 'shotcaller.cards', v: 1, savedAt: new Date().toISOString(),
+      song: p.meta.song || p.meta.name || '', artist: p.meta.artist || '',
+      duration: p.duration || 0, bpm: p.bpm || null, listName: (t && t.name) || 'Tab A',
+      cards: this._cardsOfTab(t).map(c => ({ start: c.start, end: c.end, kind: c.kind, title: c.title || '',
+        lyrics: c.lyrics || '', moodNotes: c.moodNotes || '', shotType: c.shotType || '',
+        movement: c.movement || '', w0: c.w0 == null ? null : c.w0, w1: c.w1 == null ? null : c.w1 })) };
   }
   // times like 1:14.480 · 0:01.5 · 74.48 — returns seconds
   _parseTimeToken(s){
@@ -10671,6 +10676,114 @@ Return ONLY a JSON array like:
     }
     return proj;
   }
+  // ---------- 💾 Save popup (Denae, 2026-12-23): tick portions, or save the whole project ----------
+  // Word timing leaves in the shape tools/prep writes prep.json: version, song, stems,
+  // words { word, start, end, score }, meta, formatted_text, grid. A word fixed by hand also
+  // carries approved / edited / est (extra keys the prep doesn't have), so it reloads green.
+  _prepBundle(){
+    const al = this._alignment; if(!al || !al.words || !al.words.length) return null;
+    const p = this.state.project, lyr = (p.meta.lyrics || '').trim() || al.formatted_text || '', m = al.meta || {};
+    const words = al.words.map(w => ({ word: w.word, start: round3(w.start), end: round3(w.end), score: w.conf == null ? null : w.conf,
+      ...(w.approved ? { approved: true } : {}), ...(w.edited ? { edited: true } : {}), ...(w.est ? { est: w.est } : {}) }));
+    const grid = this._prepGrid();
+    return { version: 1, song: p.audioName || al.song || '', stems: al.stems || {}, words,
+      meta: { ...m, model: m.model || 'unknown', mode: m.mode || 'align', source: m.source || p.audioName || '', tool: m.tool || 'shotcaller' },
+      ...(lyr ? { formatted_text: lyr } : {}), ...(grid ? { grid } : {}) };
+  }
+  // the prep's own grid while the app still uses it; else the app's BPM / Beat 1 / time
+  // signature written out the same way (canonical_grid in prep.py)
+  _prepGrid(){
+    const p = this.state.project, bpm = p.bpm, off = round3(p.beatOffset || 0), sig = p.timeSig || '4/4', g = this._alignment && this._alignment.grid;
+    if(!bpm) return null;
+    if(g && g.bpm && Math.abs(g.bpm - bpm) < 0.05 && Math.abs((g.beat_offset || 0) - off) < 0.01 && (g.time_sig || sig) === sig) return g;
+    const T = 60 / bpm, n = this._beatsPerBar(), dur = p.duration || 0, den = Number(sig.split('/')[1]) || 4, num = Number(sig.split('/')[0]) || n;
+    const beats = [], downs = [], detail = [];
+    for(let k = -Math.floor(off / T + 1e-6); off + k * T <= dur + 1e-6; k++){
+      const t = Math.max(0, round3(off + k * T)), pos = ((k % n) + n) % n;
+      beats.push(t); if(k >= 0 && pos === 0) downs.push(t);
+      detail.push({ time: t, bar_index: k < 0 ? -1 : Math.floor(k / n), beat_in_bar: pos + 1, type: k >= 0 && pos === 0 ? 'downbeat' : 'beat' });
+    }
+    return { bpm: Math.round(bpm * 100) / 100, beats, downbeats: downs, beat_offset: off, time_sig: sig, sections: (g && g.sections) || [], tool: 'shotcaller', engine_used: 'shotcaller',
+      global_bpm: Math.round(bpm * 100) / 100, tempo_mode: 'constant', primary_time_signature: sig, pickup_offset_seconds: off, pickup_beats: beats.filter(t => t < off - T / 4).length,
+      meter_segments: downs.length > 1 ? [{ start_time: downs[0], end_time: downs[downs.length - 1], start_bar: 0, end_bar: downs.length - 1, numerator: num, denominator: den, sub_beat_grouping: null }] : [],
+      beats_detail: detail, duration_seconds: dur ? round3(dur) : null };
+  }
+  _saveParts(){
+    const p = this.state.project, al = this._alignment, nW = al && al.words ? al.words.length : 0, ok = nW ? al.words.filter(w => w.approved).length : 0;
+    const lists = this._tabs().map(t => ({ t, n: this._cardsOfTab(t).length })).filter(x => x.n), nC = lists.reduce((s, x) => s + x.n, 0);
+    const lines = (p.meta.lyrics || '').split('\n').filter(l => l.trim()).length, nMi = (p.lyricGroups || []).length, nMa = (p.macro || []).length, stems = (p.stemNames || []).filter(id => STEM_DEF[id]);
+    const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    return [
+      { id: 'timing', name: '⏱ Word timings', n: nW, info: pl(nW, 'word') + ' · ' + ok + ' green', file: '.prep.json — same format as the auto prep file' },
+      { id: 'lyrics', name: '♪ Lyrics', n: lines, info: pl(lines, 'line'), file: '.txt' },
+      { id: 'sections', name: '▤ Micro + macro sections', n: nMi + nMa, info: nMi + ' micro · ' + nMa + ' macro', file: '.sections.json' },
+      { id: 'cards', name: '▦ Shot cards', n: nC, info: pl(nC, 'card') + (lists.length > 1 ? ' in ' + lists.length + ' lists' : ''), file: '.cards.json' },
+      { id: 'audio', name: '♫ Song audio', n: this.state.hasAudio ? 1 : 0, info: p.audioName || 'audio', file: 'the file you uploaded' },
+      { id: 'stems', name: '◉ Stems', n: stems.length, info: pl(stems.length, 'stem'), file: '.wav files' },
+    ];
+  }
+  onSaveOpen = () => {
+    let pick = {}; try { pick = JSON.parse(localStorage.getItem('sc_save_parts') || '{}') || {}; } catch(err){}
+    this.setState({ savePop: { pick, busy: false } });
+  }
+  onSaveClose = () => this.setState({ savePop: null });
+  _setSavePick(fn){ this.setState(st => { if(!st.savePop) return {}; const pick = fn({ ...st.savePop.pick }); try { localStorage.setItem('sc_save_parts', JSON.stringify(pick)); } catch(err){} return { savePop: { ...st.savePop, pick } }; }); }
+  onSavePick = (e) => { const id = e.currentTarget.dataset.id, part = this._saveParts().find(x => x.id === id); if(!part || !part.n) return; this._setSavePick(k => ({ ...k, [id]: !k[id] })); }
+  onSavePickAll = () => { const av = this._saveParts().filter(x => x.n), all = av.every(x => ((this.state.savePop || {}).pick || {})[x.id]); this._setSavePick(k => { av.forEach(x => { k[x.id] = !all; }); return k; }); }
+  onSaveWhole = async () => { this.setState({ savePop: null }); await this.onSaveProject(); }
+  // one portion → that file on its own; several → one .zip
+  onSaveChecked = async () => {
+    const sp = this.state.savePop; if(!sp || sp.busy) return;
+    const want = this._saveParts().filter(x => x.n && sp.pick[x.id]).map(x => x.id); if(!want.length) return;
+    if(want.includes('cards') && !this._allowExport()){ this.setState({ savePop: null }); return; }
+    this.logEvent('save_parts');
+    this.setState({ savePop: { ...sp, busy: true } });
+    const p = this.state.project, clean = (x) => String(x || '').replace(/[^\p{L}\p{N}_\- ]+/gu, '').trim().replace(/\s+/g, '-');
+    const base = clean(p.meta.song || p.meta.name) || clean(String(p.audioName || '').replace(/\.[a-z0-9]+$/i, '')) || 'song';
+    const files = [], missing = [], json = (name, o, ind) => files.push({ name, data: new Blob([JSON.stringify(o, null, ind)], { type: 'application/json' }) });
+    try {
+      for(const id of want){
+        if(id === 'timing') json(base + '.prep.json', this._prepBundle(), 1);
+        if(id === 'lyrics') files.push({ name: base + '.lyrics.txt', data: new Blob([p.meta.lyrics], { type: 'text/plain' }) });
+        if(id === 'sections') json(base + '.sections.json', { kind: 'shotcaller.sections', v: 1, savedAt: new Date().toISOString(), song: p.meta.song || p.meta.name || '', duration: p.duration || 0,
+          ...Object.fromEntries(SECTION_KEYS.map(k => [k, p[k]])) }, 2);
+        if(id === 'cards') this._tabs().filter(t => this._cardsOfTab(t).length).forEach((t, i, all) => json(base + (all.length > 1 ? '.' + (i + 1) + '-' + (clean(t.name) || 'list') : '') + '.cards.json', this._cardPack(t), 2));
+        if(id === 'audio'){ const b = await idbGet('current'); if(b) files.push({ name: p.audioName && /\.[a-z0-9]+$/i.test(p.audioName) ? p.audioName : base + '.' + ((/wav/.test(b.type) && 'wav') || 'mp3'), data: b }); else missing.push('the song audio'); }
+        if(id === 'stems') for(const sid of (p.stemNames || []).filter(x => STEM_DEF[x])){ const b = await idbGet('stem_' + sid); if(b) files.push({ name: 'stems/' + sid + '.wav', data: b }); else missing.push(STEM_DEF[sid].name); }
+      }
+      if(!files.length) throw new Error('nothing found in this browser to save');
+      let out = files[0], r;
+      if(files.length > 1) out = { name: base + '.zip', data: makeZip(await Promise.all(files.map(async f => ({ name: f.name, data: new Uint8Array(await f.data.arrayBuffer()) })))) };
+      r = await this._saveFile(out.name.split('/').pop(), out.data);
+      this.setState({ savePop: null, ...(r === 'saved' ? { measureWarn: (missing.length ? '⚠ ' : '') + 'Saved ' + out.name.split('/').pop() + (files.length > 1 ? ' (' + files.length + ' files)' : '') + '.' + (missing.length ? ' Not found in this browser, so not saved: ' + missing.join(', ') + '.' : '') } : {}) });
+    } catch(err){ this.setState({ savePop: null, measureWarn: '⚠ Couldn’t save: ' + ((err && err.message) || err) }); }
+  }
+  _saveVals(){
+    const sp = this.state.savePop; if(!sp) return { saveOpen: false, saveParts: [] };
+    const parts = this._saveParts(), av = parts.filter(x => x.n), n = av.filter(x => sp.pick[x.id]).length, all = av.length > 0 && n === av.length;
+    const box = (on) => 'flex:none;width:18px;height:18px;box-sizing:border-box;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;border:1px solid ' + (on ? '#3DFFB0' : '#AA9DB0') + ';background:' + (on ? '#3DFFB0' : 'transparent') + ';color:#0F0C14;';
+    return { saveOpen: true, saveBoxAll: box(all), saveTickAll: all ? '✓' : '', saveNone: !av.length,
+      saveParts: parts.map(x => { const on = !!(x.n && sp.pick[x.id]); return { id: x.id, name: x.name, info: x.n ? x.info : 'nothing here yet', file: x.file, tick: on ? '✓' : '', box: box(on), on: on ? 'true' : 'false',
+        style: 'cursor:' + (x.n ? 'pointer' : 'default') + ';opacity:' + (x.n ? 1 : 0.45) + ';width:100%;text-align:left;display:flex;align-items:center;gap:11px;border:1px solid ' + (on ? '#3DFFB0' : 'var(--line)') + ';background:' + (on ? 'rgba(61,255,176,.08)' : 'var(--panel2)') + ';color:var(--txt);border-radius:9px;padding:9px 12px;' }; }),
+      saveGoLabel: sp.busy ? 'Saving…' : 'Save checked' + (n ? ' (' + n + ')' : ''),
+      saveGoStyle: 'cursor:' + (n ? 'pointer' : 'default') + ';opacity:' + (n ? 1 : 0.45) + ';flex:1;background:#3DFFB0;color:#0F0C14;border:1px solid #3DFFB0;border-radius:9px;padding:10px 14px;font-size:13px;font-weight:800;' };
+  }
+  // 📂 Open saved project also takes the single portions the popup saves
+  async _openPart(d, name){
+    const words = Array.isArray(d.words) || Array.isArray(d.word_segments) || (Array.isArray(d.segments) && d.segments.some(x => x && Array.isArray(x.words)));
+    if(words){
+      const cur = this._alignment && this._alignment.words ? this._alignment.words.length : 0;
+      if(cur && !await this._ask('Load the word timings in "' + name + '"? They replace the ' + cur + ' word timings on screen. Everything else stays.')) return true;
+      await this._loadAlignmentData(d, 'file'); return true;
+    }
+    if(d.kind === 'shotcaller.sections'){
+      if(!await this._ask('Load the sections in "' + name + '"? They replace the micro and macro sections on screen. Everything else stays, and Undo brings the old ones back.')) return true;
+      this.updateProject(p => { const q = { ...p }; SECTION_KEYS.forEach(k => { if(d[k] !== undefined) q[k] = d[k]; }); return q; }, () => { this._draw(); this.setState({ measureWarn: 'Sections loaded.' }); });
+      return true;
+    }
+    if(d.kind === 'shotcaller.cards'){ await this.onImportCards({ target: { files: [new File([JSON.stringify(d)], name)], value: '' } }); return true; }
+    return false;
+  }
   // ---------- project file save / open (.mvp.json — works at ANY progress level) ----------
   onSaveProject = async () => {
     this.logEvent('save_project_file');
@@ -10700,6 +10813,7 @@ Return ONLY a JSON array like:
     rd.onload = async () => {
       let payload = null;
       try { payload = JSON.parse(rd.result); } catch(err){}
+      if(payload && payload.magic !== 'mvp-project' && await this._openPart(payload, file.name)) return;
       if(!payload || payload.magic !== 'mvp-project' || !payload.project){ alert('Not a valid project file — expected a .mvp.json saved by this tool.'); return; }
       if(!await this._ask('Open "' + file.name + '"? This replaces the project currently on screen (it is backed up to memory first).')) return;
       this.logEvent('open_project_file');
@@ -12168,6 +12282,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // sections list
       sectionCount: sections.length, noSections: sections.length===0, sectionRows, cardGroups,
       onSectionField: this.onSectionField, onMouthAnswer: this.onMouthAnswer, onMouthSet: this.onMouthSet, onIdentifyMouth: this.onIdentifyMouth, onMouthAll: this.onMouthAll, onToggleCardJ: this.onToggleCardJ, onToggleCardL: this.onToggleCardL, onSplitKey: this.onSplitKey, onRowDraft: this.onRowDraft, onApplyRow: this.onApplyRow, onDeleteSection: this.onDeleteSection, onSeekSection: this.onSeekSection,
+      ...this._saveVals(), onSaveOpen: this.onSaveOpen, onSaveClose: this.onSaveClose, onSavePick: this.onSavePick, onSavePickAll: this.onSavePickAll, onSaveWhole: this.onSaveWhole, onSaveChecked: this.onSaveChecked,
       onSaveProject: this.onSaveProject, onOpenProject: this.onOpenProject,
       onSelectCardBar: this.onSelectCardBar, onDeleteSelected: this.onDeleteSelected, onUnlockSelected: this.onUnlockSelected,
       showCardFilter: (this.state.view === 'shots' || this.state.view === 'cut' || this.state.view === 'phase4') && ((p.cardTabs||[]).length > 1 || sections.length > 0),
