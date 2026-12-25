@@ -762,7 +762,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
             <sc-if value="{{ su2 }}" hint-placeholder-val="{{ false }}">
               <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): stems, word timing against your lyric sheet (or a transcription when there is none), and the beat grid" style="{{ prepStyle }}">{{ prepBtnShort }}</button></sc-if>
-              <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label></sc-if>
+              <sc-if value="{{ stemPickOn }}" hint-placeholder-val="{{ false }}"><label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple="multiple" sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label></sc-if>
               <button sc-camel-on-click="{{ onOpenLocalPrep }}" title="Auto prep: word timing and stems from a free script on your own computer" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;">{{ lpSetupLabel }}</button>
               <sc-if value="{{ hasDockNote }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onDockNotice }}" title="{{ dockNoteTitle }}" style="{{ dockNoteStyle }}">{{ dockNote }}</button></sc-if>
               <sc-if value="{{ hasStems }}" hint-placeholder-val="{{ false }}">
@@ -870,7 +870,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
           </sc-if>
           <div style="flex:1;min-width:12px;"></div>
-          <sc-if value="{{ t2Align }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignSectionsToLyrics }}" title="Lyrics changed? Re-pair the micro sections with the lyric sheet in order — section spans stay put" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #6E8BFF;color:#B3C1FF;">↻ Align sections to lyrics</button></sc-if>
+          <sc-if value="{{ t2Align }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignSectionsToLyrics }}" title="Lyrics changed? Re-pair the micro sections with the lyric sheet — with word timing they also go to their first word → last word" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #6E8BFF;color:#B3C1FF;">↻ Align sections to lyrics</button></sc-if>
           <sc-if value="{{ t2AlignMacro }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignMacrosToLyrics }}" title="Re-pair the macro sections with the micro sections in order — each takes its micro section's name; times stay put" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #FFC24D;color:#FFE2A6;">↻ Align sections to lyrics</button></sc-if>
           <sc-if value="{{ startOverOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onStartOver }}" title="{{ startOverTitle }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #FF5C7A;color:#FF5C7A;">⟲ Start Over</button></sc-if>
           <sc-if value="{{ t2MicroChk }}" hint-placeholder-val="{{ false }}"><button data-send="micro" sc-camel-on-click="{{ onCardsFromLyricSections }}" title="Send your micro (vocal) sections to a shot card list, as they are or divided into shorter shots" style="flex:none;cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;">→ Send micro sections to shot cards</button></sc-if>
@@ -879,7 +879,15 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           
           
           
-        </div><div style="box-sizing: border-box; display: flex; gap: 2px; justify-content: flex-end; align-items: normal; position: static"></div><div style="display:flex;align-items:stretch;gap:0;">
+        </div><div style="box-sizing: border-box; display: flex; gap: 2px; justify-content: flex-end; align-items: normal; position: static"></div>
+        <sc-if value="{{ stemsWait }}" hint-placeholder-val="{{ false }}">
+          <div data-stemsbar="1" style="display:flex;align-items:center;gap:10px;margin:0 0 6px;padding:6px 10px;border:1px solid #3DFFB0;border-radius:9px;background:rgba(61,255,176,.08);">
+            <span style="flex:1 1 auto;min-width:0;font-size:12px;line-height:1.4;color:var(--txt);overflow-wrap:anywhere;">{{ stemsWaitText }}</span>
+            <label style="flex:none;cursor:pointer;border-radius:7px;padding:6px 11px;font-size:11.5px;font-weight:800;white-space:nowrap;background:#3DFFB0;color:#0F0C14;">＋ Show stems<input type="file" accept="audio/*,.wav" multiple="multiple" sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label>
+            <button sc-camel-on-click="{{ onStemsBarClose }}" title="Hide this for now" style="flex:none;cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;width:24px;height:24px;font-size:11px;">✕</button>
+          </div>
+        </sc-if>
+        <div style="display:flex;align-items:stretch;gap:0;">
         <sc-if value="{{ hasStemStrip }}" hint-placeholder-val="{{ false }}">
           <div style="flex:none;width:64px;margin-right:4px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px 0 0 12px;background:#0E0B12;">
             <div style="height:21px;flex:none;"></div>
