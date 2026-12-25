@@ -44,8 +44,8 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   console.log('pieces', JSON.stringify(kids));
   check('3 pieces', kids.length === 3, kids.length);
   check('each within the 5 s max', kids.every(k => k.b - k.a <= 5.0005), kids);
-  check('cuts on the beat', kids.every(k => Math.abs(k.a * 2 - Math.round(k.a * 2)) < 1e-6), kids);
-  check('no cut inside a word', kids.slice(1).every(k => !words.some(w => k.a > w.start + 0.03 && k.a < w.end - 0.03)), kids);
+  // between words comes first now (Denae, 2026-12-25); the beat only decides where in that space
+  check('no cut inside a word', kids.slice(1).every(k => !words.some(w => k.a > w.start + 0.001 && k.a < w.end - 0.001)), kids);
   check('gapless, same span', kids[0].a === 10 && kids[2].b === 24 && kids[0].b === kids[1].a && kids[1].b === kids[2].a, kids);
   check('lyrics divided by word timing', kids.map(k => k.l.replace(/\n/g, ' ')).join('|') === 'one two three|four|five six', kids.map(k => k.l));
   check('pieces locked', kids.every(k => k.k), null);
