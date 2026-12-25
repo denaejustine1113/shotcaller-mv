@@ -4914,6 +4914,7 @@ class Component extends DCLogic {
     const n = this._syncMicroToWords(fill || first);
     this._followNote = n ? ' ' + n + ' micro section' + (n === 1 ? '' : 's') + ' moved onto the word timing (first word \u2192 last word).' + this._untimedEdges(this._wordBlockSpans()) : '';
     if(n) this.setState({ measureWarn: this._followNote.trim() });
+    else if((this.state.project.macro || []).length && !this.state.project.macro.some(m => m.auto)) this._relayMacros();   // laid out by the old rules
     return n;
   }
   _forgetAlignment(){
@@ -8440,18 +8441,14 @@ this.setState({ stemsBarOff: false });
       });
     });
     if(!cards.length){ this.setState({ measureWarn: '⚠ No micro sections to copy.' }); return; }
-    // no card hangs over a macro line: fix any line that cuts through sung words, then fit
-    // the cards inside their macro sections
-    const fit = this._fitMacroLines(this.state.project.macro || []);
-    if(fit.moved) this.updateProject(p => ({ ...p, macro: fit.macro }));
-    const fitted = this._fitCardsToMacro(cards, fit.macro);
+    const fitted = this._fitCardsToMacro(cards, this.state.project.macro || []);   // macro lines never move for a card
     this.logEvent('cards_from_lyric_sections');
-    const notes = [nSplit ? nSplit + ' section' + (nSplit === 1 ? '' : 's') + ' split' : '', fit.moved ? fit.moved + ' macro line' + (fit.moved === 1 ? '' : 's') + ' moved off sung words' : ''].filter(Boolean).join(' · ');
+    const notes = [nSplit ? nSplit + ' section' + (nSplit === 1 ? '' : 's') + ' split' : ''].filter(Boolean).join(' · ');
     this._deliverCards(dest, fitted, notes);
   }
   // Cards made from micro sections stay inside one macro section each. A card with no sung
   // words (micro Intro / Outro / a word-less bit) is trimmed at the macro line it crosses;
-  // a sung card never crosses one once _fitMacroLines has run. A gap shorter than a bar
+  // a sung card keeps its words even where they run past a line (macros are whole bars). A gap shorter than a bar
   // left at a macro line is closed: the card before reaches the line, the card after
   // starts on it, so the audio between them still belongs to a card.
   _fitCardsToMacro(cards, macro){
@@ -8655,7 +8652,7 @@ this.setState({ stemsBarOff: false });
     const changed = free.filter(m => pairs[m.id] && this._cleanSecName(pairs[m.id].name || '') !== m.label).length;
     if(changed && !await this._ask('Rename ' + changed + ' macro section' + (changed === 1 ? '' : 's') + ' to match the micro sections, in order? Times stay where they are.')) return;
     this.logEvent('align_macros_to_lyrics');
-    this.updateProject(pr => ({ ...pr, macro: this._nameMacrosFromLyrics((pr.macro || []).map(m => pairs[m.id] ? { ...m, microId: pairs[m.id].id, label: this._cleanSecName(pairs[m.id].name || '') } : m)) }), () => {
+    this.updateProject(pr => ({ ...pr, macro: this._nameMacrosFromLyrics((pr.macro || []).map(m => pairs[m.id] ? { ...m, microId: pairs[m.id].id, auto: m.auto || 'hand', label: this._cleanSecName(pairs[m.id].name || '') } : m)) }), () => {
       this._draw();
       const extra = free.length - gs.length;
       this.setState({ measureWarn: '\u21bb Aligned ' + Math.min(free.length, gs.length) + ' macro section' + (Math.min(free.length, gs.length) === 1 ? '' : 's') + ' to the micro sections' +
@@ -10155,111 +10152,89 @@ this.setState({ stemsBarOff: false });
     if((st.wfStep || 1) !== 2) return;
     if(!(p.lyricGroups || []).length){ if(!this._microFromWords(true)) return; }
     if((((st.subStepT || {})[2]) || 1) === 3 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
+    else if((((st.subStepT || {})[2]) || 1) >= 3 && !st.mbMode) this._relayMacros();
   }
   onMacrosFromLyricSections = async () => {
-    const allGs = this._lyricGroups().filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null));   // trailing cards and detached bits belong to the macro of the header above them
+    const allGs = this._macroSources();
     const pickedL = this._checkedIn(allGs);
     const gs = pickedL.length ? allGs.filter(g => pickedL.includes(g.id)) : allGs;
     if(!gs.length){ alert('Set some lyrical boundaries first.'); return; }
     if((this.state.project.macro||[]).length && !await this._ask('Wipe your macro sections and make a new set?')) return;
-    // each macro runs from its lyric section's start to the NEXT section's start, so the
-    // whole track is covered with no gaps; the last one runs out to the end of the song.
-    const songEnd = this.state.project.duration || (gs[gs.length-1].end);
-    // each macro BEGINS on the closest red (bar) line at or LEFT of its micro section's
-    // start — so it holds the whole micro section, reaching back to that measure mark
-    const starts = [];
-    const beat1 = (this.state.project.beatOffset || 0) > 0.01 ? round3(this.state.project.beatOffset) : 0;
-    gs.forEach((g,i) => {
-      let t = this._floorBar(g.start);
-      if(i === 0 && t < beat1) t = beat1;   // the Intro starts at Beat 1; before it is the Lead-in
-      if(i > 0 && t <= starts[i-1] + 0.05) t = round3(starts[i-1] + (this._barSeconds() || 0.5));
-      starts.push(t);
-    });
-    const macro0 = gs.map((g,i) => {
-      const nm = this._cleanSecName(g.label || 'Section');
-      const t = (SECTION_TYPES.find(x => nm.toLowerCase().includes(x.type.toLowerCase())) || {}).type || 'Verse';
-      // MEASURE-FIRST: the macro locks to the nearest Beat-1 downbeats. A vocal that
-      // starts ahead of its downbeat is a J-cut lead; one that runs past is an L-cut hang.
-      const rawEnd = (i < gs.length - 1) ? gs[i+1].start : songEnd;
-      let ms = starts[i], me = (i < gs.length - 1) ? starts[i+1] : round3(songEnd);
-      if(me - ms < 0.05) me = round3(ms + (this._barSeconds() || 0.5));
-      const lead = Math.max(0, round3(ms - g.start)), hang = Math.max(0, round3(g.end - me));
-      return { id: uid(), label: nm, type: t, color: COLOR_BY_TYPE[t] || '#9C90A6',
-        start: ms, end: me, locked: false, microId: g.id,   // named after THIS micro section, always
-        jl: { lead, hang, inType: lead > 0.02 ? 'j_cut' : (g.start - ms > 0.02 ? 'delayed_vocal_entry' : 'hard_cut'), outType: hang > 0.02 ? 'l_cut' : 'hard_cut',
-              leadF: this._F(lead), hangF: this._F(hang) } };
-    });
     this.logEvent('macros_from_lyric_sections');
-    // everything before the first lyrical section is its own Intro macro, lyrics or not
-    const first = macro0.length ? macro0[0].start : 0;
-    const b1 = (this.state.project.beatOffset || 0) > 0.01 ? round3(this.state.project.beatOffset) : 0;
-    if(first - b1 > 0.05){
-      macro0.unshift({ id: uid(), label: 'Intro', type: 'Intro', color: COLOR_BY_TYPE.Intro || '#6E8BFF',
-        start: b1, end: round3(first), locked: false, fixedName: true });
-    }
-    if(b1 > 0.05){
-      macro0.unshift({ id: uid(), label: 'Lead-in', type: 'Intro', color: '#6A5E72',
-        start: 0, end: b1, locked: false, leadIn: true, fixedName: true });
-    }
-    {
-      const bar = this._barSeconds(), off = this.state.project.beatOffset || 0;
-      const last = macro0[macro0.length - 1];
-      if(bar && last){
-        // mirror of the Lead-in: whatever plays after the song's last full bar line
-        const phraseEnd = round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar);
-        if(phraseEnd > last.start + bar * 0.5 && songEnd - phraseEnd > 0.05){
-          last.end = phraseEnd;
-          macro0.push({ id: uid(), label: 'Lead-out', type: 'Outro', color: '#6A5E72',
-            start: phraseEnd, end: round3(songEnd), locked: false, fixedName: true });
-        }
-      }
-    }
-    const macro = this._fitMacroLines(this._nameMacrosFromLyrics(macro0)).macro;   // names copied straight from the micro sections; no sung words hang over a line
-    this.updateProject(p => ({ ...p, macro, macroSaved: true }), () => { this.setState(st => ({ subTab: 'design', wfStep: 2, subStepT: { ...(st.subStepT||{}), 2: 2 }, activePane: 'macro' })); this._draw(); });
+    const { macro, note } = this._buildMacros(gs);
+    this.updateProject(p => ({ ...p, macro, macroSaved: true }), () => { this.setState(st => ({ subTab: 'design', wfStep: 2, subStepT: { ...(st.subStepT||{}), 2: 2 }, activePane: 'macro', ...(note ? { measureWarn: note } : {}) })); this._draw(); });
   }
-  // Every sung micro section (detached vocal bits included) sits wholly inside the macro
-  // section of its lyric-sheet header (Denae, 2026-12-16: no lyrics hang over a macro line,
-  // no J/L hang). A line that cuts through sung words moves to the latest bar line (else
-  // beat line) between the last word of the section before it and the first word of the
-  // section after; with no grid line in that window it sits on the next section's first
-  // word. Lead-in / Lead-out lines never move. Returns { macro (sorted copy), moved }.
-  _fitMacroLines(macro){
-    const p = this.state.project, bar = this._barSeconds(), beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0;
-    const gs = this._lyricGroups(), sung = gs.filter(g => g.blockIdx != null);
-    const ms = [...(macro || [])].sort((a, b) => a.start - b.start).map(m => ({ ...m }));
-    if(!sung.length || ms.length < 2) return { macro: ms, moved: 0 };
-    const gById = {}; gs.forEach(g => { gById[g.id] = g; });
-    // owner of a sung group: the macro made from its header (same lyric-sheet block),
-    // else the macro holding most of it
-    const byBlock = {}; ms.forEach((m, i) => { const g = m.microId && gById[m.microId]; if(g && g.blockIdx != null && byBlock[g.blockIdx] == null) byBlock[g.blockIdx] = i; });
-    const owner0 = (g) => {
-      if(byBlock[g.blockIdx] != null) return byBlock[g.blockIdx];
-      let best = -1, bo = 0;
-      ms.forEach((m, i) => { if(isLeadBr(m)) return; const ov = Math.min(m.end, g.end) - Math.max(m.start, g.start); if(ov > bo){ bo = ov; best = i; } });
-      return best;
-    };
-    // a trailing card (untitled block) or detached bit belongs to the macro of the header above it
-    let lastK = -1;
-    const own = sung.map(g => { const k = this._isSubSection(g) && lastK >= 0 ? lastK : owner0(g); if(!this._isSubSection(g) && k >= 0) lastK = k; return { g, k }; }).filter(x => x.k >= 0);
-    const lastOn = (grid, a, b) => { if(!grid) return null; const t = off + Math.floor((b - off) / grid + 1e-6) * grid; return t >= a - 1e-6 ? round3(t) : null; };
-    const firstOn = (grid, a, b) => { if(!grid) return null; const t = off + Math.ceil((a - off) / grid - 1e-6) * grid; return t <= b + 1e-6 ? round3(t) : null; };
-    let moved = 0;
-    for(let i = 1; i < ms.length; i++){
-      const L = ms[i - 1], R = ms[i], x = R.start;
-      if(isLeadBr(L) || isLeadBr(R) || Math.abs(L.end - x) > 0.002) continue;
-      let lo = -Infinity, hi = Infinity;
-      own.forEach(({ g, k }) => { if(k <= i - 1) lo = Math.max(lo, g.end); else hi = Math.min(hi, g.start); });
-      if(!(lo > x + 0.02 || hi < x - 0.02)) continue;          // nothing sung crosses this line
-      const a = Math.max(lo, L.start + 0.25), b = Math.min(hi, R.end - 0.25);
-      let t;
-      if(a > b) t = round3(Math.max(L.start + 0.25, Math.min(R.end - 0.25, isFinite(hi) ? hi : lo)));
-      else if(isFinite(hi)) t = lastOn(bar, a, b) ?? lastOn(beat, a, b) ?? round3(b);
-      else t = firstOn(bar, a, b) ?? firstOn(beat, a, b) ?? round3(a);
-      if(Math.abs(t - x) < 0.001) continue;
-      L.end = t; R.start = t; moved++;
+  // THE macro rules (Denae, 2026-12-25; they replace the 12-16 "no lyrics hang over a line" rule,
+  // which moved lines onto beats and words): every titled header on the lyric sheet is one macro
+  // section. It starts on the bar line at or before its micro section's start and ends where the
+  // next one starts, so each is a whole number of bars. The Intro starts at Beat 1; Lead-in is
+  // what plays before Beat 1, Lead-out what is left after the last full bar. Lines split off
+  // by an instrumental break stay inside their header's macro. A header with no lyrics of its own
+  // ([Guitar Solo]) takes the whole bars between the last word before it and the next section.
+  // gs = the micro sections to build from; old = macros to keep the ids and colours of.
+  _buildMacros(gs, old){
+    const p = this.state.project, bar = this._barSeconds(), off = p.beatOffset || 0, b1 = off > 0.01 ? round3(off) : 0;
+    const all = this._lyricGroups(), blocks = this.parseLyrics(p.meta.lyrics || ''), named = this._lyricSectionNames();
+    const songEnd = round3(p.duration || Math.max(...all.map(g => g.end)));
+    const lastBar = bar ? round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar) : songEnd, end = lastBar > b1 + 0.05 && songEnd - lastBar > 0.002 ? lastBar : songEnd;
+    // word times are whole ms, so a word on the line may read a fraction of a ms before it
+    const floor = (t) => bar ? round3(off + Math.floor((t - off + 0.001) / bar) * bar) : round3(t);
+    const ceil = (t) => bar ? round3(off + Math.ceil((t - off - 0.001) / bar) * bar) : round3(t);
+    const typeOf = (nm) => (SECTION_TYPES.find(x => nm.toLowerCase().includes(x.type.toLowerCase())) || {}).type || 'Verse';
+    const isEnd = (g) => g.blockIdx == null && /^(intro|outro)\b/i.test(g.nameOverride || g.name || '');   // the wordless stretch before / after the singing
+    const items = gs.filter(g => !isEnd(g)).sort((x, y) => x.start - y.start).map(g => ({ g, nm: this._cleanSecName(g.label || 'Section'), at: floor(g.start) }));
+    const intro0 = (nm) => /^intro\b/i.test(nm);
+    if(items[0] && intro0(items[0].nm)) items[0].at = b1;
+    const skipped = [];
+    items.forEach((x, i) => {
+      if(x.at < b1) x.at = b1;
+      // two sections starting inside the same bar: the later one takes the next bar
+      if(i && x.at <= items[i-1].at + 0.05){ x.at = round3(items[i-1].at + (bar || 0.5)); skipped.push(x.nm); }
+    });
+    // headers with no lyric lines under them, in the room between their neighbours on the sheet
+    const noRoom = [], empty = blocks.map((b, i) => ({ b, i })).filter(({ b }) => !b.lines.length && !b.untitled);
+    if(bar && gs.length === all.filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null)).length) for(let k = 0; k < empty.length; ){
+      const run = [empty[k]]; while(k + run.length < empty.length && empty[k + run.length].i === run[run.length - 1].i + 1) run.push(empty[k + run.length]);
+      k += run.length;
+      const nx = items.find(x => x.g && x.g.blockIdx != null && x.g.blockIdx > run[0].i), before = all.filter(g => g.blockIdx != null && g.blockIdx < run[0].i);
+      if(!before.length && intro0(run[0].b.label || '')) run.shift();   // the Intro is made below, from Beat 1
+      const a = before.length ? Math.max(b1, ceil(Math.max(...before.map(g => g.end)))) : b1, z = nx ? nx.at : end, n = Math.floor((z - a) / bar + 0.01);
+      run.forEach(({ b, i }, j) => {
+        if(n < run.length){ noRoom.push(b.label); return; }
+        items.push({ hdr: i, nm: this._cleanSecName(named[i] || b.label || 'Section'), at: round3(a + Math.floor(j * n / run.length) * bar) });
+      });
     }
-    return { macro: ms, moved };
+    items.sort((x, y) => x.at - y.at);
+    const mk = (nm, start, stop, more) => ({ id: uid(), label: nm, type: typeOf(nm), color: COLOR_BY_TYPE[typeOf(nm)] || '#9C90A6', start, end: stop, locked: false, ...more });
+    const out = items.map((x, i) => mk(x.nm, x.at, i + 1 < items.length ? items[i+1].at : Math.max(end, round3(x.at + 0.05)), x.g ? { microId: x.g.id } : { fixedName: true, hdr: x.hdr }));
+    if(!out.length || out[0].start - b1 > 0.05) out.unshift(mk('Intro', b1, out.length ? out[0].start : end, { type: 'Intro', color: COLOR_BY_TYPE.Intro || '#6E8BFF', fixedName: true }));
+    if(b1 > 0.002) out.unshift(mk('Lead-in', 0, b1, { type: 'Intro', color: '#6A5E72', leadIn: true, fixedName: true }));
+    if(songEnd - out[out.length - 1].end > 0.002) out.push(mk('Lead-out', out[out.length - 1].end, songEnd, { type: 'Outro', color: '#6A5E72', fixedName: true }));
+    const same = (m, o) => m.microId ? o.microId === m.microId : !o.microId && o.hdr === m.hdr && o.label === m.label;
+    const macro = this._nameMacrosFromLyrics(out).map(m => { const o = (old || []).find(x => same(m, x)); return { ...m, ...(o ? { id: o.id, color: o.color } : {}), auto: m.start + '|' + m.end }; });
+    const undrawn = blocks.filter((b, i) => b.lines.length && !b.untitled && !all.some(g => g.blockIdx === i)).map(b => b.label);
+    const note = [skipped.length ? skipped.join(', ') + ' starts in the same bar as the section before it, so it got the next bar' : '',
+      noRoom.length ? 'no whole bar free for ' + noRoom.join(', ') : '', undrawn.length ? 'no micro section yet for ' + undrawn.join(', ') + ', so no macro section either' : ''].filter(Boolean).join(' \u00b7 ');
+    return { macro, note: note ? '\u26a0 Macro sections: ' + note + '.' : '' };
   }
+  // Still exactly as the app laid them out (nothing locked, dragged, added, deleted or merged)?
+  // Then they may be laid out again when the micro sections change. Macros from before the
+  // `auto` stamp count when each comes from a micro section or is an Intro / Lead-in / Lead-out.
+  _macrosAreAuto(){
+    const p = this.state.project, ms = [...(p.macro || [])].sort((a, b) => a.start - b.start); if(!ms.length || (p.macroMerges || []).length) return false;
+    const old = !ms.some(m => m.auto);
+    return ms.every((m, i) => !m.locked && (old ? m.microId || m.fixedName || isLeadBr(m) : m.auto === m.start + '|' + m.end) && (!i || Math.abs(ms[i-1].end - m.start) < 0.002)) && ms.some(m => m.microId) && (!old || ms.some(m => m.fixedName));   // hand-drawn sets never have one of those
+  }
+  // micro sections changed → lay the macros out again by the rules. Returns true when it did.
+  _relayMacros(){
+    if(!this._macrosAreAuto()) return false;
+    const gs = this._macroSources(); if(!gs.length) return false;
+    const { macro } = this._buildMacros(gs, this.state.project.macro), key = (l) => JSON.stringify([...l].sort((a, b) => a.start - b.start).map(m => [m.id, m.label, m.start, m.end, m.auto]));
+    if(key(macro) !== key(this.state.project.macro)) this.updateProject(pr => ({ ...pr, macro }), () => this._draw());
+    return true;
+  }
+  // trailing cards and detached bits belong to the macro of the header above them
+  _macroSources(){ return this._lyricGroups().filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null)); }
   // Macro titles come from the uploaded lyric sheet by way of the lyrical boundaries:
   // whichever lyrical section sits inside a macro names it. Macros with no lyrical
   // section inside read Intro (before the first), Outro (after the last), Interlude
@@ -10307,12 +10282,13 @@ this.setState({ stemsBarOff: false });
   // the boundaries that define them have just been set or are about to be reviewed.
   // after a lyric save or Done in manual micro: a titled micro section with no macro of
   // its own gets one, cut from the earlier section's macro it sits in on the bar line
-  // (else beat) before its first word. A trailing (untitled) card folds into the macro of
+  // at or before its first word. A trailing (untitled) card folds into the macro of
   // the header above it — that macro reaches out to hold it. Existing lines move only as
   // far as needed to keep sung words off them.
   _macrosForNewSections(){
     const p = this.state.project;
-    if(!(p.macro || []).length) return;
+    if(!(p.macro || []).length || this._relayMacros()) return;   // untouched: all laid out again
+    // some were moved, locked or drawn by hand: those stay, only missing sections get one
     const gs = this._lyricGroups(), sung = gs.filter(g => g.blockIdx != null);
     let ms = [...p.macro].sort((a, b) => a.start - b.start).map(m => ({ ...m })), made = 0;
     const gById = {}; gs.forEach(g => { gById[g.id] = g; });
@@ -10322,18 +10298,15 @@ this.setState({ stemsBarOff: false });
       // (no micro section behind it) is left alone
       const own = M && M.microId && gById[M.microId];
       if(!M || !own || own.blockIdx == null || own.blockIdx >= g.blockIdx) return;
-      const prev = sung.filter(x => x.end <= g.start + 0.001 && x.id !== g.id).pop();
-      const lo = Math.max(M.start + 0.25, prev ? prev.end : M.start), hi = g.start;
-      const bar = this._barSeconds(), beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0;
-      const on = (grid) => { if(!grid) return null; const t = off + Math.floor((hi - off) / grid + 1e-6) * grid; return t >= lo - 1e-6 ? round3(t) : null; };
-      const t = lo > hi ? round3(hi) : (on(bar) ?? on(beat) ?? round3(hi));
+      if(M.locked) return;
+      const bar = this._barSeconds(); let t = this._floorBar(g.start + 0.001);
+      if(t <= M.start + 0.05) t = round3(M.start + (bar || 0.5));   // starts in its neighbour's first bar
+      if(t >= M.end - 0.05) return;
       const nm = this._cleanSecName(g.name), ty = (SECTION_TYPES.find(x => nm.toLowerCase().includes(x.type.toLowerCase())) || {}).type || 'Verse';
       const N = { id: uid(), label: nm, type: ty, color: COLOR_BY_TYPE[ty] || '#9C90A6', start: t, end: M.end, locked: false, microId: g.id };
       M.end = t; ms.push(N); ms.sort((a, b) => a.start - b.start); made++;
     });
-    const fit = this._fitMacroLines(ms);
-    if(!made && !fit.moved) return;
-    this.updateProject(pr => ({ ...pr, macro: fit.macro }), () => this._draw());
+    if(made) this.updateProject(pr => ({ ...pr, macro: ms }), () => this._draw());
   }
   _syncMacroNames(cb){
     const p = this.state.project;
