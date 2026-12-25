@@ -89,8 +89,9 @@ Speed on CPU: stems are the slow part. Expect several minutes per song with the 
 ## Section marks and timing corrections
 
 With marks, Whisper hears each section on its own with only that section's lyrics, so a
-passage can't land elsewhere in the song. Backing lines in (parentheses) are timed too;
-without marks they are left out, because they made whole-song timing worse.
+passage can't land elsewhere in the song. Backing lines in (parentheses) are always timed
+(Denae, 2026-12-25). Without marks they cost a little accuracy on Count Down (68 edges over
+300 ms instead of 63), so marks are still the better route.
 
 Aligned words are then corrected (`refine_words`): a lost word borrows from the same words
 elsewhere in the song, a first word that swallowed a pause is cut back, boundaries shift by
@@ -105,3 +106,12 @@ corrections). `MODEL_FIX` was tuned on that same song, so refit it when more son
 
 **⏱ Load word timing** also reads WhisperX output (`segments[].words` / `word_segments`)
 and stable-ts / faster-whisper JSON, keeping their confidence scores.
+
+## Words that aren't on the lyric sheet
+
+Before timing your lyrics, the script listens once without them (Whisper transcribe, same model) and
+compares what it heard with the sheet. A phrase it heard clearly between two lyric words, with no sheet
+words left over there, is sung but missing from the sheet: it is timed with the rest and comes back
+with `"extra": true`, and the app shows it in amber so you can add it to the sheet or dismiss it. This
+adds one listening pass (about 1.5 minutes on a CPU for a 4-minute song). Lines in ( ) are timed like
+any other line, unless they only name a section, such as `(Chorus)`.

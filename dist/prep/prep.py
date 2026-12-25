@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 DEFAULT_OUT = Path.home() / 'shotcaller-prep'
-FEATURES = ['sections']      # what this copy of the script can do; the app reads it from /pro/health
+FEATURES = ['sections', 'extras']      # what this copy of the script can do; the app reads it from /pro/health
 MODEL_DIR = Path(os.environ.get('SHOTCALLER_MODELS', Path.home() / '.cache' / 'shotcaller-prep' / 'models'))
 
 # audio-separator model files (downloaded on first use, cached by audio-separator)
@@ -49,8 +49,8 @@ KARAOKE_MODEL = 'UVR_MDXNET_KARA_2.onnx'                       # lead vs backing
 DEREVERB_MODEL = 'UVR-DeEcho-DeReverb.pth'                     # strips reverb / echo from the lead
 
 SECTION_HEADER_RE = re.compile(
-    r'^\s*(\[.*\]|\(.*\)|\{.*\}|'
-    r'(intro|outro|verse|pre[\s-]?chorus|chorus|post[\s-]?chorus|hook|refrain|bridge|breakdown|'
+    r'^\s*(\[.*\]|\{.*\}|'          # a line in ( ) is sung (backing vocals) unless it names a section
+    r'\(?\s*(intro|outro|verse|pre[\s-]?chorus|chorus|post[\s-]?chorus|hook|refrain|bridge|breakdown|'
     r'interlude|instrumental|drop|tag|ad[\s-]?libs?)\b[^a-z]*:?)\s*$', re.I)
 
 
@@ -289,6 +289,147 @@ class VocalCurve:
         return 0 <= i < len(self.voice) and bool(self.voice[i])
 
 
+def _norm(word):
+    return re.sub(r"[^\w]", '', word.lower())
+
+
+EXTRA_SCORE = 0.45       # how sure Whisper must be of words that aren't on the sheet (average per phrase)
+
+
+def hear_words(m, audio, language=None):
+    """What Whisper hears without being told the lyrics."""
+    res = m.transcribe(audio, language=language or 'en', word_timestamps=True)
+    return [w for w in words_from_result(res.to_dict() if hasattr(res, 'to_dict') else res) if _norm(w['word'])]
+
+
+def find_extras(lines, heard, voc=None):
+    """Words that are sung but missing from the sheet. lines: the sheet's lines; heard: hear_words().
+    Both are paired by text, in order. A heard phrase that sits between two sheet words with
+    nothing left on the sheet to pair with is extra; heard words facing unpaired sheet words are
+    just misheard. Returns [{'at': index of the sheet word it comes before, 'words': [...]}]."""
+    sheet, starts = [], set()
+    for line in lines:
+        starts.add(len(sheet))
+        sheet += [_norm(x) for x in line.split()]
+    joined = {a + b: len(a) for a, b in zip(sheet, sheet[1:]) if a and b and a + b not in sheet}
+    h = []
+    for w in heard:              # "countdown" heard for "count down"
+        t = _norm(w['word'])
+        if t in joined:
+            mid = (w['start'] + w['end']) / 2
+            h += [dict(w, word=t[:joined[t]], end=mid), dict(w, word=t[joined[t]:], start=mid)]
+        else:
+            h.append(w)
+    n, k = len(sheet), len(h)
+    if not n or not k:
+        return []
+    H = [_norm(w['word']) for w in h]
+
+    def pair(a, b):
+        if a == b:
+            return 3.0
+        if min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a) or (a[1:] == b[1:]) or (a[:-1] == b[:-1])):
+            return 2.0
+        return -1.5
+    # best pairing in order (Gotoh): opening a gap costs more than making it longer, so an extra
+    # phrase stays in one piece, and one that starts a new line costs a little less
+    OPEN, LONG, bad = 1.0, 0.1, -1e9
+    M = [[bad] * (k + 1) for _ in range(n + 1)]
+    X = [[bad] * (k + 1) for _ in range(n + 1)]      # sheet word nobody sang (or heard)
+    Y = [[bad] * (k + 1) for _ in range(n + 1)]      # heard word that isn't on the sheet
+    M[0][0] = 0.0
+    for i in range(n + 1):
+        gap = OPEN - (0.3 if i in starts or i == n else 0.0)
+        for j in range(k + 1):
+            if i and j:
+                M[i][j] = pair(sheet[i - 1], H[j - 1]) + max(M[i - 1][j - 1], X[i - 1][j - 1], Y[i - 1][j - 1])
+            if i:
+                X[i][j] = max(M[i - 1][j] - OPEN, Y[i - 1][j] - OPEN, X[i - 1][j] - LONG)
+            if j:
+                Y[i][j] = max(M[i][j - 1] - gap, X[i][j - 1] - gap, Y[i][j - 1] - LONG)
+    i, j, steps = n, k, []
+    table = max((M, X, Y), key=lambda q: q[n][k])
+    while i or j:
+        v = table[i][j]
+        if table is M:
+            hit = pair(sheet[i - 1], H[j - 1])
+            steps.append(('hit' if hit > 0 else 'miss', i - 1, j - 1))
+            i, j = i - 1, j - 1
+            table = max((M, X, Y), key=lambda q: q[i][j])
+        elif table is X:
+            steps.append(('sheet', i - 1, None))
+            i -= 1
+            table = X if abs(X[i][j] - LONG - v) < 1e-6 else M if abs(M[i][j] - OPEN - v) < 1e-6 else Y
+        else:
+            gap = OPEN - (0.3 if i in starts or i == n else 0.0)
+            steps.append(('heard', i, j - 1))
+            j -= 1
+            table = Y if abs(Y[i][j] - LONG - v) < 1e-6 else M if abs(M[i][j] - gap - v) < 1e-6 else X
+    steps.reverse()
+    out, a = [], 0
+    while a < len(steps):
+        if steps[a][0] == 'hit':
+            a += 1
+            continue
+        b = a
+        while b < len(steps) and steps[b][0] != 'hit':
+            b += 1
+        run = steps[a:b]
+        a = b
+        if any(x[0] != 'heard' for x in run):
+            continue             # sheet words are unpaired here too: misheard, not extra
+        phrase = []
+        for x in run + [None]:   # a rest of over a second splits it into two phrases
+            w = h[x[2]] if x else None
+            if phrase and (w is None or w['start'] - phrase[-1]['end'] > 1.0):
+                sure = [q['score'] for q in phrase if q['score'] is not None]
+                a0, b0 = phrase[0]['start'], phrase[-1]['end']
+                sung = voc is None or sum(voc.voiced(a0 + (b0 - a0) * q / 20) for q in range(21)) >= 8
+                said, at = [_norm(q['word']) for q in phrase], run[0][1]
+                # Whisper stutters: a short phrase repeating the words right beside it wasn't sung twice
+                echo = len(said) <= 4 and said in (sheet[max(0, at - len(said)):at], sheet[at:at + len(said)])
+                if sung and not echo and sure and sum(sure) / len(sure) >= EXTRA_SCORE:
+                    out.append({'at': at, 'words': phrase})
+                phrase = []
+            if w is not None:
+                phrase.append(w)
+    return out
+
+
+def add_extras(sections, extras):
+    """Put the extra phrases between the sheet's lines, so the aligner gives them their own time
+    instead of stretching the words next to them. Returns (sections, flag per word in order)."""
+    out, flags, n = [], [], 0
+    todo = list(extras)
+    for s, sec in enumerate(sections):
+        lines = []
+
+        def take(at, last=False):
+            while todo and todo[0]['at'] == at:
+                t = (todo[0]['words'][0]['start'] + todo[0]['words'][-1]['end']) / 2
+                # between two sections: the mark says which one it belongs to
+                if last and s + 1 < len(sections) and (sections[s + 1].get('start') is not None) and t >= sections[s + 1]['start']:
+                    return
+                ws = [w['word'] for w in todo.pop(0)['words']]
+                lines.append(' '.join(ws))
+                flags.extend([True] * len(ws))
+        for line in sec['lines']:
+            ws, cur = line.split(), []
+            for w in ws:
+                if todo and todo[0]['at'] == n:
+                    if cur:
+                        lines.append(' '.join(cur))
+                        cur = []
+                    take(n)
+                cur.append(w)
+                flags.append(False)
+                n += 1
+            lines.append(' '.join(cur))
+        take(n, last=True)
+        out.append(dict(sec, lines=lines))
+    return out, flags
+
+
 def _repeats(tokens, size=4):
     """Passages sung with the same words, e.g. two choruses: [(i, j, length)]."""
     out = []
@@ -411,10 +552,23 @@ def refine_words(words, audio, model):
     return words
 
 
-def align_words(vocal, lyrics_text, model='auto', device='auto', language=None, sections=None):
+def _flag_extras(words, tokens, flags):
+    if len(words) == len(tokens):
+        pairs = list(zip(range(len(words)), range(len(tokens))))
+    else:                        # the aligner left some out: pair what came back by text
+        from difflib import SequenceMatcher
+        blocks = SequenceMatcher(None, [_norm(w['word']) for w in words], [_norm(t) for t in tokens], autojunk=False)
+        pairs = [(a + q, b + q) for a, b, size in blocks.get_matching_blocks() for q in range(size)]
+    for i, k in pairs:
+        if flags[k]:
+            words[i]['extra'] = True
+
+
+def align_words(vocal, lyrics_text, model='auto', device='auto', language=None, sections=None, extras=True):
     """Align the given lyrics to the vocal; transcribe when there are no lyrics. sections
     ([{name, start, lines}]) aligns one section at a time, which stops a passage landing in
-    the wrong part of the song."""
+    the wrong part of the song. extras also listens for sung words that aren't on the sheet:
+    they are timed with the rest and come back with extra: true."""
     device = _device(device)
     sections = clean_sections(sections)
     lines = sung_lines(lyrics_text)
@@ -424,6 +578,14 @@ def align_words(vocal, lyrics_text, model='auto', device='auto', language=None, 
     if sections or lines:
         from whisper.audio import load_audio
         audio = load_audio(str(vocal))
+        plan, flags = sections or [{'name': 'Song', 'start': None, 'lines': lines}], []
+        if extras:
+            log('words: listening for words that are not on the lyric sheet, with', model)
+            found = find_extras([l for x in plan for l in x['lines']], hear_words(m, audio, language), VocalCurve(audio))
+            for x in found:
+                log('words: not on the sheet, %.1fs: %s' % (x['words'][0]['start'], ' '.join(w['word'] for w in x['words'])))
+            plan, flags = add_extras(plan, found)
+            sections, lines = plan if sections else sections, plan[0]['lines'] if not sections else lines
         if sections:
             log('words: aligning', sum(len(l.split()) for x in sections for l in x['lines']), 'lyric words to',
                 Path(vocal).name, 'in %d sections, with %s' % (len(sections), model))
@@ -432,6 +594,8 @@ def align_words(vocal, lyrics_text, model='auto', device='auto', language=None, 
             log('words: aligning', sum(len(l.split()) for l in lines), 'lyric words to', Path(vocal).name, 'with', model)
             res = m.align(audio, '\n'.join(lines), language=language or 'en', original_split=True)
             words, mode = words_from_result(res.to_dict() if hasattr(res, 'to_dict') else res) if res else [], 'align'
+        if any(flags):
+            _flag_extras(words, [t for x in plan for l in x['lines'] for t in l.split()], flags)
         words = refine_words(words, audio, model)
     else:
         log('words: no lyrics given, transcribing', Path(vocal).name, 'with', model)
@@ -619,7 +783,7 @@ def beat_grid(audio, meter=None, drums=None, grid_model='final0'):
 # ---------------------------------------------------------------- the whole run
 
 def run(audio, lyrics_text='', out=None, stems=True, dry=True, quality='fast',
-        model='auto', device='auto', language=None, words=True, grid=True, meter=None, grid_model='final0', sections=None):
+        model='auto', device='auto', language=None, words=True, grid=True, meter=None, grid_model='final0', sections=None, extras=True):
     audio = Path(audio)
     out = Path(out) if out else DEFAULT_OUT / audio.stem
     out.mkdir(parents=True, exist_ok=True)
@@ -632,7 +796,7 @@ def run(audio, lyrics_text='', out=None, stems=True, dry=True, quality='fast',
 
     if words:
         vocal = st.get('vocals_dry') or st.get('vocals_lead') or st.get('vocals') or str(audio)
-        wd = align_words(vocal, lyrics_text, model=model, device=device, language=language, sections=sections)
+        wd = align_words(vocal, lyrics_text, model=model, device=device, language=language, sections=sections, extras=extras)
         bundle.update(wd)
         if lyrics_text.strip():
             bundle['formatted_text'] = lyrics_text.strip()
