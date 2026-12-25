@@ -1185,23 +1185,13 @@ class Component extends DCLogic {
     }
     return out;
   }
-  // Real per-word timing from the loaded alignment, indexed the same way the lyric
-  // editor indexes words (flat order through the sheet). Returns null when no
-  // alignment is loaded or the word counts don't line up closely enough to trust.
+  // Real per-word timing for sheet words i0..i1 (numbered like the word model), paired by text.
+  // Null when no timing is loaded or either end word has no time of its own.
   _alignedSpan(i0, i1){
-    const al = this._alignment;
-    if(!al || !Array.isArray(al.words) || !al.words.length) return null;
-    const model = this.mappingWordModel().lines.flatMap(l => l.words);
-    if(!model.length) return null;
-    // tolerate small transcription differences, bail on a real mismatch
-    const ratio = al.words.length / model.length;
-    if(ratio < 0.75 || ratio > 1.33) return null;
-    const scale = (i) => Math.max(0, Math.min(al.words.length - 1, Math.round(i * ratio)));
-    const w0 = al.words[scale(i0)], w1 = al.words[scale(i1)];
-    if(!w0 || !w1) return null;
-    const start = Math.min(w0.start, w1.start), end = Math.max(w0.end, w1.end);
-    if(!(end > start)) return null;
-    return { start: round3(start), end: round3(end) };
+    if(!this._alignment) return null;
+    const M = this._lyricMatch(); if(!M.real[i0] || !M.real[i1]) return null;
+    const w0 = M.ws[M.at[i0]], w1 = M.ws[M.at[i1]], start = Math.min(w0.start, w1.start), end = Math.max(w0.end, w1.end);
+    return end > start ? { start: round3(start), end: round3(end) } : null;
   }
   // Commit the carve drafts as cards: lyrics auto-filled from the highlighted words,
   // start/stop clamped inside the macro bracket that contains each carve, no overlaps.
@@ -7433,28 +7423,30 @@ this.setState({ stemsBarOff: false });
     const slices = [];
     // slice edges: at the gap between the words when word-level timing is loaded, else even
     let edges = null;
-    if(base0 != null && this._alignment && ranges.every(r => r[1] >= r[0])){
-      const ed = [sec.start];
-      for(let i=0;i<count-1;i++){
-        const A = this._alignedSpan(base0 + ranges[i][1], base0 + ranges[i][1]), B = this._alignedSpan(base0 + ranges[i+1][0], base0 + ranges[i+1][0]);
-        if(!A || !B){ ed.length = 0; break; }
-        ed.push(round3((A.end + B.start) / 2));
-      }
-      if(ed.length === count){ ed.push(sec.end); if(ed.every((x, i) => i === 0 || x - ed[i-1] >= 0.5)) edges = ed; }
+    if(base0 != null && ranges.every(r => r[1] >= r[0])){
+      const byIdx = {}; this.mappingWordModel().lines.forEach(l => l.words.forEach(w => { byIdx[w.idx] = w; }));
+      const ed = [sec.start]; for(let i=1;i<count;i++) ed.push(round3((byIdx[base0 + ranges[i-1][1]].t1 + byIdx[base0 + ranges[i][0]].t0) / 2));
+      ed.push(sec.end); if(ed.every((x, i) => i === 0 || x - ed[i-1] >= 0.5)) edges = ed;
+    }
+    let texts = null;
+    if(!edges && this._alignment){   // those word counts would leave a piece too short: other gaps between words
+      const w = this._wordCuts(sec.start, sec.end, { n: count, min: 0.5 });
+      if(w){ edges = w.cuts; texts = this._pieceLyrics(sec, edges); }
+      else if(this._alignment.words.some(x => x.end > sec.start && x.start < sec.end)){ this.setState({ measureWarn: '\u26a0 This card can\u2019t be cut into ' + count + ' without cutting a word. Try fewer slices.' }); return; }
     }
     for(let i=0;i<count;i++){
       const a = edges ? edges[i] : sec.start + step*i, b = edges ? edges[i+1] : ((i===count-1) ? sec.end : sec.start + step*(i+1));
       const r = ranges[i], has = r[1] >= r[0];
       slices.push({ ...sec, id: i === 0 ? sec.id : uid(), start: round3(a), end: round3(b),
-        lyrics: has ? textOf(r) : '',
-        w0: has && base0 != null ? base0 + r[0] : null,
-        w1: has && base0 != null ? base0 + r[1] : null,
+        lyrics: texts ? texts[i] : has ? textOf(r) : '',
+        w0: !texts && has && base0 != null ? base0 + r[0] : null,
+        w1: !texts && has && base0 != null ? base0 + r[1] : null,
         sliceHome, timeSet: true, locked: false, pending: false });
     }
     this.updateProject(p => ({ ...p, sections: p.sections.flatMap(s => s.id === id ? slices : [s]).sort((a,b)=>a.start-b.start) }),
       () => { this._draw(); this._flashCards(slices.map(x => x.id));
         if(n) this.setState({ measureWarn: 'Sliced into ' + count + ' cards · ' + n + ' word' + (n === 1 ? '' : 's') + ' split ' +
-          ranges.map(r => Math.max(0, r[1] - r[0] + 1)).join(' / ') +
+          (texts ? texts.map(t => t.split(/\s+/).filter(Boolean).length) : ranges.map(r => Math.max(0, r[1] - r[0] + 1))).join(' / ') +
           (fromSheet ? ' · lyrics re-read from your lyric sheet (the card’s text had repeated / out-of-order words)' : '') +
           (hb ? ' · all kept in ' + (hb.label || hb.type || 'their section') : '') + '.' }); });
   }
@@ -8115,12 +8107,83 @@ this.setState({ stemsBarOff: false });
     });
     return this._finishSplits(out, a, b, o);
   }
-  // shared tail of _splitOptions: add the Song pace size, then move every cut out of sung words
+  // ---------- cutting between words (Denae, 2026-12-25: shot cards are never cut at even divisions) ----------
+  // Where singing overlaps a → b, the size (Large / Medium / Small / Song pace) is only the length to
+  // aim for: every cut sits in the space between one word's end and the next word's start.
+  // words = the sheet words of the span (word model); timed words that aren't on the sheet block cuts too.
+  _spanWords(a, b){
+    let li = -1; const out = [];
+    if((this.state.project.meta.lyrics || '').trim()) try { this.mappingWordModel().lines.forEach(l => { li++; l.words.forEach(w => { const m = (w.t0 + w.t1) / 2; if(m >= a && m < b) out.push({ w: w.text, idx: w.idx, li, bi: l.bi, start: w.t0, end: w.t1, timed: !!w.timed }); }); }); } catch(err){}
+    return out;
+  }
+  // the sheet words of one micro section: its own block's, shared out when the block has several sections
+  _microWords(g){
+    if(!g || g.blockIdx == null) return [];
+    const sibs = this._lyricGroups().filter(x => x.blockIdx === g.blockIdx), dist = (x, t) => Math.max(x.start - t, t - x.end, 0);
+    return this._spanWords(-Infinity, Infinity).filter(w => { if(w.bi !== g.blockIdx) return false; const t = (w.start + w.end) / 2; return sibs.reduce((q, x) => dist(x, t) < dist(q, t) ? x : q, sibs[0]).id === g.id; });
+  }
+  // o = { words, ideal: seconds or (t) => seconds, n: exactly n pieces, min, max, beat }. Picks the cuts whose
+  // pieces come closest to the ideal, liking line ends and real pauses best. A cut goes on a beat when one
+  // falls inside the space. Returns { cuts, inWord } or null; inWord > 0 only when one word is longer than max.
+  _wordCuts(a, b, o){
+    const EPS = 0.0005, al = ((this._alignment && this._alignment.words) || []).filter(w => w.end > a + EPS && w.start < b - EPS), sheet = o.words || this._spanWords(a, b);
+    const same = (w, x) => Math.abs(w.start - x.start) < 0.002 && Math.abs(w.end - x.end) < 0.002;
+    const iv = [...sheet, ...al.filter(w => !sheet.some(x => x.timed && same(w, x))).map(w => ({ start: w.start, end: w.end, timed: true }))].sort((x, y) => x.start - y.start || x.end - y.end);
+    if(!iv.length) return null;
+    const p = this.state.project, beat = o.beat !== false && p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, hasAl = !!al.length;
+    const min = o.min || 0.5, max = o.max || Infinity, idealAt = typeof o.ideal === 'function' ? o.ideal : () => o.ideal || (b - a) / o.n;
+    const pts = [], add = (t, pen, inWord) => { t = round3(t); if(t > a + 0.05 && t < b - 0.05) pts.push({ t, pen, inWord: !!inWord }); };
+    const space = (e, st, L, R, more) => {
+      const g = st - e; if(g < -EPS) return;
+      const est = hasAl ? (L && !L.timed ? 1 : 0) + (R && !R.timed ? 1 : 0) : 0;   // words the timing skipped: where they really sit is a guess
+      const pen = (L && R && L.li != null && R.li != null && L.li !== R.li ? 0 : 0.6) + (g >= 0.25 ? 0 : 0.1 * (1 - g / 0.25)) + (est === 2 ? 0.5 : est ? 0.15 : 0) + (more || 0);
+      const step = beat || 0.5, on = []; if(beat || g > 1) for(let t = beat ? off + Math.ceil((e - off) / step) * step : e + step; t <= st; t += step) on.push(t);
+      if(!on.length) add((e + st) / 2, pen);
+      else if(g <= 2 * step){ const m = (e + st) / 2; add(on.reduce((q, t) => Math.abs(t - m) < Math.abs(q - m) ? t : q), pen); }
+      else on.forEach(t => add(t, pen));
+    };
+    const walk = (list, more) => { let end = a, last = null; list.forEach(w => { space(end, w.start, last, w, more); if(w.end >= end){ end = w.end; last = w; } }); space(end, b, last, null, more); };
+    walk(iv);
+    if(hasAl && iv.some(w => !w.timed)) walk(iv.filter(w => w.timed), 0.3);   // a guessed word can't close a real space
+    const mids = iv.map(w => (w.start + w.end) / 2), solve = (list, mn) => {
+      const P = [{ t: a, pen: 0 }, ...list.sort((x, y) => x.t - y.t || x.pen - y.pen).filter((x, i, l) => !i || x.t > l[i-1].t), { t: b, pen: 0 }], N = P.length, layers = o.n || 1;
+      const has = P.map(x => mids.filter(m => m < x.t).length);
+      const cost = (i, j) => { const len = P[j].t - P[i].t; if(len < mn - EPS || len > max + EPS) return Infinity; const id = Math.max(0.1, idealAt(P[i].t)), q = Math.log(len / id); return Math.max(1, len / id) * q * q + (has[j] === has[i] ? 0.5 : 0) + P[j].pen; };
+      // best[k][j] = cheapest way to reach point j with k pieces (k folded to 0/1 when any count will do)
+      const best = Array.from({ length: layers + 1 }, () => new Array(N).fill(Infinity)), from = Array.from({ length: layers + 1 }, () => new Array(N).fill(-1));
+      const any = !o.n; best[0][0] = 0; if(any) best[1][0] = 0;
+      for(let k = 1; k <= layers; k++) for(let j = 1; j < N; j++) for(let i = 0; i < j; i++){ const c0 = best[any ? 1 : k - 1][i]; if(c0 === Infinity) continue; const c = c0 + cost(i, j); if(c < best[k][j]){ best[k][j] = c; from[k][j] = i; } }
+      if(best[layers][N-1] === Infinity) return null;
+      const out = []; let j = N - 1, k = layers; while(j > 0){ out.unshift(P[j]); j = from[k][j]; if(!any) k--; }
+      return { cuts: [round3(a), ...out.map(x => round3(x.t))], inWord: out.filter(x => x.inWord).length };
+    };
+    const r = solve([...pts], min) || (min > 0.5 ? solve([...pts], 0.5) : null);
+    if(r || max === Infinity || o.strict) return r;
+    // one word held longer than the longest shot allowed: it has to be cut somewhere
+    iv.forEach(w => { const st = beat || 0.5; for(let t = beat ? off + Math.ceil((w.start - off) / st) * st : w.start + st; t < w.end; t += st) add(t, 10, true); if(w.end - w.start < 2 * st) add((w.start + w.end) / 2, 10, true); });
+    return solve([...pts], Math.min(min, 0.5));
+  }
+  // the lyrics each piece carries: exactly the words sung in it, lines kept
+  _cutLyrics(cuts, words){
+    return cuts.slice(0, -1).map((c, i) => { const ws = words.filter(w => { const m = (w.start + w.end) / 2; return (i === 0 || m >= c) && (i === cuts.length - 2 || m < cuts[i+1]); });
+      const run = ws.length && ws.every((w, k) => !k || w.idx === ws[k-1].idx + 1);
+      return { lyrics: this._wordsText(ws), w0: run ? ws[0].idx : null, w1: run ? ws[ws.length-1].idx : null }; });
+  }
+  // shared tail of _splitOptions: add the Song pace size, then cut between words wherever there is singing
   _finishSplits(opts, a, b, o){
     const minLen = o.minLen || 1.5, maxLen = o.maxLen || Infinity;
     const pace = this._paceCuts(a, b, { minLen, maxLen });
     if(pace) opts = [...opts, pace];   // kept even when it matches a size, so "Song pace" always exists
-    return opts.map(x => { const w = this._wordSafe(x.cuts, minLen); return w.moved ? { ...x, cuts: w.cuts, label: x.label + ' · ' + w.moved + ' cut' + (w.moved === 1 ? '' : 's') + ' moved off words' } : x; });
+    const words = o.words || this._spanWords(a, b);
+    if(!((this._alignment && this._alignment.words) || []).some(w => w.end > a && w.start < b)) return opts;
+    const seen = new Set(), secs = (x) => Math.round(x * 10) / 10 + 's';
+    return opts.map(x => {
+      const ideal = x.k === 'P' ? (t) => { let i = 0; while(i < x.cuts.length - 2 && t >= x.cuts[i+1] - 0.001) i++; return x.cuts[i+1] - x.cuts[i]; } : (b - a) / x.n;
+      const w = this._wordCuts(a, b, { words, ideal, min: minLen, max: maxLen, beat: o.bars || o.beat }); if(!w || w.cuts.length < 3) return null;
+      const n = w.cuts.length - 1, key = w.cuts.join(); if(x.k !== 'P'){ if(seen.has(key)) return null; seen.add(key); }
+      const len = w.cuts.slice(1).map((c, i) => c - w.cuts[i]), lo = secs(Math.min(...len)), hi = secs(Math.max(...len));
+      return { ...x, n, cuts: w.cuts, lyr: this._cutLyrics(w.cuts, words), label: (x.k === 'P' ? x.label.split(' · ').slice(0, 2).join(' · ') : x.label.split(' · ')[0]) + ' · ' + n + ' cards · ' + (lo === hi ? lo : lo.slice(0, -1) + '–' + hi) + ' · cut between words' };
+    }).filter(Boolean);
   }
   // the section a span sits in (macro section at its midpoint)
   _macroAt(a, b){ const mid = (a + b) / 2; return sanitizeMacro(this.state.project.macro || []).find(x => mid >= x.start - 0.001 && mid < x.end) || null; }
@@ -8161,27 +8224,6 @@ this.setState({ stemsBarOff: false });
     const desc = kind === 'pre' && uniq.length > 1 ? uniq.map(fmtU).join(' → ') : fmtU(units[0]);
     return { k: 'P', n: cuts.length - 1, cuts, pace: kind, label: 'Song pace · ' + name + ' · ' + (cuts.length - 1) + ' × ' + desc };
   }
-  // never cut inside a sung word: a cut that lands in a word moves to the nearest beat
-  // that is between words (within a beat), else to the edge of that word; neighbours keep
-  // at least minLen. Needs word timing (prep.json / words.json).
-  _wordSafe(cuts, minLen){
-    const words = (this._alignment && this._alignment.words) || [];
-    if(!words.length || cuts.length < 3) return { cuts, moved: 0 };
-    const p = this.state.project, beatSec = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, M = 0.03;
-    const inWord = (t) => words.find(w => t > w.start + M && t < w.end - M) || null;
-    const out = [...cuts]; let moved = 0;
-    for(let i = 1; i < out.length - 1; i++){
-      const w = inWord(out[i]); if(!w) continue;
-      const ok = (t) => !inWord(t) && t - out[i-1] >= minLen - 1e-6 && out[i+1] - t >= minLen - 1e-6;
-      // a free beat within one beat wins (earlier on a tie); else the word's own edge
-      const byDist = (x, y) => (Math.abs(x - out[i]) - Math.abs(y - out[i])) || (x - y);
-      const beats = [];
-      if(beatSec){ const k = Math.round((out[i] - off) / beatSec); for(let j = -2; j <= 2; j++){ const t = off + (k + j) * beatSec; if(Math.abs(t - out[i]) <= beatSec + 1e-6) beats.push(t); } }
-      const best = beats.filter(ok).sort(byDist)[0] ?? [w.start, w.end].filter(ok).sort(byDist)[0];
-      if(best != null){ out[i] = round3(best); moved++; }
-    }
-    return { cuts: out, moved };
-  }
   // size choice → option (falls back to the nearest size that exists)
   _pickSize(opts, size){
     if(!size || !opts.length) return null;
@@ -8204,16 +8246,17 @@ this.setState({ stemsBarOff: false });
       const cap = (S.caps[this._routeOf(s) || 'kling_i2v'] || 10);
       return this._splitOptions(it.start, it.end, { asl: this._aslSeconds() || 3, beat: S.snapBeats, minLen: Math.max(1, S.minShotF / fps), maxLen: cap });
     }
-    return this._splitOptions(it.start, it.end, { bars: true });
+    return this._splitOptions(it.start, it.end, { bars: true, ...(kind === 'micro' ? { words: it.words } : {}) });
   }
   _sendItemsOf(kind){ return kind === 'macro' ? this._macroSendItems() : kind === 'gap' ? this._gapItems() : this._microSendItems(); }
   _microSendItems(){
     const p = this.state.project;
     // lip sync timing comes ONLY from the micro sections as they stand now
     const gs = this._lyricGroups();
-    return gs.map((g, i) => ({ key: 'm' + i, id: g.id, start: g.start, end: g.end,
+    return gs.map((g, i) => { const words = this._microWords(g), all = this._cutLyrics([g.start, g.end], words)[0];
+      return { key: 'm' + i, id: g.id, start: g.start, end: g.end, words, w0: all.w0, w1: all.w1,
         label: this._cleanSecName(g.name || g.label || ('Lyric ' + (i+1))),
-        lyrics: g.lyrics || this.lyricsForRange(g.start, g.end) || '' }));
+        lyrics: all.lyrics || (g.blockIdx != null ? '' : g.lyrics || this.lyricsForRange(g.start, g.end) || '') }; });
   }
   _macroSendItems(){
     return sanitizeMacro(this.state.project.macro || []).filter(m => !isLeadBr(m)).map(m => ({ key: m.id, id: m.id, start: m.start, end: m.end, label: m.label || m.type || 'Section', color: m.color, lyrics: '' }));
@@ -8336,36 +8379,21 @@ this.setState({ stemsBarOff: false });
     if(!(asl >= 0.5)){ this.setState({ measureWarn: '⚠ Could not read “' + raw + '” as a shot length — try 00:03:000, 3 or 3s.' }); return; }
     const gs = this._lyricGroups().filter(g => g.blockIdx != null && g.end - g.start > 0.05);
     if(!gs.length){ this.setState({ measureWarn: '⚠ Set your micro sections first (Tab 2) — lip sync timing comes from them.' }); return; }
-    let model; try { model = this.mappingWordModel(); } catch(err){ model = null; }
-    const exact = !!this._alignment;
-    const wt = (w) => { if(exact){ const a = this._alignedSpan(w.idx, w.idx); if(a) return a; } return { start: w.t0, end: w.t1 }; };
     const locked = p.sections.filter(s => s.locked && !s.undated);
     const made = []; let skipped = 0;
     for(const g of gs){
       const A = g.start, B = g.end, dur = B - A;
-      // the words that belong to this micro section, held inside its edges
-      const ws = ((model && model.lines) || []).filter(l => l.bi === g.blockIdx).flatMap(l => l.words)
-        .map(w => { const t = wt(w); return { w, start: Math.max(A, Math.min(B, t.start)), end: Math.max(A, Math.min(B, t.end)) }; });
+      const ws = this._microWords(g);
       const e = this.computeDensity(A, B) || 5;
       const target = Math.max(0.5, asl * Math.max(0.7, Math.min(1.35, 1.35 - (e - 1) * 0.07)));
-      let N = Math.max(1, Math.round(dur / target)); while(N > 1 && dur / N < 0.5) N--;
-      if(ws.length) N = Math.min(N, ws.length);
-      const cuts = [];
-      for(let i=1;i<N;i++){
-        const tgt = A + dur * i / N; let best = null;
-        if(ws.length > 1){
-          for(let k=1;k<ws.length;k++){ if(cuts.length && k <= cuts[cuts.length-1].k) continue; const gap = (ws[k-1].end + ws[k].start) / 2; if(best == null || Math.abs(gap - tgt) < Math.abs(best.t - tgt)) best = { k, t: gap }; }
-        } else best = { k: 0, t: tgt };
-        if(best && best.t - (cuts.length ? cuts[cuts.length-1].t : A) >= 0.5 && B - best.t >= 0.5) cuts.push(best);
-      }
-      const bounds = [{ k: 0, t: A }, ...cuts, { k: ws.length, t: B }];
+      const cut = dur > target * 1.2 ? this._wordCuts(A, B, { words: ws, ideal: target, min: 0.5 }) : null, bounds = cut ? cut.cuts : [A, B], part = this._cutLyrics(bounds, ws);
       for(let i=0;i<bounds.length-1;i++){
-        const st = round3(bounds[i].t), en = round3(bounds[i+1].t), part = ws.slice(bounds[i].k, bounds[i+1].k);
+        const st = round3(bounds[i]), en = round3(bounds[i+1]);
         if(en - st < 0.05) continue;
         if(locked.some(L => L.end > st + 0.001 && L.start < en - 0.001)){ skipped++; continue; }
         made.push({ id: uid(), kind: 'Lyrical', title: this._cleanSecName(g.name || ''), type: 'Verse', label: 'Lyrical',
-          start: st, end: en, color: (KIND_META['Lyrical'] || {}).color, lyrics: part.map(x => x.w.text).join(' '), moodNotes: '',
-          w0: part.length ? part[0].w.idx : null, w1: part.length ? part[part.length - 1].w.idx : null,
+          start: st, end: en, color: (KIND_META['Lyrical'] || {}).color, lyrics: part[i].lyrics, moodNotes: '',
+          w0: part[i].w0, w1: part[i].w1,
           lane: 'top', locked: false, pending: false, timeSet: true, fromLyrics: true, microId: g.id });
       }
     }
@@ -8417,7 +8445,7 @@ this.setState({ stemsBarOff: false });
       if(s.id !== nid) return s;
       const ns = { ...s, title: it.label };
       if(kind === 'macro'){ const l = this.lyricsForRange(it.start, it.end) || ''; if(l){ ns.lyrics = l; const an = this._anchorsFromLyrics(l, ns); ns.w0 = an ? an.w0 : null; ns.w1 = an ? an.w1 : null; } }
-      if(kind === 'micro' && it.lyrics){ ns.lyrics = it.lyrics; const an = this._anchorsFromLyrics(it.lyrics, ns); ns.w0 = an ? an.w0 : null; ns.w1 = an ? an.w1 : null; }
+      if(kind === 'micro' && it.lyrics){ ns.lyrics = it.lyrics; const an = it.w0 != null ? it : this._anchorsFromLyrics(it.lyrics, ns); ns.w0 = an ? an.w0 : null; ns.w1 = an ? an.w1 : null; }
       return ns; }) }), () => this._draw());
     this.setState({ measureWarn: '→ “' + it.label + '” is now a shot card (' + fmtClock(it.start) + ' → ' + fmtClock(it.end) + ').' });
   }
@@ -8433,13 +8461,13 @@ this.setState({ stemsBarOff: false });
       if(want && !want.has(it.key)) return;
       const o = this._pickSize(this._sendOptsFor('micro', it), split[it.key]);
       const spans = o ? o.cuts.slice(0, -1).map((c, i) => [c, o.cuts[i + 1]]) : [[it.start, it.end]];
-      const lyr = o ? this._splitLines(it.lyrics, spans.length) : [it.lyrics];
+      const lyr = o ? o.lyr || this._splitLines(it.lyrics, spans.length).map(lyrics => ({ lyrics })) : [it];
       if(o) nSplit++;
       spans.forEach(([a, b], i) => {
         const c = { id: uid(), kind: 'Lyrical', title: this._normSecName(it.label), type: 'Verse', start: round3(a), end: round3(b),
-          color: lyrMeta.color, lyrics: lyr[i] || '', moodNotes: '', lane: 'top', locked: false, pending: false, timeSet: true, fromLyrics: true, microId: it.id,
+          color: lyrMeta.color, lyrics: (lyr[i] || {}).lyrics || '', moodNotes: '', lane: 'top', locked: false, pending: false, timeSet: true, fromLyrics: true, microId: it.id,
           ...(o ? { splitOf: it.id, splitIdx: i, splitN: spans.length } : {}) };
-        const an = c.lyrics ? this._anchorsFromLyrics(c.lyrics, c) : null; c.w0 = an ? an.w0 : null; c.w1 = an ? an.w1 : null;
+        const an = !c.lyrics ? null : lyr[i].w0 != null ? lyr[i] : this._anchorsFromLyrics(c.lyrics, c); c.w0 = an ? an.w0 : null; c.w1 = an ? an.w1 : null;
         cards.push(c);
       });
     });
@@ -8494,7 +8522,7 @@ this.setState({ stemsBarOff: false });
       const lyr = this.lyricsForRange ? (this.lyricsForRange(m.start, m.end) || '') : '';
       const o = this._pickSize(this._sendOptsFor('macro', { start: m.start, end: m.end }), split[m.id]);
       const spans = o ? o.cuts.slice(0, -1).map((c, i) => [c, o.cuts[i + 1]]) : [[m.start, m.end]];
-      const lyrs = o ? this._splitLines(lyr, spans.length) : [lyr];
+      const lyrs = o ? (o.lyr ? o.lyr.map(x => x.lyrics) : this._splitLines(lyr, spans.length)) : [lyr];
       if(o) nSplit++;
       spans.forEach(([a, b], i) => {
         const js = i === 0 ? jStart : false, le = i === spans.length - 1 ? lEnd : false;
@@ -9574,7 +9602,7 @@ this.setState({ stemsBarOff: false });
   }
   // ---------- generation size: lock gate + beat-cut auto slicing (nested cards) ----------
   // A card longer than its model's max (⚙ Generation rules) can't lock. Approving the
-  // slice replaces it with near-even pieces cut on the beat (never inside a sung word),
+  // slice replaces it with pieces cut between words (on the beat where nothing is sung),
   // each within the max. The pieces nest in the original card's bracket: the original is
   // kept in project.cardParents[id] and each piece carries gp = that id. Two levels max —
   // re-slicing a piece adds siblings under the same parent.
@@ -9582,6 +9610,8 @@ this.setState({ stemsBarOff: false });
   _sliceCuts(a, b, max){
     const p = this.state.project, beat = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, dur = b - a, M = 0.03, MIN = 0.5;
     const words = (this._alignment && this._alignment.words) || [];
+    // singing in the card: cut between words. Without any, near-even pieces on the beat
+    { const n0 = Math.max(2, Math.ceil(dur / max - 1e-9)); let w = null; if(words.some(x => x.end > a && x.start < b)){ for(let n = n0; !w && n <= n0 + 4; n++) w = this._wordCuts(a, b, { n, min: MIN, max, strict: true }); w = w || this._wordCuts(a, b, { ideal: dur / n0, min: MIN, max }); } if(w){ if(w.inWord) w.cuts.inWord = w.inWord; return w.cuts; } }
     const inWord = (t) => words.some(w => t > w.start + M && t < w.end - M);
     for(let n = Math.max(2, Math.ceil(dur / max - 1e-9)); n <= Math.ceil(dur / max) + 4; n++){
       const cuts = [a]; let ok = true;
@@ -9601,12 +9631,14 @@ this.setState({ stemsBarOff: false });
   }
   // lyrics per piece: by word timing when the card's words are timed, else by share of time
   _pieceLyrics(sec, cuts){
-    const { flat } = this._cardWords(sec), n = cuts.length - 1, out = Array.from({ length: n }, () => []);
+    const { flat, base0 } = this._cardWords(sec), byIdx = {}, n = cuts.length - 1, out = Array.from({ length: n }, () => []);
     if(!flat.length) return out.map(() => '');
     const ws = ((this._alignment && this._alignment.words) || []).filter(w => (w.start + w.end) / 2 >= sec.start - 0.05 && (w.start + w.end) / 2 <= sec.end + 0.05);
+    if(base0 != null) this.mappingWordModel().lines.forEach(l => l.words.forEach(w => { byIdx[w.idx] = w; }));
     const pieceAt = (t) => { for(let k = 0; k < n; k++) if(t < cuts[k+1]) return k; return n - 1; };
     flat.forEach((x, i) => {
-      const t = ws.length === flat.length ? (ws[i].start + ws[i].end) / 2 : sec.start + (i + 0.5) / flat.length * (sec.end - sec.start);
+      const m = base0 != null ? byIdx[base0 + i] : null, inside = m && (m.t0 + m.t1) / 2 >= sec.start - 0.05 && (m.t0 + m.t1) / 2 <= sec.end + 0.05;
+      const t = inside ? (m.t0 + m.t1) / 2 : ws.length === flat.length ? (ws[i].start + ws[i].end) / 2 : sec.start + (i + 0.5) / flat.length * (sec.end - sec.start);
       out[pieceAt(t)].push(x);
     });
     return out.map(l => this._wordsText(l));
@@ -9629,14 +9661,14 @@ this.setState({ stemsBarOff: false });
     if(!over.length) return ids;
     const r0 = this._overMax(over[0]);
     const msg = over.length === 1
-      ? 'This card is ' + fmtMs(over[0].end - over[0].start) + ', longer than ' + r0.name + '’s max of ' + r0.max + 's.\n\nSlice it into ' + (this._sliceCuts(over[0].start, over[0].end, r0.max).length - 1) + ' cards, cut on the beat, each within the max? The lyrics follow their words. The original stays as the bracket around them.'
-      : over.length + ' cards are longer than their model’s max shot length.\n\nSlice each one into cards cut on the beat, each within the max? The originals stay as brackets around their pieces.';
+      ? 'This card is ' + fmtMs(over[0].end - over[0].start) + ', longer than ' + r0.name + '’s max of ' + r0.max + 's.\n\nSlice it into ' + (this._sliceCuts(over[0].start, over[0].end, r0.max).length - 1) + ' cards, cut between words, each within the max? Each card carries the words sung in it.' + (over.some(s => this._sliceCuts(s.start, s.end, this._overMax(s).max).inWord) ? ' ⚠ One word is held longer than the max, so that word has to be cut.' : '') + ' The original stays as the bracket around them.'
+      : over.length + ' cards are longer than their model’s max shot length.\n\nSlice each one into cards cut between words, each within the max? The originals stay as brackets around their pieces.';
     const skip = new Set(over.map(s => s.id));
     if(!await this._ask(msg)){ this.setState({ measureWarn: '⚠ ' + over.length + ' card' + (over.length === 1 ? '' : 's') + ' left unlocked: longer than the model’s max shot length.' }); return ids.filter(id => !skip.has(id)); }
     let made = 0;
     await new Promise(res => this.updateProject(p => { const q = this._sliceForGen(p, over.map(s => s.id), lock); made = q._made; delete q._made; return q; }, res));
     this._draw();
-    this.setState({ measureWarn: 'Sliced ' + over.length + ' card' + (over.length === 1 ? '' : 's') + ' into ' + made + ' on the beat' + (lock ? ' and locked them' : '') + '.' });
+    this.setState({ measureWarn: 'Sliced ' + over.length + ' card' + (over.length === 1 ? '' : 's') + ' into ' + made + ' between words' + (lock ? ' and locked them' : '') + '.' });
     return ids.filter(id => !skip.has(id));
   }
   // open / close a sliced card's bracket, and put the original card back
@@ -9677,7 +9709,7 @@ this.setState({ stemsBarOff: false });
     const types = {}; rows.forEach(r => { if(parseFloat(r.max) > 0) types[r.id] = { model: r.model.trim(), max: round3(parseFloat(r.max)) }; });
     const n = Object.keys(types).length;
     this.updateProject(p => ({ ...p, genRules: { types } }));
-    this.setState({ grOpen: false, measureWarn: n ? 'Generation rules saved for ' + n + ' shot type' + (n === 1 ? '' : 's') + ' · cards longer than their max slice themselves on the beat when you lock them.' : 'No generation rules · cards lock at any length.' });
+    this.setState({ grOpen: false, measureWarn: n ? 'Generation rules saved for ' + n + ' shot type' + (n === 1 ? '' : 's') + ' · cards longer than their max slice themselves between words when you lock them.' : 'No generation rules · cards lock at any length.' });
   }
   _grVals(){
     const st = this.state, g = st.project.genRules, t = (g && g.types) || {};
@@ -11378,7 +11410,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const gmap = this._groupBlockMap(gsAll);
     if(gsAll.length){
       const byBlock = {};
-      gsAll.forEach((g,i) => { if(gmap[i] != null) byBlock[gmap[i]] = g; });
+      gsAll.forEach((g,i) => { if(gmap[i] != null){ const x = byBlock[gmap[i]]; byBlock[gmap[i]] = x ? { start: Math.min(x.start, g.start), end: Math.max(x.end, g.end) } : g; } });
       const spans = blocks.map((b,i) => byBlock[i] ? { start: byBlock[i].start, end: byBlock[i].end } : { start: null, end: null });
       return this._spreadWords(blocks, spans, dur, key);
     }
