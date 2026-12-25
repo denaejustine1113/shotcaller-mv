@@ -8144,7 +8144,7 @@ this.setState({ stemsBarOff: false });
     };
     const walk = (list, more) => { let end = a, last = null; list.forEach(w => { space(end, w.start, last, w, more); if(w.end >= end){ end = w.end; last = w; } }); space(end, b, last, null, more); };
     walk(iv);
-    if(hasAl && iv.some(w => !w.timed)) walk(iv.filter(w => w.timed), 0.3);   // a guessed word can't close a real space
+    if(hasAl && iv.some(w => !w.timed)) walk(iv.filter(w => w.timed), 1.2);   // a guessed word can't close a real space
     const mids = iv.map(w => (w.start + w.end) / 2), solve = (list, mn) => {
       const P = [{ t: a, pen: 0 }, ...list.sort((x, y) => x.t - y.t || x.pen - y.pen).filter((x, i, l) => !i || x.t > l[i-1].t), { t: b, pen: 0 }], N = P.length, layers = o.n || 1;
       const has = P.map(x => mids.filter(m => m < x.t).length);
