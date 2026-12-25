@@ -34,10 +34,10 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, macro: p.macro.map(x => x.label === 'Verse 1' ? { ...x, end: 14.5 } : x.label === 'Chorus' ? { ...x, start: 14.5 } : x) }), r)));
   await pg.evaluate(async () => { const i = __inst._alignment.words.findIndex(w => w.word === 'still'); __inst._setWordTime(i, 'start', 42.6); await __inst._storeAlignment(__inst._alignment); }); await step(2, 3);
   m = await macs(); check('a macro line you moved stays', m.find(x => x[0] === 'Chorus')[1] === 14.5, m);
-  // hand-drawn macros named from the micro sections are never re-laid
+  // hand-drawn macros named from the micro sections keep their own sections; only their lines go to bars
   await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, macro: [['A', 1, 20], ['B', 20, 41], ['C', 41, 60]].map(([label, start, end], i) => ({ id: 'h' + i, label, type: 'Verse', color: '#fff', start, end, locked: false })) }), r)));
   await pg.evaluate(async () => { __inst._ask = async () => true; await __inst.onAlignMacrosToLyrics(); }); await step(2, 4);
-  m = await macs(); check('hand-drawn macros keep their times', m.map(x => x[1]).join() === '1,20,41', m);
+  m = await macs(); check('hand-drawn macros stay, on the nearest bar lines', m.map(x => x[1]).join() === '0,0.5,20.5,40.5,60.5', m);
 
   // 3/4: bar = 1.5 s; [Intro] and [Outro] headers without lyrics
   await load('[Intro]\n\n[Verse 1]\nslow boats go by\n\n[Outro]', words.slice(0, 4), '3/4');
