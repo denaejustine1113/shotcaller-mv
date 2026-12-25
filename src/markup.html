@@ -762,6 +762,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
             <sc-if value="{{ su2 }}" hint-placeholder-val="{{ false }}">
               <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): stems, word timing against your lyric sheet (or a transcription when there is none), and the beat grid" style="{{ prepStyle }}">{{ prepBtnShort }}</button></sc-if>
+              <sc-if value="{{ markBtnOn }}" hint-placeholder-val="{{ false }}"><button data-markopen="1" sc-camel-on-click="{{ onOpenMarks }}" title="Mark where each section starts, so the words are timed one section at a time" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">◧ Section marks</button></sc-if>
               <sc-if value="{{ stemPickOn }}" hint-placeholder-val="{{ false }}"><label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple="multiple" sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label></sc-if>
               <button sc-camel-on-click="{{ onOpenLocalPrep }}" title="Auto prep: word timing and stems from a free script on your own computer" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;">{{ lpSetupLabel }}</button>
               <sc-if value="{{ hasDockNote }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onDockNotice }}" title="{{ dockNoteTitle }}" style="{{ dockNoteStyle }}">{{ dockNote }}</button></sc-if>
@@ -887,6 +888,22 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             <button sc-camel-on-click="{{ onStemsBarClose }}" title="Hide this for now" style="flex:none;cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;width:24px;height:24px;font-size:11px;">✕</button>
           </div>
         </sc-if>
+        <sc-if value="{{ markOn }}" hint-placeholder-val="{{ false }}">
+          <div data-markbar="1" style="margin:0 0 6px;padding:8px 10px;border:1px solid #B77DFF;border-radius:9px;background:rgba(183,125,255,.10);">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="flex:1 1 320px;min-width:0;"><div data-marktitle="1" style="font-size:13px;font-weight:800;color:var(--txt);">{{ markTitle }}</div><div style="font-size:12px;line-height:1.4;color:var(--soft);overflow-wrap:anywhere;">{{ markHint }}</div></div>
+              <span style="flex:none;font-size:11.5px;color:var(--soft);white-space:nowrap;">{{ markCount }}</span>
+              <button data-markhere="1" sc-camel-on-click="{{ onMarkHere }}" title="Mark at the playhead (M)" style="flex:none;cursor:pointer;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--txt);">Mark at playhead</button>
+              <button data-markreset="1" sc-camel-on-click="{{ onMarkReset }}" title="Remove every mark" style="flex:none;cursor:pointer;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">Start over</button>
+              <button data-markskip="1" sc-camel-on-click="{{ onMarkSkip }}" title="Time the whole song in one go. Passages can end up in the wrong part of the song." style="flex:none;cursor:pointer;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">Skip marks</button>
+              <button data-markrun="1" sc-camel-on-click="{{ onMarkRun }}" disabled="{{ markRunOff }}" title="Time every word, one section at a time. Needs the prep script running on this computer; no file upload." style="{{ markRunStyle }}">{{ markRunLabel }}</button>
+              <button sc-camel-on-click="{{ onCloseMarks }}" title="Close. Your marks are kept." style="flex:none;cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;width:24px;height:24px;font-size:11px;">✕</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">
+              <sc-for list="{{ markChips }}" as="mk" hint-placeholder-count="0"><button data-i="{{ mk.i }}" data-markchip="1" sc-camel-on-click="{{ onMarkPick }}" title="{{ mk.title }}" style="{{ mk.style }}"><span style="{{ mk.dot }}"></span><span>{{ mk.label }}</span><span style="font-weight:500;opacity:.8;">{{ mk.time }}</span></button></sc-for>
+            </div>
+          </div>
+        </sc-if>
         <div style="display:flex;align-items:stretch;gap:0;">
         <sc-if value="{{ hasStemStrip }}" hint-placeholder-val="{{ false }}">
           <div style="flex:none;width:64px;margin-right:4px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px 0 0 12px;background:#0E0B12;">
@@ -915,6 +932,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <div ref="{{ overlayRef }}" sc-camel-on-pointer-down="{{ onWaveDown }}" sc-camel-on-double-click="{{ onWaveDouble }}" style="position:absolute;inset:0;cursor:pointer;touch-action:pan-y;">
                 <div ref="{{ selectionRef }}" style="position:absolute;top:0;bottom:0;left:0;width:0;display:none;background:rgba(255,255,255,.18);border-left:2px solid #fff;border-right:2px solid #fff;pointer-events:none;"></div>
                 <div ref="{{ playheadRef }}" style="position:absolute;top:0;bottom:0;left:0;width:2px;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.7);pointer-events:none;"></div>
+                <sc-for list="{{ markLines }}" as="ml" hint-placeholder-count="0"><div data-markline="1" style="{{ ml.style }}"><span style="{{ ml.tag }}">{{ ml.label }}</span></div></sc-for>
                 <sc-for list="{{ placedPins }}" as="pin" hint-placeholder-count="0">
                   <button data-t="{{ pin.t }}" sc-camel-on-pointer-down="{{ onPinDown }}" sc-camel-on-click="{{ onRemovePin }}" title="{{ pin.title }}" style="{{ pin.style }}" style-hover="background:#FFB020;color:#fff;opacity:1;">✕</button>
                 </sc-for>
@@ -2527,7 +2545,7 @@ Hook line here
           </div>
         </sc-for>
         <div style="font-size:11.5px;color:var(--dim);line-height:1.5;margin:4px 0 12px;font-family:'JetBrains Mono',monospace;">{{ lpNext }}</div>
-        <div style="font-size:12px;color:var(--soft);line-height:1.5;margin-bottom:12px;">Use Chrome, Edge or Firefox; Safari blocks websites from reaching your computer. If the browser asks to reach devices on your local network, allow it. The first run downloads the models (about 1–1.5 GB), then a song takes a few minutes.</div>
+        <div style="font-size:12px;color:var(--soft);line-height:1.5;margin-bottom:12px;">Use Chrome, Edge or Firefox; Safari blocks websites from reaching your computer. If the browser asks to reach devices on your local network, allow it. The first run downloads the models (about 3 GB), then a song takes a few minutes. With the script running you never upload a .json file: upload the song, paste the lyrics, mark where each section starts, and the word times come back on their own.</div>
         <sc-if value="{{ lpHasTest }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:var(--txt);margin-bottom:10px;">{{ lpTest }}</div></sc-if>
         <div style="display:flex;align-items:center;gap:8px;">
           <button sc-camel-on-click="{{ onLpTest }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;">Test connection</button>
