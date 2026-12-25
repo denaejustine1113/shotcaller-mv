@@ -16,12 +16,12 @@ const tones = { drums: t => (t % 0.5 < 0.1 ? ((Math.floor(t / 0.5) % 4 === 0) ? 
   vocals_backing: t => (t > 8 && (t % 4) < 1 ? 0.2 * Math.sin(2 * Math.PI * 660 * t) : 0) };
 for(const [id, fn] of Object.entries(tones)){ const f = path.join(STEM_DIR, 'stem_' + id + '.wav'); if(!fs.existsSync(f)) writeWav(f, fn); }
 const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
-(async () => { const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: Number(process.env.DSF || 1) }); const pg = await ctx.newPage();
+(async () => { const PAGE = await require('../tools/serve.js').serve(); const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: Number(process.env.DSF || 1) }); const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('dialog', d => { errs.push('DIALOG ' + d.message().slice(0,60)); d.dismiss(); });
   await pg.addInitScript(() => { localStorage.setItem('sc_local_prep', '1'); });   // Auto prep (local) on: these tests cover the prep service
   await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded','1'); } }, proj);
   const hook = () => pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
-  await pg.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500); await hook();
+  await pg.goto(PAGE); await pg.waitForTimeout(2500); await hook();
   let fails = 0; const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ' → ' + JSON.stringify(got))); if(!ok) fails++; };
 
   await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 1, subStep: 1 })); await pg.waitForTimeout(300);

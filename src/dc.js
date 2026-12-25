@@ -4687,8 +4687,8 @@ class Component extends DCLogic {
     try {
       const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
       if(!data) return;
-      const al = normAlignment(data);
-      if(al && al.words && al.words.length){ await this._storeAlignment(al); this._openTxPage(al, true); }
+      const al = this._keepHandWords(normAlignment(data));
+      if(al && al.words && al.words.length){ await this._storeAlignment(al); this._openTxPage(al, true); if(this._keptWords) this.setState({ measureWarn: (this._keptNote() + (this._followNote || '')).trim() }); }
       // pass 1's stems never arrived (service was off, page reloaded): take them now
       if(!(this.state.project.stemNames || []).length && await this._loadStemsFromPrep(data)) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
     } finally { this.setState({ txBusy: false, alignPending: false }); }
@@ -4868,6 +4868,35 @@ class Component extends DCLogic {
       }
     } finally { this.setState({ txBusy: false }); }
   }
+  // The prep timed the lyric sheet again (sheet saved, or ✦ Prep). Words you approved or timed by
+  // hand keep their times (Denae, 2026-12-25): both timings are paired with the sheet by text, your
+  // word wins, and new times only fill the room left around yours. A new time with no room is
+  // left out (it shows dashed). A word you took off the sheet goes. Sets this._keptWords.
+  _keepHandWords(data){
+    this._keptWords = 0;
+    const old = this._alignment, hand = (w) => !!(w && (w.approved || w.edited));
+    if(!data || !Array.isArray(data.words) || !data.words.length || !old || old === data || !(old.words || []).some(hand)) return data;
+    const tokens = this.parseLyrics(this.state.project.meta.lyrics || '').flatMap((b, blk) => b.lines.flatMap(l => l.split(/\s+/).filter(Boolean).map(text => ({ text, blk }))));
+    const A = matchLyricWords(tokens, old.words), B = matchLyricWords(tokens, data.words);
+    const mine = tokens.map((t, k) => A.real[k] && hand(old.words[A.at[k]]) ? { ...old.words[A.at[k]], word: t.text } : null), kept = mine.filter(Boolean).length;
+    if(!kept || kept < old.words.filter(hand).length * 0.5) return data;   // another song's words
+    const nextAt = new Array(tokens.length + 1).fill(Infinity);
+    for(let k = tokens.length - 1; k >= 0; k--) nextAt[k] = mine[k] ? mine[k].start : nextAt[k + 1];
+    const words = []; let end = -Infinity;
+    tokens.forEach((t, k) => {
+      let w = mine[k];
+      if(!w){
+        const n = B.at[k] >= 0 ? data.words[B.at[k]] : null; if(!n) return;
+        const a = Math.max(n.start, end), b = Math.min(n.end, nextAt[k + 1]);
+        if(b - a < Math.min(0.03, n.end - n.start)) return;
+        w = { ...n, start: a, end: b };
+      }
+      words.push(w); end = Math.max(end, w.end);
+    });
+    this._keptWords = kept;
+    return { ...data, words, ...(!data.grid && old.grid ? { grid: old.grid } : {}) };
+  }
+  _keptNote(){ const n = this._keptWords; return n ? ' Kept ' + n + ' word time' + (n === 1 ? '' : 's') + ' you set or approved.' : ''; }
   // keep alignment data in memory + IndexedDB and refresh every label that shows it
   async _storeAlignment(data, opts){
     const fresh = this._alignment !== data;   // new words, not one word edited
@@ -4943,6 +4972,7 @@ class Component extends DCLogic {
     const hasWords = data && Array.isArray(data.words) && data.words.length;
     const hasGrid = data && data.grid && data.grid.bpm;
     if(!hasWords && !hasGrid){ this._notice('No timed words in that file — expected a prep.json or words.json (each word needs a start and end).'); return; }
+    this._keptWords = 0; if(hasWords && how === 'prep') data = this._keepHandWords(data);
     if(hasWords) await this._storeAlignment(data);
     const gridDone = hasGrid ? await this._applyGrid(data.grid) : false;
     this.logEvent(how === 'prep' ? 'prep_service' : 'lyra_alignment_loaded');
@@ -4952,7 +4982,7 @@ this.setState({ stemsBarOff: false });
     const onDisk = data.stems && Object.keys(data.stems).length && !data.stem_urls, got = onDisk ? await this._stemsFromDisk(data) : 0;
     const st = got ? ' ' + got + ' stem' + (got === 1 ? '' : 's') + ' loaded from the prep folder.' : onDisk && !(this.state.project.stemNames || []).length ? ' Stems are on disk' + (data.out_dir ? ' in ' + data.out_dir + '/stems' : ' in the prep folder (~/shotcaller-prep/<song>/stems)') + ' — press ＋ Show stems above the waveform and pick the .wav files.' : '';
     this.setState({ measureWarn: '✴ ' + (hasWords ? 'Word timing loaded — ' + data.words.length + (data.words.length === 1 ? ' word' : ' words') + ((data.meta && data.meta.mode) === 'align' ? ' aligned to your lyric sheet' : '') + '.' : '') +
-      (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + (hasWords ? this._followNote || '' : '') + st +
+      (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + (hasWords ? this._keptNote() + (this._followNote || '') : '') + st +
       (hasWords ? ' Auto Section Map now cross-checks against word timing (Method C), and “Fill lyrics from alignment” can populate every card. ' + this._alignmentReport(data) : '') });
   }
   onAutoFillLyrics = () => {

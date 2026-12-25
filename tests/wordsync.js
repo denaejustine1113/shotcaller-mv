@@ -8,11 +8,11 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wordsync-'));
 const wav = (name) => { const sr = 8000, n = sr * 60, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
   for(let i = 0; i < n; i++) b.writeInt16LE(Math.round(9000 * Math.sin(i / 20)), 44 + i * 2); const f = path.join(dir, name + '.wav'); fs.writeFileSync(f, b); return f; };
-(async () => { const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: Number(process.env.DSF || 1) }); const pg = await ctx.newPage();
+(async () => { const PAGE = await require('../tools/serve.js').serve(); const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: Number(process.env.DSF || 1) }); const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('dialog', d => { errs.push('DIALOG ' + d.message().slice(0, 60)); d.dismiss(); });
   await pg.addInitScript(p => { if(!localStorage.getItem('seeded')){ localStorage.setItem('mvp_project_v2', JSON.stringify(p)); localStorage.setItem('seeded', '1'); } }, proj);
   const hook = () => pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
-  const open = async () => { await pg.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await pg.waitForTimeout(2500); await hook(); };
+  const open = async () => { await pg.goto(PAGE); await pg.waitForTimeout(2500); await hook(); };
   await open();
   let fails = 0; const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ' → ' + JSON.stringify(got))); if(!ok) fails++; };
 
@@ -73,6 +73,22 @@ const wav = (name) => { const sr = 8000, n = sr * 60, b = Buffer.alloc(44 + n * 
   await pg.evaluate(async () => { __inst._stems = {}; await new Promise(r => __inst.updateProject(p => ({ ...p, stemNames: [], stemView: { lanes: [], off: {}, solo: null } }), r)); await new Promise(r => __inst.setState({ localPrep: true }, r)); await __inst._loadAlignmentData(JSON.parse(JSON.stringify(__inst._alignment)), 'file'); }); await pg.waitForTimeout(800);
   r = await pg.evaluate(() => ({ lanes: __inst._stemView().lanes, warn: __inst.state.measureWarn }));
   check('service hands over the stems of that folder', r.lanes.join() === 'drums,bass' && asked.some(q => /job=MySong/.test(q)) && /2 stems loaded/.test(r.warn), { r, asked });
+  // the prep times the sheet again: words set by hand keep their times, the rest fill in around them
+  let sent = null; const again = async (l, ws) => { sent = ws; await pg.evaluate(async (l) => { await new Promise(r => __inst.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: l } }), r)); await __inst._alignPass2(); }, l); await pg.waitForTimeout(300); return pg.evaluate(() => ({ w: __inst._alignment.words.map(w => [w.word, w.start, w.end, !!w.approved]), warn: __inst.state.measureWarn })); };
+  await pg.route('http://127.0.0.1:8766/pro/transcribe', route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ words: sent, meta: { mode: 'align' } }) }));
+  await pg.evaluate(async (w) => { await __inst._storeAlignment({ words: w.map(x => ({ ...x, approved: true, edited: true })), meta: { mode: 'align' } }); }, words);
+  await pg.evaluate(() => { __inst._callPrep = async () => (await fetch('http://127.0.0.1:8766/pro/transcribe', { method: 'POST' })).json(); });   // no song is loaded here, so skip the upload
+  const text = lyrics.replace(/\[.*?\]/g, ' ').split(/\s+/).filter(Boolean);
+  let q = await again(lyrics, text.map((word, i) => ({ word, start: 1 + i * 1.5, end: 2.3 + i * 1.5, score: 0.9 })));
+  const same = W.every(([a, s, e]) => q.w.some(x => x[0] === a && x[1] === s && x[2] === e && x[3]));
+  check('re-timing keeps every word set by hand', same && /Kept 24 word times/.test(q.warn), q);
+  check('no word overlaps another', q.w.every((x, i) => !i || x[1] >= q.w[i-1][2] - 1e-6), q.w);
+  // a fixed word keeps its slot under the new spelling; a line added gets the prep's times; a line removed goes
+  q = await again(lyrics.replace('moving slow', 'movin slow').replace('nobody at home', 'nobody at home\nstay awhile').replace('red lamps on the river\n', ''), [...words.filter((_, i) => i > 4).map(w => ({ ...w, start: w.start + 0.3, end: w.end + 0.3 })), { word: 'stay', start: 42, end: 43 }, { word: 'awhile', start: 43, end: 44 }]);
+  check('edited sheet: fixed word keeps its time, new line timed, removed line gone', q.w.some(x => x.join() === 'movin,7.7,8.2,true') && q.w.some(x => x.join() === 'awhile,43,44,false') && !q.w.some(x => x[0] === 'lamps'), q.w);
+  // another song's words are not carried over
+  q = await again('[Verse]\ncompletely different song here\nabout the ocean', 'completely different song here about the ocean'.split(' ').map((word, i) => ({ word, start: i + 1, end: i + 1.9 })));
+  check('another song: nothing carried over', q.w.length === 7 && q.w.every(x => !x[3]), q.w);
   check('no page errors', !errs.length, errs);
   console.log(fails ? fails + ' failed' : 'all passed'); await b.close(); process.exit(fails ? 1 : 0);
 })();
