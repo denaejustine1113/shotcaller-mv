@@ -11,13 +11,14 @@ RUN pip install --no-cache-dir -r /tmp/requirements.lock
 
 FROM python:3.11-slim-bookworm
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg libsamplerate0 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=libs /venv /venv
 ENV PATH=/venv/bin:$PATH
 
 COPY tools/prep/prep.py host/app.py /app/
-RUN python /app/app.py check
+# samplerate is only loaded by the reverb model, so check it by name
+RUN python /app/app.py check && python -c "import samplerate"
 
 RUN useradd --uid 10001 --create-home app \
  && mkdir -p /data /models && chown app:app /data /models
