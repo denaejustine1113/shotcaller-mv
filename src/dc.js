@@ -952,6 +952,7 @@ class Component extends DCLogic {
       this._mwShown = this.state.measureWarn; clearTimeout(this._mwT);
       this._mwT = setTimeout(() => { this._mwShown = null; this.setState({ measureWarn: '' }); }, /^\u26a0|^⚠/.test(this.state.measureWarn) ? 12000 : 7000);
     }
+    this._keepMacroRules();
     this._bindVideoSrc();
     this._wfPaint();
     // uncontrolled time boxes (data-sync): follow the stored value whenever you're not typing in them
@@ -2678,10 +2679,11 @@ class Component extends DCLogic {
     window.removeEventListener('pointerup', this._onEdgeUp);
     const d = this._edge;
     if(this._edgeRAF){ cancelAnimationFrame(this._edgeRAF); this._edgeRAF = null; this._applyEdge(); }
+    if(d && d.kind === 'macro' && this._edgeMoved && this._barSeconds()){ this._edgeT = this._snapToBar(this._edgeT); this._applyEdge(); }
     const wasCard = d && d.kind === 'card';
     // drop any stale typed drafts for the dragged row so the list shows the new times
     if(d && d.kind === 'macro'){ delete this.macroDrafts[d.id]; if(d.nbId) delete this.macroDrafts[d.nbId]; }
-    this._edge = null;
+    this._edge = null; if(d && d.kind === 'macro') this.forceUpdate();   // the macro rules wait for the drag to end
     if(wasCard) this.updateProject(p => ({ ...p, sections: [...p.sections].sort((a,b)=>a.start-b.start) }));
     // arm the section on ANY barrier press (click or drag): its start becomes the
     // active marker, so SPACE plays exactly that span and stops at the closing barrier
@@ -4386,7 +4388,7 @@ class Component extends DCLogic {
   // macro brackets (Autopilot structure) — primary title + editable boundaries, no cards
   onMacroField = (e) => {
     const id = e.target.dataset.id, f = e.target.dataset.field;
-    this.updateProject(p => ({ ...p, macro: p.macro.map(m => m.id === id ? { ...m, [f]: e.target.value } : m) }));
+    this.updateProject(p => ({ ...p, macro: p.macro.map(m => m.id === id ? { ...m, [f]: e.target.value, ...(f === 'label' ? { named: true } : {}) } : m) }));
   }
   // per-field time editing: buffer the raw text so digits don't reformat / reorder mid-type,
   // commit (parse) on blur. Never re-sorts, so brackets stay put.
@@ -4402,11 +4404,9 @@ class Component extends DCLogic {
       const sorted = [...p.macro].sort((a,b)=>a.start-b.start);
       const idx = sorted.findIndex(m => m.id === id);
       const me = sorted[idx]; if(!me) return p;
-      // free ms editing — snap to a measure only when the typed value is already within
-      // ~⅓ bar of one (so fine manual adjustments to the ms are honored, not overridden)
+      // macro sections are whole measures (Denae, 2026-12-25): a typed time goes to the nearest one
       const bar = this._barSeconds();
-      let snapped = nv;
-      if(bar){ const near = this._snapToBar(nv); if(Math.abs(near - nv) < bar/3) snapped = near; }
+      let snapped = bar ? this._snapToBar(nv) : nv;
       snapped = round3(snapped);
       // auto-align: the touching neighbour's edge follows so the pair stays gapless.
       // Tolerance is a third of a bar (not 6ms) so a snapped/dragged boundary still
@@ -4582,7 +4582,7 @@ class Component extends DCLogic {
       const sorted = [...p.macro].sort((a,b)=>a.start-b.start);
       const idx = sorted.findIndex(m => m.id === id);
       const me = sorted[idx]; if(!me) return p;
-      const newEnd = round3(me.start + bars * barSec);
+      const newEnd = round3(me.start + Math.max(1, Math.round(bars)) * barSec);
       const moved = { ...me, end: newEnd };
       const next = sorted[idx+1];
       const touching = next && Math.abs(next.start - me.end) < 0.06;
@@ -4596,7 +4596,7 @@ class Component extends DCLogic {
         if(next && m.id === next.id && touching) return { ...m, start: newEnd };
         return m;
       });
-      macro = macro.map(m => m.id === id ? moved : m);
+      macro = [...macro, moved].sort((x, y) => x.start - y.start);   // the carve leaves the edited one out
       if(leftover){ const at = macro.findIndex(m => m.id === id); macro.splice(at+1, 0, leftover); }
       return { ...p, macro };
     });
@@ -4963,7 +4963,8 @@ class Component extends DCLogic {
       await new Promise(r => this.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: text } }), r));
     }
     // straight into sectioning — cards appear under the lyrics
-    await this.onLyraSectionMap();
+    if(!(this.state.project.lyricGroups || []).length) this._microFromWords(true);
+    if(!(this.state.project.macro || []).length) this._makeMacros();
     const rep = this._alignmentReport(data);
     if(rep) this.setState({ measureWarn: (this.state.measureWarn ? this.state.measureWarn + ' ' : '') + rep });
   }
@@ -5041,6 +5042,7 @@ this.setState({ stemsBarOff: false });
   // times, the lyric editor's horizontal lines and macro titling stay in sync with
   // manually corrected + locked cards, universally.
   _syncBracketsToCard(macro, card){
+    if(this._barSeconds()) return macro;   // macro lines stay on bar lines; a card never pulls one off
     const TOL = 1.25;
     const sorted = [...macro].sort((a,b)=>a.start-b.start);
     const snap = {};
@@ -7258,7 +7260,7 @@ this.setState({ stemsBarOff: false });
     this.updateProject(p => {
       const s = p.sections.find(x => x.id === id); if(!s) return p;
       let macro = p.macro;
-      if(on){
+      if(on && !this._barSeconds()){   // macro lines stay on bar lines
         macro = (p.macro||[]).map(m => {
           if(s.start >= m.start - 0.06 && s.end <= m.end + 0.06)
             return { ...m, start: Math.min(m.start, s.start), end: Math.max(m.end, s.end) };
@@ -7616,7 +7618,8 @@ this.setState({ stemsBarOff: false });
   }
   // one Ctrl/⌘-drag span = one macro-section; named from the lyrical section it covers
   _addMacroSpan(lo, hi){
-    const a = this._snapBeat(lo), b = this._snapBeat(hi);
+    const snap = (t) => this._barSeconds() ? this._snapToBar(t) : this._snapBeat(t);
+    const a = Math.max(0, snap(lo)), b = Math.max(snap(hi), this._barSeconds() ? round3(snap(lo) + this._barSeconds()) : 0);
     if(b - a < 0.05) return;
     const g = (typeof this._lyricGroupAt === 'function') ? this._lyricGroupAt(a, b) : null;
     const n = (this.state.project.macro||[]).length + 1;
@@ -10151,8 +10154,14 @@ this.setState({ stemsBarOff: false });
     const st = this.state, p = st.project;
     if((st.wfStep || 1) !== 2) return;
     if(!(p.lyricGroups || []).length){ if(!this._microFromWords(true)) return; }
-    if((((st.subStepT || {})[2]) || 1) === 3 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
+    if((((st.subStepT || {})[2]) || 1) >= 3 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
     else if((((st.subStepT || {})[2]) || 1) >= 3 && !st.mbMode) this._relayMacros();
+  }
+  // macros by the rules, without moving to another step
+  _makeMacros(){
+    const gs = this._macroSources(); if(!gs.length) return;
+    const { macro, note } = this._buildMacros(gs);
+    this.updateProject(p => ({ ...p, macro, macroSaved: true }), () => { this._draw(); if(note) this.setState({ measureWarn: note }); });
   }
   onMacrosFromLyricSections = async () => {
     const allGs = this._macroSources();
@@ -10205,33 +10214,99 @@ this.setState({ stemsBarOff: false });
       });
     }
     items.sort((x, y) => x.at - y.at);
+    // lines moved by hand (or held by a lock) stay where they were put, as long as that is a bar line
+    const prevOf = this._macroMatcher(old), had = items.map(x => prevOf(x.g ? { microId: x.g.id, label: x.nm } : { hdr: x.hdr, label: x.nm }));
+    const onBar = (t) => !bar || Math.abs(this._snapBarIn(t, b1, end) - t) < 0.002;
+    items.forEach((x, i) => {
+      const o = had[i], q = had[i-1], rule = x.at; if(!o || !o.auto || (!i && x.at <= b1)) return;
+      if(o.hand) x.at = this._snapBarIn(o.start, b1, end);
+      else if((o.locked || o.auto.split('|')[0] !== String(o.start)) && onBar(o.start)) x.at = o.start;
+      else if(q && q.locked && q.auto && onBar(q.end)) x.at = q.end;
+      x.hand = Math.abs(x.at - rule) > 0.002;
+    });
+    // at least one bar each, from Beat 1 to the last full bar
+    if(bar) items.forEach((x, i) => { if(i && x.at < items[i-1].at + bar - 0.002) x.at = round3(items[i-1].at + bar); });
+    if(bar && end - b1 > items.length * bar - 0.002) for(let i = items.length - 1; i >= 0; i--){ const top = this._snapBarIn(end - (items.length - i) * bar, b1, end); if(items[i].at > top + 0.002) items[i].at = top; }
     const mk = (nm, start, stop, more) => ({ id: uid(), label: nm, type: typeOf(nm), color: COLOR_BY_TYPE[typeOf(nm)] || '#9C90A6', start, end: stop, locked: false, ...more });
-    const out = items.map((x, i) => mk(x.nm, x.at, i + 1 < items.length ? items[i+1].at : Math.max(end, round3(x.at + 0.05)), x.g ? { microId: x.g.id } : { fixedName: true, hdr: x.hdr }));
+    const out = items.map((x, i) => mk(x.nm, x.at, i + 1 < items.length ? items[i+1].at : Math.max(end, round3(x.at + 0.05)), { ...(x.g ? { microId: x.g.id } : { fixedName: true, hdr: x.hdr }), ...(x.hand ? { hand: true } : {}) }));
     if(!out.length || out[0].start - b1 > 0.05) out.unshift(mk('Intro', b1, out.length ? out[0].start : end, { type: 'Intro', color: COLOR_BY_TYPE.Intro || '#6E8BFF', fixedName: true }));
     if(b1 > 0.002) out.unshift(mk('Lead-in', 0, b1, { type: 'Intro', color: '#6A5E72', leadIn: true, fixedName: true }));
     if(songEnd - out[out.length - 1].end > 0.002) out.push(mk('Lead-out', out[out.length - 1].end, songEnd, { type: 'Outro', color: '#6A5E72', fixedName: true }));
-    const same = (m, o) => m.microId ? o.microId === m.microId : !o.microId && o.hdr === m.hdr && o.label === m.label;
-    const macro = this._nameMacrosFromLyrics(out).map(m => { const o = (old || []).find(x => same(m, x)); return { ...m, ...(o ? { id: o.id, color: o.color } : {}), auto: m.start + '|' + m.end }; });
+    const find = this._macroMatcher(old), was = out.map(m => find(m));
+    const macro = this._nameMacrosFromLyrics(out.map((m, i) => { const o = was[i]; if(!o) return m;
+      const { hand, auto, ...keep } = o; return { ...keep, ...m, id: o.id, color: o.color, locked: !!o.locked, ...(o.named ? { label: o.label, named: true } : {}) }; })).map(m => ({ ...m, auto: m.start + '|' + m.end }));
     const undrawn = blocks.filter((b, i) => b.lines.length && !b.untitled && !all.some(g => g.blockIdx === i)).map(b => b.label);
     const note = [skipped.length ? skipped.join(', ') + ' starts in the same bar as the section before it, so it got the next bar' : '',
       noRoom.length ? 'no whole bar free for ' + noRoom.join(', ') : '', undrawn.length ? 'no micro section yet for ' + undrawn.join(', ') + ', so no macro section either' : ''].filter(Boolean).join(' \u00b7 ');
     return { macro, note: note ? '\u26a0 Macro sections: ' + note + '.' : '' };
   }
-  // Still exactly as the app laid them out (nothing locked, dragged, added, deleted or merged)?
-  // Then they may be laid out again when the micro sections change. Macros from before the
-  // `auto` stamp count when each comes from a micro section or is an Intro / Lead-in / Lead-out.
-  _macrosAreAuto(){
-    const p = this.state.project, ms = [...(p.macro || [])].sort((a, b) => a.start - b.start); if(!ms.length || (p.macroMerges || []).length) return false;
-    const old = !ms.some(m => m.auto);
-    return ms.every((m, i) => !m.locked && (old ? m.microId || m.fixedName || isLeadBr(m) : m.auto === m.start + '|' + m.end) && (!i || Math.abs(ms[i-1].end - m.start) < 0.002)) && ms.some(m => m.microId) && (!old || ms.some(m => m.fixedName));   // hand-drawn sets never have one of those
+  // finds the macro a rebuilt one replaces: same micro section or header, else the same name in
+  // the same order (micro sections made again get new ids). Each old macro is used once.
+  _macroMatcher(old){
+    const left = [...(old || [])].sort((a, b) => a.start - b.start), take = (t) => { const i = left.findIndex(t); return i < 0 ? null : left.splice(i, 1)[0]; };
+    const live = new Set((this.state.project.lyricGroups || []).map(g => g.id));
+    return (m) => (m.microId && take(o => o.microId === m.microId)) || (m.hdr != null && take(o => o.hdr === m.hdr && o.label === m.label))
+      || take(o => o.label === m.label && !(o.microId && live.has(o.microId)) && isLeadBr(o) === isLeadBr(m)) || null;
   }
-  // micro sections changed → lay the macros out again by the rules. Returns true when it did.
+  // nearest bar line, kept between Beat 1 and the last full bar
+  _snapBarIn(t, lo, hi){
+    const bar = this._barSeconds(); if(!bar) return round3(t);
+    const off = this.state.project.beatOffset || 0;
+    return Math.max(lo, Math.min(hi, round3(off + Math.round((t - off) / bar) * bar)));
+  }
+  // One macro per lyric header, in order, side by side: the app made them, so the app keeps them
+  // to the rules (a line moved by hand stays, see _buildMacros). Sets drawn, cut up, merged or
+  // with one deleted by hand keep their own sections: _barMacros only puts their lines on bars.
+  _macrosAreAuto(){
+    const p = this.state.project, ms = [...(p.macro || [])].sort((a, b) => a.start - b.start), body = ms.filter(m => !isLeadBr(m));
+    if(!body.length || (p.macroMerges || []).length) return false;
+    const ids = body.filter(m => m.microId).map(m => m.microId), lyra = body.every(m => m.lyraConfidence != null || m.lyraMeasures != null);
+    if(lyra) return true;   // from the old automatic section map
+    const old = !ms.some(m => m.auto);
+    if(!ids.length || new Set(ids).size !== ids.length || ms.some(m => m.auto === 'hand') || (old && !ms.some(m => m.fixedName))) return false;
+    const at = {}; (p.lyricGroups || []).forEach(g => { at[g.id] = g.start; });
+    const seq = ids.map(id => at[id]).filter(t => t != null);
+    return body.every((m, i) => (m.microId || m.fixedName) && (!i || Math.abs(body[i-1].end - m.start) < 0.06)) && seq.every((t, i) => !i || t >= seq[i-1]);
+  }
+  // Sections drawn or cut by hand: every edge on the nearest bar line, never shorter than a bar,
+  // nothing outside Beat 1 → last full bar but the Lead-in / Lead-out.
+  _barMacros(list){
+    const p = this.state.project, bar = this._barSeconds(); if(!bar || !list.length) return list;
+    const off = p.beatOffset || 0, b1 = off > 0.01 ? round3(off) : 0, sorted = [...list].sort((a, b) => a.start - b.start);
+    const songEnd = round3(p.duration || Math.max(...list.map(m => m.end))), lastBar = round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar), end = songEnd - lastBar > 0.002 ? lastBar : songEnd;
+    if(end - b1 < bar - 0.002) return list;
+    const body = []; let cur = b1;
+    sorted.filter(m => !isLeadBr(m)).forEach(m => {
+      const a = Math.max(cur, this._snapBarIn(m.start, b1, end)); if(a > end - bar + 0.002) return;   // only the Lead-out is left there
+      cur = Math.max(this._snapBarIn(m.end, b1, end), this._snapBarIn(a + bar, b1, end)); body.push(a === m.start && cur === m.end ? m : { ...m, start: a, end: cur });
+    });
+    if(!body.length) return list;
+    const leads = sorted.filter(isLeadBr), out = [...body], lead = (o, label, a, z) => o && o.start === a && o.end === z ? o : { ...(o || { id: uid(), label, type: label === 'Lead-in' ? 'Intro' : 'Outro', color: '#6A5E72', leadIn: label === 'Lead-in', fixedName: true, locked: false }), start: a, end: z };
+    const inn = leads.find(m => m.start < body[0].start + 0.002), tail = leads.find(m => m !== inn);
+    if(b1 > 0.002 && (inn || body[0].start === b1)) out.unshift(lead(inn, 'Lead-in', 0, b1));
+    if(songEnd - end > 0.002 && (tail || cur === end)) out.push(lead(tail, 'Lead-out', end, songEnd));
+    return out;
+  }
+  // THE macro rules, applied: returns true when the set is the app's own (laid out again)
   _relayMacros(){
-    if(!this._macrosAreAuto()) return false;
-    const gs = this._macroSources(); if(!gs.length) return false;
-    const { macro } = this._buildMacros(gs, this.state.project.macro), key = (l) => JSON.stringify([...l].sort((a, b) => a.start - b.start).map(m => [m.id, m.label, m.start, m.end, m.auto]));
-    if(key(macro) !== key(this.state.project.macro)) this.updateProject(pr => ({ ...pr, macro }), () => this._draw());
-    return true;
+    const cur = this.state.project.macro || []; if(!cur.length) return false;
+    const gs = this._macroSources(), own = gs.length > 0 && this._macrosAreAuto();
+    const next = own ? this._buildMacros(gs, cur).macro : this._barMacros(cur);
+    const key = (l) => JSON.stringify([...l].sort((a, b) => a.start - b.start).map(m => [m.id, m.label, m.start, m.end, m.auto, !!m.hand]));
+    // not an undo step of its own: it belongs to the change that caused it
+    if(key(next) !== key(cur)) this.setState(s => ({ project: { ...s.project, macro: next } }), () => { this.persist(); this._draw(); });
+    return own;
+  }
+  // Runs after every change (componentDidUpdate): whatever moved Beat 1, the tempo, the meter, the
+  // micro sections or a macro line, and however the project was opened, macros end up whole bars.
+  _keepMacroRules(){
+    const st = this.state, p = st.project, k = [p.macro, p.lyricGroups, p.bpm, p.beatOffset, p.timeSig, p.duration, p.meta && p.meta.lyrics], was = this._macRuleKey;
+    if(!(p.macro || []).length || (was && k.every((x, i) => x === was[i]))) return;
+    if(st.lbMode || st.showLyricsModal || st.setMacroActive || this._edge || this._bar || this._macroDrag) return;   // mid-edit: when it's done
+    // a tempo being typed ("1", "12", "120") must not squeeze the sections: wait until it settles
+    clearTimeout(this._macBpmT);
+    if(was && p.bpm !== was[2] && this._macBpm !== p.bpm){ const v = p.bpm; this._macBpmT = setTimeout(() => { this._macBpm = v; this._keepMacroRules(); }, 600); return; }
+    this._macRuleKey = k; this._relayMacros();
   }
   // trailing cards and detached bits belong to the macro of the header above them
   _macroSources(){ return this._lyricGroups().filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null)); }
@@ -10257,6 +10332,7 @@ this.setState({ stemsBarOff: false });
         const ov = Math.min(m.end, g.end) - Math.max(m.start, g.start);
         if(ov > bestOv){ bestOv = ov; best = g; }
       });
+      if(m.named) return m.label;
       if(m.fixedName) return this._normSecName(m.label);
       const own = fromMicro(m); if(own) return own;          // made from a micro section → its exact name
       if(best && bestOv > 0.02) return this._cleanSecName(best.name || '');
@@ -10465,7 +10541,7 @@ this.setState({ stemsBarOff: false });
     if((p.macro||[]).length) return;               // never overwrite existing macro work
     if(this._autoMacrosDone) return;
     this._autoMacrosDone = true;
-    if(typeof this.onLyraSectionMap === 'function') this.onLyraSectionMap();
+    this._makeMacros();
   }
   onLbDot = (e) => {
     const id = e.currentTarget.dataset.id, i = +e.currentTarget.dataset.i;
@@ -11475,7 +11551,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     window.removeEventListener('pointermove', this._onBarMove);
     window.removeEventListener('pointerup', this._onBarUp);
     if(this._barRAF){ cancelAnimationFrame(this._barRAF); this._barRAF = null; this._applyBar(); }
-    this._bar = null; this._barT = null;
+    if(this._bar && this._barT != null && this._barSeconds()){ this._barT = this._snapToBar(this._barT); this._applyBar(); }
+    this._bar = null; this._barT = null; this.forceUpdate();
   }
   shotsForSection(id){ return this.state.project.shots.filter(sh => (sh.sectionId||null) === (id||null)); }
 
