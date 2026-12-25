@@ -37,7 +37,7 @@ On Windows install Python 3.11, ffmpeg and the Microsoft C++ runtime first
 can't load its DLLs without the runtime. `serve` checks every library when it starts and
 prints the first real error of any that fail, with the fix.
 
-The first run downloads the models (about 1–1.5 GB in total) into
+The first run downloads the models (about 3 GB in total, half of it the medium Whisper model) into
 `~/.cache/shotcaller-prep/models` and the Whisper cache. After that it works offline.
 
 ## Use it
@@ -55,10 +55,16 @@ pasted, **✴ Transcribe lyrics** uses the same service. Works when the app is o
 a local file or on Chrome/Firefox from a hosted page; Safari blocks calls to localhost
 from https pages, so use the offline route there.
 
+With lyrics on the sheet the app first asks where each section starts (◧ Section marks):
+click the waveform once per section, then **✦ Time the words**. No `.json` upload is
+involved while the service runs.
+
 **Offline.** Process the song, then load `prep.json` with **⏱ Load word timing**:
 
 ```bash
 python tools/prep/prep.py run song.wav --lyrics lyrics.txt
+# better: also give one start time per [Section] on the sheet, in order (81.4 or 1:21.4 per line)
+python tools/prep/prep.py run song.wav --lyrics lyrics.txt --marks marks.txt
 ```
 
 Lyric sheet headers like `[Chorus]` or `Verse 2:` are skipped automatically.
@@ -67,7 +73,7 @@ Lyric sheet headers like `[Chorus]` or `Verse 2:` are skipped automatically.
 
 | Flag | Default | Notes |
 |---|---|---|
-| `--model` | `auto` | Whisper size. `auto` = `small` on CPU, `large-v3` on a GPU. Alignment needs much less model than transcription; try `medium` if words look off. |
+| `--model` | `auto` | Whisper size. `auto` = `medium` to time your lyrics. To write lyrics down when there are none, `small` on CPU and `large-v3` on a GPU. |
 | `--quality best` | `fast` | Fine-tuned Demucs + BS-RoFormer vocal pass. Cleaner, several times slower on CPU. |
 | `--no-stems` | | Align on the full mix (fast, less accurate under loud music). |
 | `--no-dry` | | Skip lead/backing split and de-reverb. |
@@ -80,7 +86,32 @@ Lyric sheet headers like `[Chorus]` or `Verse 2:` are skipped automatically.
 Speed on CPU: stems are the slow part. Expect several minutes per song with the default
 `fast` settings on a typical laptop, and much longer with `--quality best`.
 
+## Section marks and timing corrections
+
+With marks, Whisper hears each section on its own with only that section's lyrics, so a
+passage can't land elsewhere in the song. Backing lines in (parentheses) are always timed
+(Denae, 2026-12-25). Without marks they cost a little accuracy on Count Down (68 edges over
+300 ms instead of 63), so marks are still the better route.
+
+Aligned words are then corrected (`refine_words`): a lost word borrows from the same words
+elsewhere in the song, a first word that swallowed a pause is cut back, boundaries shift by
+the model's usual error (`MODEL_FIX`), and edges move onto dips in the vocal within 120 ms.
+The untouched timing stays in each word's `raw`.
+
+Measured on one song timed by ear (255 words, 510 edges, 2026-12-25): edges more than
+300 ms off went from 116 (small, whole song, before) to 44 (medium, exact marks, all
+corrections). `MODEL_FIX` was tuned on that same song, so refit it when more songs exist.
+
 ## Also accepted by the app
 
 **⏱ Load word timing** also reads WhisperX output (`segments[].words` / `word_segments`)
 and stable-ts / faster-whisper JSON, keeping their confidence scores.
+
+## Words that aren't on the lyric sheet
+
+Before timing your lyrics, the script listens once without them (Whisper transcribe, same model) and
+compares what it heard with the sheet. A phrase it heard clearly between two lyric words, with no sheet
+words left over there, is sung but missing from the sheet: it is timed with the rest and comes back
+with `"extra": true`, and the app shows it in amber so you can add it to the sheet or dismiss it. This
+adds one listening pass (about 1.5 minutes on a CPU for a 4-minute song). Lines in ( ) are timed like
+any other line, unless they only name a section, such as `(Chorus)`.

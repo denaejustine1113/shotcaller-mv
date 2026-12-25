@@ -345,7 +345,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
       <label style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:600;">📂 Open saved project<input type="file" accept=".json,application/json" sc-camel-on-change="{{ onOpenProject }}" style="display:none;"></label><button sc-camel-on-click="{{ onNewProject }}" title="Save this project to memory and start a new one" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:600;">＋ New</button><div style="flex:1;"></div>
       
       
-      <button sc-camel-on-click="{{ onOpenGenRules }}" title="{{ grBtnTitle }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:600;">⚙ Generation rules</button><button sc-camel-on-click="{{ onSaveProject }}" title="Download this project as a .mvp.json file — audio included — re-open it any time to continue" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:600;">💾 Save file</button><button sc-camel-on-click="{{ onExport }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:500;" style-hover="background:#2A2132;">Export PDF</button><button sc-camel-on-click="{{ onOpenVault }}" title="Open the lyric vault — saved copies of your lyric sheets" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.8vw,12px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">🎵 Lyric vault</button>
+      <button sc-camel-on-click="{{ onOpenGenRules }}" title="{{ grBtnTitle }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:600;">⚙ Generation rules</button><button sc-camel-on-click="{{ onSaveOpen }}" data-savebtn="1" title="Save the whole project, or just the portions you tick" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:600;">💾 Save file</button><button sc-camel-on-click="{{ onExport }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:500;" style-hover="background:#2A2132;">Export PDF</button><button sc-camel-on-click="{{ onOpenVault }}" title="Open the lyric vault — saved copies of your lyric sheets" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.8vw,12px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">🎵 Lyric vault</button>
     </div>
   </header><sc-if value="{{ showPhases }}" hint-placeholder-val="{{ false }}"><nav style="display:flex;align-items:flex-end;gap:6px;padding:7px 16px 0;border-bottom:1px solid var(--line);background:#0E0B12;">
     <sc-for list="{{ navItems }}" as="n" hint-placeholder-count="3">
@@ -762,7 +762,8 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
             <sc-if value="{{ su2 }}" hint-placeholder-val="{{ false }}">
               <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onRunPrep }}" title="Runs the local prep service (python tools/prep/prep.py serve): stems, word timing against your lyric sheet (or a transcription when there is none), and the beat grid" style="{{ prepStyle }}">{{ prepBtnShort }}</button></sc-if>
-              <sc-if value="{{ localPrepOn }}" hint-placeholder-val="{{ false }}"><label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label></sc-if>
+              <sc-if value="{{ markBtnOn }}" hint-placeholder-val="{{ false }}"><button data-markopen="1" sc-camel-on-click="{{ onOpenMarks }}" title="Mark where each section starts, so the words are timed one section at a time" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">◧ Section marks</button></sc-if>
+              <sc-if value="{{ stemPickOn }}" hint-placeholder-val="{{ false }}"><label title="Load stem .wav files from the prep folder (~/shotcaller-prep/&lt;song&gt;/stems)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">＋ Stems<input type="file" accept="audio/*,.wav" multiple="multiple" sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label></sc-if>
               <button sc-camel-on-click="{{ onOpenLocalPrep }}" title="Auto prep: word timing and stems from a free script on your own computer" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;">{{ lpSetupLabel }}</button>
               <sc-if value="{{ hasDockNote }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onDockNotice }}" title="{{ dockNoteTitle }}" style="{{ dockNoteStyle }}">{{ dockNote }}</button></sc-if>
               <sc-if value="{{ hasStems }}" hint-placeholder-val="{{ false }}">
@@ -870,7 +871,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             </sc-if>
           </sc-if>
           <div style="flex:1;min-width:12px;"></div>
-          <sc-if value="{{ t2Align }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignSectionsToLyrics }}" title="Lyrics changed? Re-pair the micro sections with the lyric sheet in order — section spans stay put" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #6E8BFF;color:#B3C1FF;">↻ Align sections to lyrics</button></sc-if>
+          <sc-if value="{{ t2Align }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignSectionsToLyrics }}" title="Lyrics changed? Re-pair the micro sections with the lyric sheet — with word timing they also go to their first word → last word" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #6E8BFF;color:#B3C1FF;">↻ Align sections to lyrics</button></sc-if>
           <sc-if value="{{ t2AlignMacro }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onAlignMacrosToLyrics }}" title="Re-pair the macro sections with the micro sections in order — each takes its micro section's name; times stay put" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #FFC24D;color:#FFE2A6;">↻ Align sections to lyrics</button></sc-if>
           <sc-if value="{{ startOverOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onStartOver }}" title="{{ startOverTitle }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:transparent;border:1px solid #FF5C7A;color:#FF5C7A;">⟲ Start Over</button></sc-if>
           <sc-if value="{{ t2MicroChk }}" hint-placeholder-val="{{ false }}"><button data-send="micro" sc-camel-on-click="{{ onCardsFromLyricSections }}" title="Send your micro (vocal) sections to a shot card list, as they are or divided into shorter shots" style="flex:none;cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;">→ Send micro sections to shot cards</button></sc-if>
@@ -879,7 +880,31 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           
           
           
-        </div><div style="box-sizing: border-box; display: flex; gap: 2px; justify-content: flex-end; align-items: normal; position: static"></div><div style="display:flex;align-items:stretch;gap:0;">
+        </div><div style="box-sizing: border-box; display: flex; gap: 2px; justify-content: flex-end; align-items: normal; position: static"></div>
+        <sc-if value="{{ stemsWait }}" hint-placeholder-val="{{ false }}">
+          <div data-stemsbar="1" style="display:flex;align-items:center;gap:10px;margin:0 0 6px;padding:6px 10px;border:1px solid #3DFFB0;border-radius:9px;background:rgba(61,255,176,.08);">
+            <span style="flex:1 1 auto;min-width:0;font-size:12px;line-height:1.4;color:var(--txt);overflow-wrap:anywhere;">{{ stemsWaitText }}</span>
+            <label style="flex:none;cursor:pointer;border-radius:7px;padding:6px 11px;font-size:11.5px;font-weight:800;white-space:nowrap;background:#3DFFB0;color:#0F0C14;">＋ Show stems<input type="file" accept="audio/*,.wav" multiple="multiple" sc-camel-on-change="{{ onLoadStemFiles }}" style="display:none;"></label>
+            <button sc-camel-on-click="{{ onStemsBarClose }}" title="Hide this for now" style="flex:none;cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;width:24px;height:24px;font-size:11px;">✕</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ markOn }}" hint-placeholder-val="{{ false }}">
+          <div data-markbar="1" style="margin:0 0 6px;padding:8px 10px;border:1px solid #B77DFF;border-radius:9px;background:rgba(183,125,255,.10);">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="flex:1 1 320px;min-width:0;"><div data-marktitle="1" style="font-size:13px;font-weight:800;color:var(--txt);">{{ markTitle }}</div><div style="font-size:12px;line-height:1.4;color:var(--soft);overflow-wrap:anywhere;">{{ markHint }}</div></div>
+              <span style="flex:none;font-size:11.5px;color:var(--soft);white-space:nowrap;">{{ markCount }}</span>
+              <button data-markhere="1" sc-camel-on-click="{{ onMarkHere }}" title="Mark at the playhead (M)" style="flex:none;cursor:pointer;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--txt);">Mark at playhead</button>
+              <button data-markreset="1" sc-camel-on-click="{{ onMarkReset }}" title="Remove every mark" style="flex:none;cursor:pointer;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">Start over</button>
+              <button data-markskip="1" sc-camel-on-click="{{ onMarkSkip }}" title="Time the whole song in one go. Passages can end up in the wrong part of the song." style="flex:none;cursor:pointer;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);color:var(--soft);">Skip marks</button>
+              <button data-markrun="1" sc-camel-on-click="{{ onMarkRun }}" disabled="{{ markRunOff }}" title="Time every word, one section at a time. Needs the prep script running on this computer; no file upload." style="{{ markRunStyle }}">{{ markRunLabel }}</button>
+              <button sc-camel-on-click="{{ onCloseMarks }}" title="Close. Your marks are kept." style="flex:none;cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;width:24px;height:24px;font-size:11px;">✕</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">
+              <sc-for list="{{ markChips }}" as="mk" hint-placeholder-count="0"><button data-i="{{ mk.i }}" data-markchip="1" sc-camel-on-click="{{ onMarkPick }}" title="{{ mk.title }}" style="{{ mk.style }}"><span style="{{ mk.dot }}"></span><span>{{ mk.label }}</span><span style="font-weight:500;opacity:.8;">{{ mk.time }}</span></button></sc-for>
+            </div>
+          </div>
+        </sc-if>
+        <div style="display:flex;align-items:stretch;gap:0;">
         <sc-if value="{{ hasStemStrip }}" hint-placeholder-val="{{ false }}">
           <div style="flex:none;width:64px;margin-right:4px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px 0 0 12px;background:#0E0B12;">
             <div style="height:21px;flex:none;"></div>
@@ -907,6 +932,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <div ref="{{ overlayRef }}" sc-camel-on-pointer-down="{{ onWaveDown }}" sc-camel-on-double-click="{{ onWaveDouble }}" style="position:absolute;inset:0;cursor:pointer;touch-action:pan-y;">
                 <div ref="{{ selectionRef }}" style="position:absolute;top:0;bottom:0;left:0;width:0;display:none;background:rgba(255,255,255,.18);border-left:2px solid #fff;border-right:2px solid #fff;pointer-events:none;"></div>
                 <div ref="{{ playheadRef }}" style="position:absolute;top:0;bottom:0;left:0;width:2px;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.7);pointer-events:none;"></div>
+                <sc-for list="{{ markLines }}" as="ml" hint-placeholder-count="0"><div data-markline="1" style="{{ ml.style }}"><span style="{{ ml.tag }}">{{ ml.label }}</span></div></sc-for>
                 <sc-for list="{{ placedPins }}" as="pin" hint-placeholder-count="0">
                   <button data-t="{{ pin.t }}" sc-camel-on-pointer-down="{{ onPinDown }}" sc-camel-on-click="{{ onRemovePin }}" title="{{ pin.title }}" style="{{ pin.style }}" style-hover="background:#FFB020;color:#fff;opacity:1;">✕</button>
                 </sc-for>
@@ -2182,7 +2208,7 @@ Hook line here
         <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:24px;">
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
             <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">1</span>Plan a music video shoot (director, artist, crew)</summary>
-            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: upload the song, paste the lyric sheet with headers like [Verse 1], check the BPM, drop Beat 1.</li><li style="margin:3px 0;">Tab 3: make the lip sync shots — <b>Create from Lyrics</b>, or <b>✦ Auto create Lip Sync Shots</b> with your target ASL in the box.</li><li style="margin:3px 0;">Add the B-roll / performance moments with <b>BEGIN MANUAL SPECIAL/OTHER SHOT CARDS</b> (Ctrl/⌘-click on the waveform, then click to close the shot).</li><li style="margin:3px 0;">Tab 4: <b>✦ Fill gaps</b>, then <b>✂ Slice gaps to ASL</b>. Give each card a title (the shot idea) and lock it.</li><li style="margin:3px 0;"><b>Export PDF</b> for the crew’s shot list. <b>💾 Save file</b> keeps the whole project to reopen later.</li></ol>
+            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: upload the song, paste the lyric sheet with headers like [Verse 1], check the BPM, drop Beat 1.</li><li style="margin:3px 0;">Tab 3: make the lip sync shots — <b>Create from Lyrics</b>, or <b>✦ Auto create Lip Sync Shots</b> with your target ASL in the box.</li><li style="margin:3px 0;">Add the B-roll / performance moments with <b>BEGIN MANUAL SPECIAL/OTHER SHOT CARDS</b> (Ctrl/⌘-click on the waveform, then click to close the shot).</li><li style="margin:3px 0;">Tab 4: <b>✦ Fill gaps</b>, then <b>✂ Slice gaps to ASL</b>. Give each card a title (the shot idea) and lock it.</li><li style="margin:3px 0;"><b>Export PDF</b> for the crew’s shot list. <b>💾 Save file</b> → <b>Save all</b> keeps the whole project to reopen later.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
             <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">2</span>Make an AI-generated music video</summary>
@@ -2234,7 +2260,7 @@ Hook line here
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
             <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">14</span>Hand the project to an editor or collaborator</summary>
-            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;"><b>💾 Save file</b> — it carries the audio inside, so <b>Open saved project</b> restores everything on another computer.</li></ol>
+            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;"><b>💾 Save file</b> → <b>Save all</b> — it carries the audio inside, so <b>Open saved project</b> restores everything on another computer.</li></ol>
           </details>
         </div>
         <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:10px;">Good to know</div>
@@ -2438,6 +2464,31 @@ Hook line here
       </div>
     </div>
   </sc-if>
+  <!-- ============ 💾 SAVE ============ -->
+  <sc-if value="{{ saveOpen }}" hint-placeholder-val="{{ false }}">
+    <div sc-camel-on-click="{{ onSaveClose }}" style="position:fixed;inset:0;z-index:390;background:rgba(14,11,18,.78);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;">
+      <div data-savemodal="1" sc-camel-on-click="{{ stop }}" style="background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:500px;width:100%;max-height:92vh;overflow-y:auto;padding:20px 22px;box-shadow:0 30px 80px rgba(0,0,0,.55);">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+          <div style="font-size:16px;font-weight:800;color:var(--txt);">💾 Save</div>
+          <div style="flex:1;"></div>
+          <button sc-camel-on-click="{{ onSaveClose }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;">✕ Close</button>
+        </div>
+        <button data-saveall="1" sc-camel-on-click="{{ onSaveWhole }}" style="cursor:pointer;width:100%;text-align:left;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:var(--txt);border-radius:9px;padding:11px 14px;"><span style="display:block;font-size:14px;font-weight:800;">Save all</span><span style="display:block;font-size:11.5px;color:var(--soft);margin-top:3px;line-height:1.45;">The whole project in one .mvp.json, audio included. Stems are not inside it: tick them below.</span></button>
+        <div style="display:flex;align-items:center;gap:10px;margin:16px 0 8px;">
+          <span style="font-size:12px;font-weight:700;color:var(--soft);">Or pick portions</span>
+          <div style="flex:1;"></div>
+          <button data-savepickall="1" sc-camel-on-click="{{ onSavePickAll }}" style="cursor:pointer;background:transparent;border:none;color:var(--soft);display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;padding:4px 0;"><span style="{{ saveBoxAll }}">{{ saveTickAll }}</span>Check every box</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <sc-for list="{{ saveParts }}" as="sv" hint-placeholder-count="0">
+            <button data-savepart="1" role="checkbox" aria-checked="{{ sv.on }}" data-id="{{ sv.id }}" sc-camel-on-click="{{ onSavePick }}" style="{{ sv.style }}"><span style="{{ sv.box }}">{{ sv.tick }}</span><span style="flex:1;min-width:0;"><span style="display:block;font-size:13px;font-weight:700;">{{ sv.name }}</span><span style="display:block;font-size:11px;color:var(--dim);margin-top:2px;">{{ sv.file }}</span></span><span style="flex:none;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--soft);">{{ sv.info }}</span></button>
+          </sc-for>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:14px;"><button data-savego="1" sc-camel-on-click="{{ onSaveChecked }}" style="{{ saveGoStyle }}">{{ saveGoLabel }}</button></div>
+        <div style="font-size:11.5px;color:var(--dim);line-height:1.5;margin-top:10px;">One box saves that file on its own; several save as one .zip. 📂 Open saved project loads back whole projects, word timings, sections and shot cards.</div>
+      </div>
+    </div>
+  </sc-if>
   <!-- ============ ★ PRO / LICENCE ============ -->
   <sc-if value="{{ proOpen }}" hint-placeholder-val="{{ false }}">
     <div sc-camel-on-click="{{ onProClose }}" style="position:fixed;inset:0;z-index:395;background:rgba(14,11,18,.78);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;">
@@ -2480,10 +2531,20 @@ Hook line here
           <div style="flex:1;"></div>
           <button sc-camel-on-click="{{ onCloseLocalPrep }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;">✕ Close</button>
         </div>
-        <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:12px;">Auto prep times every sung word and splits the song into stems, so micro sections and cuts land on real word times. It runs on your own computer with a free Python script; your song never leaves your machine. Everything in ShotCaller MV also works by hand without it. One-time setup, about 10 minutes:</div>
+        <div style="font-size:12.5px;color:var(--soft);line-height:1.55;margin-bottom:12px;"><sc-if value="{{ lpSrv }}" hint-placeholder-val="{{ false }}"><span>Auto prep times every sung word and splits the song into stems. Here it runs on a server you host, so nothing has to run on this computer. Your song and lyrics are sent to that server.</span></sc-if><sc-if value="{{ lpPc }}" hint-placeholder-val="{{ true }}"><span>Auto prep times every sung word and splits the song into stems, so micro sections and cuts land on real word times. It runs on your own computer with a free Python script; your song never leaves your machine. Everything in ShotCaller MV also works by hand without it. One-time setup, about 10 minutes:</span></sc-if></div>
         <div style="display:flex;gap:6px;margin-bottom:12px;">
           <sc-for list="{{ lpTabs }}" as="t" hint-placeholder-count="3"><button data-os="{{ t.id }}" sc-camel-on-click="{{ onLpOs }}" style="{{ t.style }}">{{ t.label }}</button></sc-for>
         </div>
+        <sc-if value="{{ lpSrv }}" hint-placeholder-val="{{ false }}">
+          <div data-lpsrv="1" style="margin-bottom:14px;">
+            <div style="font-size:12.5px;color:var(--txt);font-weight:700;margin-bottom:5px;">Server address</div>
+            <input data-srvurl="1" data-sync="1" data-v="{{ srvUrl }}" sc-camel-default-value="{{ srvUrl }}" sc-camel-on-change="{{ onSrvUrl }}" placeholder="https://" autocomplete="off" spellcheck="false" style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:12.5px;font-family:'JetBrains Mono',monospace;outline:none;margin-bottom:10px;">
+            <div style="font-size:12.5px;color:var(--txt);font-weight:700;margin-bottom:5px;">Access code</div>
+            <input data-srvcode="1" type="password" data-sync="1" data-v="{{ srvCode }}" sc-camel-default-value="{{ srvCode }}" sc-camel-on-change="{{ onSrvCode }}" autocomplete="off" style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:12.5px;font-family:'JetBrains Mono',monospace;outline:none;">
+            <div style="font-size:12px;color:var(--soft);line-height:1.5;margin-top:10px;">Tailscale has to be connected on this device. If the browser asks to reach devices on your local network, allow it. The address and code stay in this browser and are never saved in a project file.</div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ lpPc }}" hint-placeholder-val="{{ true }}"><div>
         <sc-for list="{{ lpSteps }}" as="st" hint-placeholder-count="5">
           <div style="margin-bottom:10px;">
             <div style="font-size:12.5px;color:var(--txt);font-weight:700;margin-bottom:5px;">{{ st.n }}. {{ st.title }}</div>
@@ -2494,7 +2555,8 @@ Hook line here
           </div>
         </sc-for>
         <div style="font-size:11.5px;color:var(--dim);line-height:1.5;margin:4px 0 12px;font-family:'JetBrains Mono',monospace;">{{ lpNext }}</div>
-        <div style="font-size:12px;color:var(--soft);line-height:1.5;margin-bottom:12px;">Use Chrome, Edge or Firefox; Safari blocks websites from reaching your computer. If the browser asks to reach devices on your local network, allow it. The first run downloads the models (about 1–1.5 GB), then a song takes a few minutes.</div>
+        <div style="font-size:12px;color:var(--soft);line-height:1.5;margin-bottom:12px;">Use Chrome, Edge or Firefox; Safari blocks websites from reaching your computer. If the browser asks to reach devices on your local network, allow it. The first run downloads the models (about 3 GB), then a song takes a few minutes. With the script running you never upload a .json file: upload the song, paste the lyrics, mark where each section starts, and the word times come back on their own.</div>
+        </div></sc-if>
         <sc-if value="{{ lpHasTest }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:var(--txt);margin-bottom:10px;">{{ lpTest }}</div></sc-if>
         <div style="display:flex;align-items:center;gap:8px;">
           <button sc-camel-on-click="{{ onLpTest }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;">Test connection</button>
@@ -2526,6 +2588,7 @@ Hook line here
             <button data-p="0" sc-camel-on-click="{{ onLyrPage }}" title="Back to the lyric sheet" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:8px;padding:7px 11px;font-size:12px;font-weight:700;">&lt;-- Lyrics</button>
             <span style="font-size:15px;font-weight:700;letter-spacing:-.01em;">Lyric Transcription</span>
             <span style="font-size:11px;color:var(--dim);">{{ txNote }}</span>
+            <sc-if value="{{ txHasApproved }}" hint-placeholder-val="{{ false }}"><span data-approved="1" title="Words whose timing you've approved (✓ Approve, or by nudging / resizing them)" style="font-size:11px;font-weight:800;color:#3DFFB0;white-space:nowrap;">{{ txApproved }}</span></sc-if>
           </sc-if>
           <sc-if value="{{ lyrPage0 }}" hint-placeholder-val="{{ true }}">
           <span style="font-size:15px;font-weight:700;letter-spacing:-.01em;">Lyrics</span>
@@ -2578,10 +2641,19 @@ First line…
         </sc-if>
         </div>
         <div style="display:{{ lyrPage1Disp }};flex:1 1 auto;min-height:0;flex-direction:column;">
+          <div data-txsource="1" style="flex:none;display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:11.5px;color:var(--soft);">
+            <span>{{ txSource }}</span>
+            <sc-if value="{{ txCanPeek }}" hint-placeholder-val="{{ false }}"><button data-txpeek="1" sc-camel-on-click="{{ onTxPeek }}" title="Compare: what Whisper found this time, before your own times were kept" style="cursor:pointer;background:var(--panel2);border:1px solid #B77DFF;color:#E0C8FF;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;">{{ txPeekLabel }}</button></sc-if>
+          </div>
           <div style="flex:1 1 auto;min-height:0;overflow-y:auto;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px 16px;">
             <sc-if value="{{ txEmpty }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px;color:var(--dim);line-height:1.7;">{{ txEmptyNote }}</div></sc-if>
             <sc-for list="{{ txRows }}" as="tr" hint-placeholder-count="0">
               <sc-if value="{{ tr.isHead }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#B77DFF;margin:10px 0 6px;">[{{ tr.head }}]</div></sc-if>
+              <sc-if value="{{ tr.isExtra }}" hint-placeholder-val="{{ false }}"><div data-extrahead="1" style="display:flex;align-items:center;gap:8px;margin:2px 0 5px;">
+                <span style="font-size:10px;font-weight:800;letter-spacing:.06em;color:#FFB020;">SUNG, BUT NOT ON YOUR SHEET</span>
+                <button data-extraadd="1" data-i="{{ tr.xi }}" sc-camel-on-click="{{ onExtraAdd }}" title="Put these words on the lyric sheet, where they are sung" style="cursor:pointer;background:#FFB020;color:#130F17;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;">＋ Add to sheet</button>
+                <button data-extradrop="1" data-i="{{ tr.xi }}" sc-camel-on-click="{{ onExtraDrop }}" title="Not a lyric: take it off" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--soft);border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;">✕ Not a lyric</button>
+              </div></sc-if>
               <div style="display:flex;flex-wrap:wrap;align-items:flex-start;">
                 <sc-for list="{{ tr.words }}" as="tw" hint-placeholder-count="0">
                   <button data-i="{{ tw.i }}" sc-camel-on-click="{{ onWordPick }}" title="{{ tw.title }}" style="{{ tw.style }}"><span>{{ tw.word }}</span><span style="font-size:8.5px;font-weight:600;opacity:.55;font-family:'JetBrains Mono',monospace;">{{ tw.t }}</span></button>
@@ -2590,23 +2662,51 @@ First line…
             </sc-for>
           </div>
           <sc-if value="{{ wordOn }}" hint-placeholder-val="{{ false }}">
-            <div style="flex:none;margin-top:10px;display:flex;flex-direction:column;gap:8px;background:#130F17;border:1px solid #B77DFF;border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.45);">
+            <div data-wordeditor="1" style="flex:none;margin-top:10px;display:flex;flex-direction:column;gap:8px;background:#130F17;border:1px solid #B77DFF;border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.45);">
               <div style="display:flex;align-items:center;gap:8px;">
-                <span style="font-size:15px;font-weight:800;color:var(--txt);">{{ wordText }}</span>
                 <sc-if value="{{ wordShaky }}" hint-placeholder-val="{{ false }}"><span style="font-size:10px;font-weight:800;color:#FF6B8B;letter-spacing:.06em;">SHAKY</span></sc-if>
                 <span style="font-size:10.5px;color:var(--dim);">{{ wordConf }}</span>
                 <div style="flex:1;"></div>
-                <sc-if value="{{ wordShaky }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onWordApprove }}" title="The timing is right — clear the red flag" style="cursor:pointer;background:#3DFFB0;color:#0F0C14;border:none;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:800;">✓ Approve</button></sc-if>
+                <sc-if value="{{ wfHasVocal }}" hint-placeholder-val="{{ false }}"><button data-wfsrc="1" sc-camel-on-click="{{ onWfSrc }}" title="What you see and hear here — click to switch between the vocal stem and the full song" style="cursor:pointer;background:var(--panel2);border:1px solid #FF4FA3;color:#FF8CC4;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;">{{ wfSrcLabel }}</button></sc-if>
+                <span style="font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--dim);">WORDS</span>
+                <span title="How many words to show and play together" style="display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;"><sc-for list="{{ wfCounts }}" as="wc" hint-placeholder-count="0"><button data-wfcount="1" data-v="{{ wc.v }}" sc-camel-on-click="{{ onWfCount }}" style="{{ wc.style }}">{{ wc.label }}</button></sc-for></span>
+                <span style="font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--dim);">SPEED</span>
+                <span title="Playback speed (the singer's tone stays the same)" style="display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;"><sc-for list="{{ wfSpeeds }}" as="sp" hint-placeholder-count="0"><button data-wfspeed="1" data-v="{{ sp.v }}" sc-camel-on-click="{{ onWfSpeed }}" style="{{ sp.style }}">{{ sp.label }}</button></sc-for></span>
+                <button data-wapprove="1" sc-camel-on-click="{{ onWordApprove }}" title="{{ wordApproveTitle }}" style="{{ wordApproveStyle }}">{{ wordApproveLabel }}</button>
                 <button sc-camel-on-click="{{ onWordClose }}" title="Close" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:7px;width:28px;height:28px;font-size:12px;">✕</button>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap;">
-                <button sc-camel-on-click="{{ onWordPlay }}" title="Play this word" style="flex:none;cursor:pointer;background:#B77DFF;color:#130F17;border:none;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">▶ Play</button>
-                <button data-wide="1" sc-camel-on-click="{{ onWordPlay }}" title="Play it with the words either side, to check the neighbours too" style="flex:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:7px 10px;font-size:11px;font-weight:700;">▶ With neighbours</button>
-                <div style="flex:1;"></div>
-                <button data-dir="-1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Nudge sooner: click = 1 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">◀ Nudge sooner</button>
-                <span style="flex:none;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--txt);white-space:nowrap;min-width:210px;text-align:center;">{{ wordTimes }}</span>
-                <button data-dir="1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Nudge later: click = 1 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;">Nudge later ▶</button>
+              <div style="display:flex;align-items:center;gap:8px;background:#000;border:1px solid var(--line);border-radius:8px;min-height:74px;">
+                <button data-d="-1" sc-camel-on-click="{{ onWordStep }}" title="Previous word" style="cursor:pointer;background:transparent;border:none;color:var(--dim);font-size:26px;font-weight:600;padding:6px 14px;flex:1 0 44px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;">{{ wordPrev }}</button>
+                <span data-wfword="1" style="flex:0 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:0 12px;padding:6px 0;"><sc-for list="{{ wfWords }}" as="fw" hint-placeholder-count="0"><span data-wfw="{{ fw.i }}" sc-camel-on-click="{{ onWfWord }}" title="{{ fw.title }}" style="{{ fw.style }}">{{ fw.word }}</span></sc-for></span>
+                <button data-d="1" sc-camel-on-click="{{ onWordStep }}" title="Next word" style="cursor:pointer;background:transparent;border:none;color:var(--dim);font-size:26px;font-weight:600;padding:6px 14px;flex:1 0 44px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;">{{ wordNext }}</button>
               </div>
+              <div data-wfbox="1" style="position:relative;height:124px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;overflow:hidden;user-select:none;">
+                <canvas style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;"></canvas>
+                <div data-wfwords="1" sc-camel-on-click="{{ onWfWord }}"></div>
+                <div data-wf="move" sc-camel-on-pointer-down="{{ onWfDown }}" title="Drag to move the word" style="position:absolute;top:20px;bottom:20px;box-sizing:border-box;cursor:grab;touch-action:none;background:rgba(183,125,255,.20);border-top:2px solid #B77DFF;border-bottom:2px solid #B77DFF;z-index:2;"></div>
+                <div data-wf="l" sc-camel-on-pointer-down="{{ onWfDown }}" title="Drag to change where the word starts" style="position:absolute;top:20px;bottom:20px;width:14px;cursor:ew-resize;touch-action:none;background:#B77DFF;z-index:3;display:flex;align-items:center;justify-content:center;color:#130F17;font-size:9px;font-weight:800;transform:translateX(-100%);border-radius:5px 0 0 5px;">◂</div>
+                <div data-wf="r" sc-camel-on-pointer-down="{{ onWfDown }}" title="Drag to change where the word ends" style="position:absolute;top:20px;bottom:20px;width:14px;cursor:ew-resize;touch-action:none;background:#B77DFF;z-index:3;display:flex;align-items:center;justify-content:center;color:#130F17;font-size:9px;font-weight:800;border-radius:0 5px 5px 0;">▸</div>
+                <span data-wflab="1" style="position:absolute;bottom:3px;transform:translateX(-50%);z-index:4;pointer-events:none;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:800;color:#E0C8FF;white-space:nowrap;background:#130F17;border-radius:4px;padding:0 5px;"></span>
+                <div data-wfph="1" style="display:none;position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#3DFFB0;box-shadow:0 0 6px #3DFFB0;pointer-events:none;z-index:5;"></div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span style="display:flex;align-items:center;gap:5px;"><span style="font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--dim);">START</span>
+                  <button data-edge="start" data-dir="-1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Start earlier (longer word): click = 10 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:6px 9px;font-size:11.5px;font-weight:800;white-space:nowrap;">◀ 10</button>
+                  <input data-tmask="1" data-wtime="start" data-field="start" sc-camel-on-change="{{ onWordTimeDraft }}" sc-camel-on-blur="{{ onWordTime }}" sc-camel-on-key-down="{{ onWordTimeKey }}" data-sync="1" data-v="{{ wordStart }}" sc-camel-default-value="{{ wordStart }}" title="Word start — type a time (mm:ss:mmm), Enter to set. Moves this word's start only." style="width:92px;background:var(--panel2);border:1px solid #B77DFF;color:var(--txt);border-radius:6px;padding:5px 6px;outline:none;font-family:'JetBrains Mono';font-size:12px;text-align:center;">
+                  <button data-edge="start" data-dir="1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="Start later (shorter word): click = 10 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:6px 9px;font-size:11.5px;font-weight:800;white-space:nowrap;">10 ▶</button>
+                </span>
+                <span style="display:flex;align-items:center;gap:6px;">
+                  <button data-wfplay="view" data-wide="1" sc-camel-on-click="{{ onWordPlay }}" title="Play every word shown on the timeline (Space)" style="flex:none;cursor:pointer;background:#B77DFF;color:#130F17;border:none;border-radius:7px;padding:7px 11px;font-size:12px;font-weight:800;white-space:nowrap;">{{ wfPlayView }}</button>
+                  <button data-wfplay="word" sc-camel-on-click="{{ onWordPlay }}" title="Play only what is inside the frame, at the chosen speed" style="flex:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:7px 10px;font-size:11px;font-weight:700;white-space:nowrap;">{{ wfPlayWord }}</button>
+                  <button data-wfauto="1" sc-camel-on-click="{{ onWordAutoFrame }}" title="Put the frame back on the span the transcription estimated" style="flex:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:7px 10px;font-size:11px;font-weight:700;white-space:nowrap;">⊞ Auto frame</button>
+                </span>
+                <span style="display:flex;align-items:center;gap:5px;"><span style="font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--dim);">END</span>
+                  <button data-edge="end" data-dir="-1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="End earlier (shorter word): click = 10 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:6px 9px;font-size:11.5px;font-weight:800;white-space:nowrap;">◀ 10</button>
+                  <input data-tmask="1" data-wtime="end" data-field="end" sc-camel-on-change="{{ onWordTimeDraft }}" sc-camel-on-blur="{{ onWordTime }}" sc-camel-on-key-down="{{ onWordTimeKey }}" data-sync="1" data-v="{{ wordEnd }}" sc-camel-default-value="{{ wordEnd }}" title="Word end — type a time (mm:ss:mmm), Enter to set. Moves this word's end only." style="width:92px;background:var(--panel2);border:1px solid #B77DFF;color:var(--txt);border-radius:6px;padding:5px 6px;outline:none;font-family:'JetBrains Mono';font-size:12px;text-align:center;">
+                  <button data-edge="end" data-dir="1" sc-camel-on-pointer-down="{{ onNudgeDown }}" title="End later (longer word): click = 10 ms, hold to keep going" style="flex:none;cursor:pointer;user-select:none;touch-action:none;background:var(--panel2);border:1px solid #FFC24D;color:#FFC24D;border-radius:7px;padding:6px 9px;font-size:11.5px;font-weight:800;white-space:nowrap;">10 ▶</button>
+                </span>
+              </div>
+              <sc-if value="{{ hasWordTimeNote }}" hint-placeholder-val="{{ false }}"><div data-wtnote="1" style="font-size:11px;color:#FFC24D;">{{ wordTimeNote }}</div></sc-if>
             </div>
           </sc-if>
         </div>
