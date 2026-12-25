@@ -667,6 +667,11 @@ const LP_URL = (typeof location !== 'undefined' && /\.vercel\.app$/.test(locatio
 // the local prep service binds 127.0.0.1 only; "localhost" can resolve to ::1 first on
 // Windows, so the app calls the IPv4 address directly
 const PREP_BASE = 'http://127.0.0.1:8766';
+// Or the prep runs on a server the user hosts (host/app.py): address + access code are typed once
+// and stay in this browser (localStorage sc_prep_srv, never in a saved project). The choice shows in
+// the ⚙ Auto prep popup after opening the app once with ?server=1.
+const SRV_KEY = 'sc_prep_srv', SRV_RUN = 'sc_prep_run';
+const SRV_STEPS = { starting: 'Starting', stems: 'Splitting stems', words: 'Timing words', grid: 'Finding the beat' };
 const LP_STEPS = {
   mac: [
     ['Install Python 3.11 and ffmpeg (needs Homebrew from brew.sh)', 'brew install python@3.11 ffmpeg'],
@@ -765,6 +770,7 @@ class Component extends DCLogic {
     this.marker = 0;
     this.state = {
       project: proj,
+      prepWhere: (() => { try { return localStorage.getItem('sc_prep_where') === 'srv' ? 'srv' : 'pc'; } catch(err){ return 'pc'; } })(),
       localPrep: (() => { try { return localStorage.getItem('sc_local_prep') === '1'; } catch(err){ return false; } })(),
       view: 'timeline',
       playing: false,
@@ -824,6 +830,7 @@ class Component extends DCLogic {
 
   componentDidMount(){
     this._initLicense();
+    setTimeout(this._srvResume, 1500);
     window.addEventListener('beforeunload', this._onBeforeUnload);
     // the published page blocks the browser's own alert / confirm / prompt boxes — use in-app ones
     try { window.alert = (m) => this._notice(m); } catch(err){}
@@ -4625,15 +4632,26 @@ class Component extends DCLogic {
     if(o.words === false) fd.append('words', '0');
     if(o.job) fd.append('job', o.job);
     if(o.grid === false) fd.append('grid', '0');
+    const srv = this._srvOn();
     try {
-      const res = await fetch(PREP_BASE + '/pro/transcribe', { method: 'POST', body: fd });
-      const data = await res.json().catch(() => null);
-      if(!res.ok){ const e = new Error((data && data.error) || ('service responded ' + res.status)); e.missing = data && data.missing; throw e; }
+      let data;
+      if(srv) data = await this._srvRun(fd, blob, o);
+      else {
+        const res = await fetch(PREP_BASE + '/pro/transcribe', { method: 'POST', body: fd });
+        data = await res.json().catch(() => null);
+        if(!res.ok){ const e = new Error((data && data.error) || ('service responded ' + res.status)); e.missing = data && data.missing; throw e; }
+      }
       this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepdown') }));
       if(data && data.words) data.meta = { ...(data.meta || {}), ran_at: Date.now() };   // so the page can say which run you're looking at
       return data;
     } catch(err){
       const down = err instanceof TypeError;   // fetch could not connect at all
+      if(srv){
+        const why = down ? this._srvDownText() : String((err && err.message) || err);
+        if(o.quiet) this._pushDock(down ? 'CAN’T REACH YOUR SERVER — PRESS ✦ PREP FOR HELP' : 'SERVER: ' + why.toUpperCase().slice(0, 80), 'prepdown');
+        else this._notice(down ? why : 'Your server couldn’t finish this: ' + why);
+        return null;
+      }
       if(o.quiet){ if(down) this._pushDock('PREP SERVICE NOT RUNNING — START IT, THEN PRESS ✦ PREP', 'prepdown'); else if(err && Array.isArray(err.missing) && err.missing.length) this._pushDock('PREP: MISSING ' + err.missing.map(b => b.module).join(', ').toUpperCase() + ' — PRESS ✦ PREP FOR THE FIX', 'prepdown'); else this._pushDock('PREP ERROR: ' + String((err && err.message) || err).toUpperCase().slice(0, 60), 'prepdown'); return null; }
       const msg = String((err && err.message) || err), miss = (msg.match(/No module named '([^']+)'/) || [])[1];
       const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
@@ -4660,9 +4678,77 @@ class Component extends DCLogic {
       return null;
     }
   }
+  // ---------- prep on a server the user hosts (host/app.py) ----------
+  // Same bundle as prep.py serve, but the server answers with a run number at once and the app asks
+  // how it is going. The run number is kept (SRV_RUN), so a reload or a closed tab picks the run up.
+  _srvGet(){ try { const v = JSON.parse(localStorage.getItem(SRV_KEY) || 'null'); return v && v.url && v.code ? v : null; } catch(err){ return null; } }
+  _srvOn(){ return this.state.prepWhere === 'srv' && !!this._srvGet(); }
+  // '/pro/…' goes to whichever service is in use; the access code is only ever sent to the server's own address
+  _prepFetch(path, init){
+    if(!/^\/pro\//.test(path)) return fetch(path, init);
+    const v = this._srvOn() ? this._srvGet() : null;
+    return v ? fetch(v.url + path, { ...(init || {}), headers: { Authorization: 'Bearer ' + v.code } }) : fetch(PREP_BASE + path, init);
+  }
+  _srvDownText(){ return 'The app can’t reach your server. Check that Tailscale is connected on this device. If your browser asked to reach devices on your local network, allow it: click the icon left of the address bar → Site settings → “Local network access”, then reload the page.'; }
+  async _srvJson(path, init){
+    const r = await this._prepFetch(path, init), d = await r.json().catch(() => null);
+    if(!r.ok || !d){ const e = new Error((d && d.error) || ('the server answered ' + r.status)); e.status = r.status; throw e; }
+    return d;
+  }
+  _srvPending(){ try { return JSON.parse(localStorage.getItem(SRV_RUN) || 'null'); } catch(err){ return null; } }
+  _srvForget(run){ const p = this._srvPending(); if(p && p.run === run) try { localStorage.removeItem(SRV_RUN); } catch(err){} }
+  // what this run is about: the same song, lyrics, marks and steps find a run that is already going
+  _srvKey(blob, o){
+    const p = this.state.project, lyr = o.noLyrics ? '' : (p.meta.lyrics || '');
+    const t = JSON.stringify([this._srvGet().url, p.audioName || '', blob.size, lyr, o.words === false ? null : this._markPayload(), o.words !== false, o.grid !== false, o.job || '']);
+    let h = 0; for(let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+    return t.length + '.' + (h >>> 0).toString(36);
+  }
+  async _srvRun(fd, blob, o){
+    const key = this._srvKey(blob, o), had = this._srvPending();
+    let run = had && had.key === key ? had.run : null;
+    try {
+      if(!run){
+        this.setState({ prepStep: 'Sending the song' });
+        run = (await this._srvJson('/pro/jobs', { method: 'POST', body: fd })).run;
+        try { localStorage.setItem(SRV_RUN, JSON.stringify({ run, key, from: o.from || '', o: { words: o.words, grid: o.grid, job: o.job, noLyrics: o.noLyrics } })); } catch(err){}
+      }
+      let lost = 0;
+      for(;;){
+        let st = null;
+        try { st = await this._srvJson('/pro/jobs/' + run); }
+        catch(err){
+          if(err.status === 404) throw new Error('the server no longer has this run. Press ✦ Prep to start it again.');
+          if(err.status && err.status < 500) throw err;
+          lost = lost || Date.now();      // laptop asleep, Tailscale reconnecting, server restarting: the run itself carries on
+          if(Date.now() - lost > (this._srvPatience || 600000)) throw err;
+          this.setState({ prepStep: 'Reconnecting' });
+        }
+        if(st){
+          lost = 0;
+          if(st.state === 'done'){ const data = await this._srvJson('/pro/jobs/' + run + '/result'); this._srvForget(run); return data; }
+          if(st.state === 'failed' || st.state === 'cancelled') throw new Error(st.error || 'the run was cancelled.');
+          this.setState({ prepStep: st.state === 'queued' ? (st.ahead ? 'In line, ' + st.ahead + ' ahead' : 'In line') : (SRV_STEPS[st.step] || 'Working') });
+        }
+        await new Promise(r => setTimeout(r, this._srvEvery || 4000));
+      }
+    } catch(err){
+      if(run && !(err instanceof TypeError) && !(err.status >= 500)) this._srvForget(run);   // out of reach = keep it, so ✦ Prep or a reload picks it up
+      throw err;
+    } finally { this.setState({ prepStep: '' }); }
+  }
+  // the page was closed or reloaded during a run: go back to waiting for it, if this is still that song
+  _srvResume = async () => {
+    const h = this._srvPending(); if(!h || !this._localPrep() || !this._srvOn() || this.state.txBusy) return;
+    const blob = await idbGet('current').catch(() => null); if(!blob || this._srvKey(blob, h.o || {}) !== h.key) return;
+    if(h.from === 'auto') this._autoPrep({ stemsOnly: (h.o || {}).words === false });
+    else if(h.from === 'pass2') this._alignPass2();
+    else if(h.from === 'transcribe') this.onTranscribeLyrics();
+    else if(h.from === 'prep') this.onRunPrep();
+  }
   // At audio upload: pass 1 runs on its own (stems + transcription, or alignment when a
   // lyric sheet is already pasted). Quiet when the service isn't running — the dock says so.
-  _autoPrep = async () => {
+  _autoPrep = async (again) => {
     if(this.state.txBusy || !this._localPrep()) return;
     const hadLyrics = !!(this.state.project.meta.lyrics || '').trim();
     this.setState({ txBusy: true, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
@@ -4670,9 +4756,11 @@ class Component extends DCLogic {
       // the sheet is already here: ask for the section marks now, while the stems are being made.
       // Word timing then runs once, with the marks, instead of twice.
       const canMark = hadLyrics && await this._prepCanMark() && !!this._markSections().length;
-      const markFirst = canMark && !this._marksReady();
-      if(markFirst) this.setState({ markOn: true, markCur: this._firstUnmarked() });
-      const data = await this._callPrep({ quiet: true, words: markFirst ? false : undefined });
+      const stemsOnly = !!(again && again.stemsOnly);   // picking up a run that was started before the marks were set
+      const markFirst = canMark && (stemsOnly || !this._marksReady());
+      if(stemsOnly && this._marksReady()) this._pass2Wanted = {};
+      else if(markFirst) this.setState({ markOn: true, markCur: this._firstUnmarked() });
+      const data = await this._callPrep({ from: 'auto', quiet: true, words: markFirst ? false : undefined });
       if(!data) return;
       this._prepJob = data.job || null;
       await new Promise(r => this.updateProject(p => ({ ...p, prepJob: data.job || null }), r));
@@ -4707,7 +4795,7 @@ class Component extends DCLogic {
     this.setState({ txBusy: true, alignPending: true });
     try {
       const job = this.state.project.prepJob || this._prepJob || '';
-      const data = await this._callPrep({ quiet: !o.loud, job, ...(job ? { grid: false } : {}) });
+      const data = await this._callPrep({ from: 'pass2', quiet: !o.loud, job, ...(job ? { grid: false } : {}) });
       if(!data) return;
       if(!job){   // no earlier run to build on: this one also made the stems and the grid
         this._prepJob = data.job || null;
@@ -4751,9 +4839,10 @@ class Component extends DCLogic {
   }
   // can the prep service here time section by section? null = it isn't running
   _prepCanMark = async () => {
-    let d = null; try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); d = r.ok ? await r.json() : null; } catch(err){}
+    let d = null; try { const r = await this._prepFetch('/pro/health', { cache: 'no-store' }); d = r.ok ? await r.json() : null; } catch(err){}
     if(!d) return null;
     const ok = Array.isArray(d.features) && d.features.includes('sections');
+    if(d.server) return ok;
     if(!ok || !d.features.includes('extras')) this._pushDock('YOUR PREP SCRIPT IS OUT OF DATE — CLICK TO UPDATE', 'prepold');
     else this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepold') }));
     return ok;
@@ -4766,7 +4855,7 @@ class Component extends DCLogic {
   onOpenMarks = async () => {
     if(!this.state.project.duration){ this._notice('Upload the song first.'); return; }
     if(!this._markSections().length){ this._notice('Paste the lyric sheet first, with a header like [Verse 1] above each section. The marks follow those headers.'); return; }
-    if(await this._prepCanMark() === false){ this._notice(this._prepOldText()); return; }
+    if(await this._prepCanMark() === false){ this._notice(this._srvOn() ? 'Your server runs an older version that can’t use section marks. Update it, then try again.' : this._prepOldText()); return; }
     await new Promise(r => this.updateProject(p => ({ ...p, secMarksSkip: false }), r));
     this._askMarks();
   }
@@ -4822,7 +4911,7 @@ class Component extends DCLogic {
     if(this.state.txBusy) return;
     this.setState({ txBusy: true });
     try {
-      const data = await this._callPrep();
+      const data = await this._callPrep({ from: 'transcribe' });
       if(data){
         await this._acceptAlignment(data);
         const n = await this._loadStemsFromPrep(data);
@@ -4930,10 +5019,10 @@ class Component extends DCLogic {
   onOpenLocalPrep = () => {
     const ua = (navigator.userAgent || '').toLowerCase();
     const os = this.state.lpOs || (ua.includes('windows') ? 'win' : (ua.includes('mac') ? 'mac' : 'linux'));
-    this.setState({ lpOpen: true, lpOs: os, lpTest: '' });
+    this.setState({ lpOpen: true, lpOs: this._srvOn() ? 'srv' : os, lpTest: '' });
   }
   onCloseLocalPrep = () => this.setState({ lpOpen: false });
-  onLpOs = (e) => { const os = e.currentTarget.getAttribute('data-os'); if(LP_STEPS[os]) this.setState({ lpOs: os }); }
+  onLpOs = (e) => { const os = e.currentTarget.getAttribute('data-os'); if(LP_STEPS[os] || os === 'srv') this.setState({ lpOs: os, lpTest: '' }); }
   onLpCopy = (e) => {
     const i = +e.currentTarget.getAttribute('data-i'); const st = (LP_STEPS[this.state.lpOs || 'linux'] || [])[i];
     if(!st) return;
@@ -4941,32 +5030,65 @@ class Component extends DCLogic {
     this.setState({ lpCopied: i }); clearTimeout(this._lpCopyT); this._lpCopyT = setTimeout(() => this.setState({ lpCopied: null }), 1400);
   }
   _lpPing = async () => {
-    try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); return !!(r.ok && d && d.ok); } catch(err){ return false; }
+    try { const r = await this._prepFetch('/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); return !!(r.ok && d && d.ok); } catch(err){ return false; }
+  }
+  // ⚙ Auto prep → My server
+  _srvShown(){ try { if(/[?&]server=1\b/.test(location.search)) localStorage.setItem('sc_prep_srv_show', '1'); return localStorage.getItem('sc_prep_srv_show') === '1' || !!this._srvGet(); } catch(err){ return false; } }
+  onSrvUrl = (e) => { this._srvUrl = e.target.value; }
+  onSrvCode = (e) => { this._srvCode = e.target.value; }
+  _srvTyped(){
+    const cur = this._srvGet() || {}, raw = String(this._srvUrl == null ? cur.url || '' : this._srvUrl).trim();
+    const code = String(this._srvCode == null ? cur.code || '' : this._srvCode).trim();
+    let u = null; try { u = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : 'https://' + raw); } catch(err){}
+    if(!raw || !u || !u.hostname) return { err: 'Type the server’s address first.' };
+    if(u.protocol !== 'https:' && u.hostname !== '127.0.0.1') return { err: 'The address has to start with https://.' };
+    if(!code) return { err: 'Paste the access code first.' };
+    if(!/^[\x21-\x7e]+$/.test(code)) return { err: 'That access code has a space or an odd character in it. Copy it again.' };
+    return { url: u.origin, code };
+  }
+  // → '' when the typed address + code work, else what is wrong
+  async _srvCheck(v){
+    if(v.err) return v.err;
+    try {
+      const r = await fetch(v.url + '/pro/health', { cache: 'no-store', headers: { Authorization: 'Bearer ' + v.code } });
+      if(r.status === 401) return 'The server answered, but the access code is wrong.';
+      const d = await r.json().catch(() => null); return r.ok && d && d.ok && d.server ? '' : 'Something answered at that address, but it isn’t a ShotCaller prep server.';
+    } catch(err){ return this._srvDownText(); }
   }
   onLpTest = async () => {
     this.setState({ lpTest: 'Checking…' });
-    const ok = await this._lpPing();
+    if(this.state.lpOs === 'srv'){ const bad = await this._srvCheck(this._srvTyped()); this.setState({ lpTest: bad ? '✕ ' + bad : '✓ Connected to your server.' }); return; }
+    let ok = false; try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); ok = !!(r.ok && d && d.ok); } catch(err){}
     this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If your browser asked to reach devices on your local network, allow it, then test again.' });
   }
-  onLpToggle = () => {
-    const on = !this.state.localPrep;
-    try { localStorage.setItem('sc_local_prep', on ? '1' : '0'); } catch(err){}
-    this.setState({ localPrep: on, dockNotes: on ? (this.state.dockNotes || []) : (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
-    if(on) this.onLpTest();
+  // the button turns on the choice whose tab is open; pressed again on that tab, it turns Auto prep off
+  _lpCur(){ return this._localPrep() && this._srvOn() === (this.state.lpOs === 'srv'); }
+  onLpToggle = async () => {
+    if(this.state.txBusy){ this.setState({ lpTest: 'A song is being prepared. Wait for it to finish, then switch.' }); return; }
+    const srv = this.state.lpOs === 'srv', on = !this._lpCur();
+    if(on && srv){
+      const v = this._srvTyped(); this.setState({ lpTest: 'Checking…' });
+      const bad = await this._srvCheck(v); if(bad){ this.setState({ lpTest: '✕ ' + bad }); return; }
+      try { localStorage.setItem(SRV_KEY, JSON.stringify(v)); } catch(err){}
+    }
+    const where = on ? (srv ? 'srv' : 'pc') : this.state.prepWhere;
+    try { localStorage.setItem('sc_local_prep', on ? '1' : '0'); localStorage.setItem('sc_prep_where', where); } catch(err){}
+    this.setState({ localPrep: on, prepWhere: where, lpTest: '', dockNotes: (this.state.dockNotes || []).filter(n => !/^prep(down|old)$/.test(n.kind)) }, () => { if(on) this.onLpTest(); });
   }
   _lpVals(){
-    const os = this.state.lpOs || 'linux', on = this._localPrep();
+    const os = this.state.lpOs || 'linux', on = this._localPrep(), cur = this._lpCur(), sv = this._srvGet() || {};
     const tab = (id, label) => ({ id, label, style: 'cursor:pointer;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;border:1px solid ' + (os === id ? 'var(--accent,#FF4FA3)' : 'var(--line)') + ';background:' + (os === id ? 'rgba(255,79,163,.18)' : 'var(--panel2)') + ';color:' + (os === id ? 'var(--txt)' : 'var(--soft)') + ';' });
     return {
       localPrepOn: on, localPrepOff: !on, lpOpen: !!this.state.lpOpen,
       onOpenLocalPrep: this.onOpenLocalPrep, onCloseLocalPrep: this.onCloseLocalPrep, onLpOs: this.onLpOs, onLpCopy: this.onLpCopy, onLpTest: this.onLpTest, onLpToggle: this.onLpToggle,
-      lpTabs: [tab('mac', 'macOS'), tab('win', 'Windows'), tab('linux', 'Linux')],
+      lpTabs: [tab('mac', 'macOS'), tab('win', 'Windows'), tab('linux', 'Linux'), ...(this._srvShown() ? [tab('srv', 'My server')] : [])],
+      lpSrv: os === 'srv', lpPc: os !== 'srv', srvUrl: this._srvUrl == null ? sv.url || '' : this._srvUrl, srvCode: this._srvCode == null ? sv.code || '' : this._srvCode, onSrvUrl: this.onSrvUrl, onSrvCode: this.onSrvCode,
       lpSteps: (LP_STEPS[os] || []).map((st, i) => ({ i, n: i + 1, title: st[0], code: st[1], copyLabel: this.state.lpCopied === i ? '✓ Copied' : 'Copy' })),
       lpNext: LP_NEXT[os] || '',
       lpTest: this.state.lpTest || '', lpHasTest: !!this.state.lpTest,
-      lpToggleLabel: on ? 'Turn Auto prep off' : 'Turn Auto prep on',
-      lpToggleStyle: 'cursor:pointer;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;' + (on ? 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;'),
-      lpStatus: on ? 'ON' : 'OFF',
+      lpToggleLabel: cur ? 'Turn Auto prep off' : os === 'srv' ? 'Use my server' : on ? 'Use this computer instead' : 'Turn Auto prep on',
+      lpToggleStyle: 'cursor:pointer;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;' + (cur ? 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;'),
+      lpStatus: on ? (this._srvOn() ? 'ON · MY SERVER' : 'ON') : 'OFF',
       lpSetupLabel: on ? '⚙' : '⚙ Set up Auto prep',
     };
   }
@@ -4976,7 +5098,7 @@ class Component extends DCLogic {
     if(await this._prepCanMark() && this._markSections().length && !this._marksReady()){ this._askMarks(); return; }
     this.setState({ txBusy: true });
     try {
-      const data = await this._callPrep();
+      const data = await this._callPrep({ from: 'prep' });
       if(data){
         await this._loadAlignmentData(data, 'prep');
         const ns = await this._loadStemsFromPrep(data);
@@ -9204,7 +9326,7 @@ this.setState({ stemsBarOff: false });
     for(const d of STEM_DEFS){
       const u = urls[d.id]; if(!u){ if(listed.includes(d.id)) bad.push(d.name + ' (no link from the service)'); continue; }
       try {
-        const r = await fetch(u); if(!r.ok){ bad.push(d.name + ' (service answered ' + r.status + ')'); continue; }
+        const r = await this._prepFetch(u); if(!r.ok){ bad.push(d.name + ' (service answered ' + r.status + ')'); continue; }
         const blob = await r.blob(); await idbPut('stem_' + d.id, blob);
         if(await this._initStem(d.id, blob)) n++; else bad.push(d.name + ' (the browser could not decode it)');
       } catch(err){ bad.push(d.name + ' (' + ((err && err.message) || err) + ')'); }
@@ -9213,7 +9335,7 @@ this.setState({ stemsBarOff: false });
     if(bad.length){
       const dir = (data && data.out_dir) ? data.out_dir + '/stems' : 'the prep folder (~/shotcaller-prep/<song>/stems)';
       this._pushDock('STEMS: ' + bad.length + ' DID NOT LOAD — CLICK FOR DETAILS', 'stemfail');
-      this._stemFail = bad.length + ' stem' + (bad.length === 1 ? '' : 's') + ' did not load: ' + bad.join(', ') + '. Pick the .wav files from ' + dir + ' with \uff0b Stems in Tab 1 step 2.';
+      this._stemFail = bad.length + ' stem' + (bad.length === 1 ? '' : 's') + ' did not load: ' + bad.join(', ') + (this._srvOn() ? '. Press ✦ Prep to fetch them again.' : '. Pick the .wav files from ' + dir + ' with \uff0b Stems in Tab 1 step 2.');
       this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + this._stemFail }));
     }
     return n;
@@ -9224,9 +9346,9 @@ this.setState({ stemsBarOff: false });
   async _stemsFromDisk(data){
     if(!this._localPrep() || !data || !data.stems || (this.state.project.stemNames || []).length) return 0;
     const at = {}; let job = '';
-    for(const id of Object.keys(data.stems)){ const seg = String(data.stems[id] || '').split(/[\\/]/); if(!STEM_DEF[id] || seg.length < 3 || seg[seg.length - 2] !== 'stems') continue; job = seg[seg.length - 3]; if(!/^[\w-]+$/.test(job)) continue; at[id] = PREP_BASE + '/pro/stem?job=' + encodeURIComponent(job) + '&name=' + encodeURIComponent(id); }
+    for(const id of Object.keys(data.stems)){ const seg = String(data.stems[id] || '').split(/[\\/]/); if(!STEM_DEF[id] || seg.length < 3 || seg[seg.length - 2] !== 'stems') continue; job = seg[seg.length - 3]; if(!/^[\w-]+$/.test(job)) continue; at[id] = '/pro/stem?job=' + encodeURIComponent(job) + '&name=' + encodeURIComponent(id); }
     if(!Object.keys(at).length || !await this._lpPing()) return 0;
-    try { if(!(await fetch(Object.values(at)[0])).ok) return 0; } catch(err){ return 0; }   // the service doesn't have this folder
+    try { if(!(await this._prepFetch(Object.values(at)[0])).ok) return 0; } catch(err){ return 0; }   // the service doesn't have this folder
     const n = await this._loadStemsFromPrep({ stems: data.stems, stem_urls: at, out_dir: data.out_dir });
     if(n) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
     return n;
@@ -9737,7 +9859,7 @@ this.setState({ stemsBarOff: false });
       dockNoteTitle: note ? (note.kind === 'lyrics' ? 'Open the lyric sheet to review the transcription' : 'Click to dismiss') + (notes.length > 1 ? ' (' + (notes.length - 1) + ' more)' : '') : '',
       dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.21);border-color:#B77DFF;color:#E0C8FF;' : ''),
       lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : '',
-      prepBtnShort: this.state.txBusy ? '◌ Working…' : '✦ Prep',
+      prepBtnShort: this.state.txBusy ? '◌ ' + (this.state.prepStep || 'Working') + '…' : '✦ Prep',
     };
   }
   // ♪ Tab 3 step 4 · On the beat: every unlocked lip sync + special card's start and end
@@ -10240,7 +10362,7 @@ this.setState({ stemsBarOff: false });
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.' : 'Optional: Auto prep finds word timing and stems on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._srvOn() && this._localPrep() ? 'Press ✦ Prep. Your server splits the stems and times the words; the stem chips appear here when it finishes. You can close the tab and come back.' : this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.' : 'Optional: Auto prep finds word timing and stems on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections: auto from word timing, or MANUAL CREATE and draw each one.', 2: 'Play each micro section, check it fits its lyrics, lock it, then send to shot cards.', 3: 'Macro sections are made for you. Edit or draw them by hand if needed.', 4: 'Check the macro edges, lock them, then send to shot cards.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },

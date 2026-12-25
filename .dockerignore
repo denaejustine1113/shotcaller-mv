@@ -1,0 +1,4 @@
+*
+!host/app.py
+!host/requirements.lock
+!tools/prep/prep.py
