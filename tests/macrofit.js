@@ -1,5 +1,5 @@
-// No lyrics hang over a macro line (Denae, 2026-12-16): macro lines move off sung words,
-// micro → shot cards stay inside one macro each (word-less Intro/Outro trimmed, sub-bar
+// Macro lines stay on bar lines even where a sung word runs past one (Denae, 2026-12-25),
+// word-less micro → shot cards are trimmed to their macro (Intro/Outro; sub-bar
 // gaps at a line closed), and a card's ▶ only resumes if it was the last thing played.
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 const path = require('path');
@@ -22,23 +22,18 @@ const path = require('path');
   const mac = await pg.evaluate(() => [...__inst.state.project.macro].sort((a,b)=>a.start-b.start).map(m => [m.label, m.start, m.end]));
   console.log('macro', JSON.stringify(mac));
   const V1 = mac.find(m => m[0] === 'Verse 1'), CH = mac.find(m => m[0] === 'Chorus');
-  check('Verse 1 holds its last word (39.4)', V1 && V1[2] >= 39.4, V1);
-  check('line sits on a beat before the Chorus\'s first word (40.5)', V1 && V1[2] === 40.5 && CH[1] === 40.5, [V1, CH]);
-  const sung = await pg.evaluate(() => __inst._lyricGroups().filter(g => g.blockIdx != null).map(g => [g.start, g.end]));
-  const crosses = (a, z) => mac.some(m => m[1] > a + 0.001 && m[1] < z - 0.001);
-  check('no sung micro section crosses a macro line', sung.every(([a, z]) => !crosses(a, z)), sung);
+  check('line stays on the bar (39) although "on" is sung until 39.4', V1 && V1[2] === 39 && CH[1] === 39, [V1, CH]);
 
-  // an older project whose macro line still cuts through "on": copying fixes the line too
-  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, macro: p.macro.map(m => m.label === 'Verse 1' ? { ...m, end: 39 } : m.label === 'Chorus' ? { ...m, start: 39 } : m) }), r)));
+  // sending the micro sections to shot cards leaves the macro lines where they are
   await pg.evaluate(() => __inst._doCardsFromLyricSections(null, {}, __inst.state.project.mainTabId)); await pg.waitForTimeout(600);
   const mac2 = await pg.evaluate(() => [...__inst.state.project.macro].sort((a,b)=>a.start-b.start).map(m => [m.label, m.start, m.end]));
-  check('copy step moves the old line off the sung word', mac2.find(m => m[0] === 'Verse 1')[2] === 40.5, mac2);
+  check('copy step moves no macro line', JSON.stringify(mac2) === JSON.stringify(mac), mac2);
   const cards = await pg.evaluate(() => __inst.state.project.sections.map(s => [s.title, s.start, s.end, __inst._cardBrs(s, __inst.state.project.macro).length]));
   console.log('cards', JSON.stringify(cards));
-  check('every card sits in exactly one macro section (single colour stripe)', cards.every(c => c[3] === 1), cards);
+  check('the sung card keeps its last word past the line', cards.some(c => c[0] === 'Verse 1' && c[2] === 39.4), cards);
+  check('every other card sits in one macro section', cards.filter(c => c[2] !== 39.4).every(c => c[3] === 1), cards);
   check('Intro card trimmed to the Intro macro (1 → 9)', cards.some(c => c[0] === 'Intro' && c[1] === 1 && c[2] === 9), cards);
   check('Verse 1 card starts on the line the Intro ends on', cards.some(c => c[0] === 'Verse 1' && c[1] === 9), cards);
-  check('no card hangs past the Verse 1 line', !cards.some(c => c[1] < 40.5 - 0.001 && c[2] > 40.5 + 0.001), cards);
 
   // ▶ resume: pausing card A part-way, then playing B, then A again → A starts from its top
   await pg.locator('label:has(input[accept="audio/*"]) input').first().setInputFiles(path.resolve(__dirname, 'media/song.wav')); await pg.waitForTimeout(3500);
