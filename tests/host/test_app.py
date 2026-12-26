@@ -2,6 +2,7 @@
 The song itself is faked, so this needs no audio libraries.   python3 tests/host/test_app.py"""
 import json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'host'))
 import app
 
@@ -134,6 +135,22 @@ class T(unittest.TestCase):
     def test_timeout(self):
         self.down(); self.up(timeout=1)
         self.assertIn('longer', self.until(self.submit('slow.wav'), 'failed')['error'])
+
+    def test_half_made_stems_are_never_reused(self):
+        self.down(); self.up(work=False); r = self.line.all[self.submit()]; calls = []
+        stems = self.line.songs / r['song'] / 'stems'; stems.mkdir(parents=True); (stems / 'drums.wav').touch()   # killed halfway
+        def run(audio, lyrics='', out=None, stems=True, words=True, grid=True, **kw):
+            calls.append((stems, words)); d = out / 'stems'
+            if stems: d.mkdir(); (d / 'vocals.wav').touch()
+            if words and len(calls) == 2: raise RuntimeError('died while timing words')
+            return {'stems': {f.stem: str(f) for f in d.glob('*.wav')}}
+        probe = type('P', (), {'stdout': '200.0'})
+        with mock.patch.object(app.prep, 'run', run), mock.patch.object(app.subprocess, 'run', lambda *a, **k: probe):
+            with self.assertRaises(SystemExit): app.work(self.data, r['run'])
+            app.work(self.data, r['run'])
+        self.assertEqual(calls, [(True, False), (False, True), (False, True)])     # the retry kept the finished stems
+        res = json.loads((self.line.runs / (r['run'] + '.result.json')).read_text())
+        self.assertEqual(list(res['stem_urls']), ['vocals'])
 
     def test_cleanup(self):
         run = self.submit(); self.until(run, 'done'); r = self.line.all[run]; song = self.line.songs / r['song']

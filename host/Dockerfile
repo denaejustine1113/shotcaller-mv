@@ -5,7 +5,7 @@ RUN python -m venv /venv
 ENV PATH=/venv/bin:$PATH
 # the CPU build of PyTorch: the server has no GPU, and the default build adds several GB of CUDA
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
-RUN pip install --no-cache-dir --index-url "$TORCH_INDEX" torch==2.16.0 torchvision==0.29.2 torchaudio==2.11.1
+RUN pip install --no-cache-dir --index-url "$TORCH_INDEX" torch==2.16.0 torchvision==0.29.1 torchaudio==2.11.0
 COPY host/requirements.lock /tmp/requirements.lock
 RUN pip install --no-cache-dir -r /tmp/requirements.lock
 

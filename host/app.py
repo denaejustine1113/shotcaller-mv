@@ -293,16 +293,15 @@ def work(data, run):
         if secs > limit * 60:
             raise Refused(400, 'This song is longer than %d minutes.' % limit)
         out = Path(data) / 'songs' / r['song']
-        stems = r['stems'] and not (out / 'stems').is_dir()    # a second pass on the same song keeps its stems
         out.mkdir(parents=True, exist_ok=True)
-        try:
-            b = prep.run(r['upload'], r['lyrics'], out=out, stems=stems, words=r['words'], grid=r['grid'],
-                         sections=r['sections'], model=os.environ.get('WHISPER_MODEL') or 'auto',
-                         quality=os.environ.get('STEM_QUALITY') or 'fast', device='cpu')
-        except BaseException:
-            if stems:
-                shutil.rmtree(out / 'stems', ignore_errors=True)   # never reuse half a set
-            raise
+        whole = out / 'stems.done'                      # a run killed halfway leaves some stems but not this
+        opts = {'out': out, 'model': os.environ.get('WHISPER_MODEL') or 'auto', 'device': 'cpu',
+                'quality': os.environ.get('STEM_QUALITY') or 'fast'}
+        if r['stems'] and not whole.is_file():          # a second pass, or a retry, keeps finished stems
+            shutil.rmtree(out / 'stems', ignore_errors=True)
+            prep.run(r['upload'], **opts, words=False, grid=False)
+            whole.touch()
+        b = prep.run(r['upload'], r['lyrics'], **opts, stems=False, words=r['words'], grid=r['grid'], sections=r['sections'])
         b['song'], b['job'] = r['name'], r['song']
         b['stem_urls'] = {k: '/pro/stem?job=%s&name=%s' % (r['song'], k) for k in b.get('stems', {})}
         b['stems'] = {k: 'songs/%s/stems/%s' % (r['song'], Path(v).name) for k, v in b.get('stems', {}).items()}
