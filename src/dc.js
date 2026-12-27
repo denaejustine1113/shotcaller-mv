@@ -671,6 +671,8 @@ const PREP_BASE = 'http://127.0.0.1:8766';
 // and stay in this browser (localStorage sc_prep_srv, never in a saved project). The choice shows in
 // the ⚙ Auto prep popup after opening the app once with ?server=1.
 const SRV_KEY = 'sc_prep_srv', SRV_RUN = 'sc_prep_run';
+// Or, with Pro, on ShotCaller's own servers (host/cloud.py on Modal; prepWhere 'cloud'). The site's /api/prep
+// checks the key, counts the song against the month and hands out a ticket for it. Shows once /api/config says so.
 const SRV_STEPS = { starting: 'Starting', stems: 'Splitting stems', words: 'Timing words', grid: 'Finding the beat' };
 const LP_STEPS = {
   mac: [
@@ -770,7 +772,7 @@ class Component extends DCLogic {
     this.marker = 0;
     this.state = {
       project: proj,
-      prepWhere: (() => { try { return localStorage.getItem('sc_prep_where') === 'srv' ? 'srv' : 'pc'; } catch(err){ return 'pc'; } })(),
+      prepWhere: (() => { try { return (v => v === 'srv' || v === 'cloud' ? v : 'pc')(localStorage.getItem('sc_prep_where')); } catch(err){ return 'pc'; } })(),
       localPrep: (() => { try { return localStorage.getItem('sc_local_prep') === '1'; } catch(err){ return false; } })(),
       view: 'timeline',
       playing: false,
@@ -4646,8 +4648,8 @@ class Component extends DCLogic {
       const down = err instanceof TypeError;   // fetch could not connect at all
       if(srv){
         const why = down ? this._srvDownText() : String((err && err.message) || err);
-        if(o.quiet) this._pushDock(down ? 'CAN’T REACH YOUR SERVER — PRESS ✦ PREP FOR HELP' : 'SERVER: ' + why.toUpperCase().slice(0, 80), 'prepdown');
-        else this._notice(down ? why : 'Your server couldn’t finish this: ' + why);
+        if(o.quiet) this._pushDock(down ? 'CAN’T REACH ' + (this._cloudOn() ? 'AUTO PREP' : 'YOUR SERVER') + ' — PRESS ✦ PREP FOR HELP' : (this._cloudOn() ? 'AUTO PREP: ' : 'SERVER: ') + why.toUpperCase().slice(0, 80), 'prepdown');
+        else this._notice(down || (err && err.plain) ? why : (this._cloudOn() ? 'Auto prep' : 'Your server') + ' couldn’t finish this: ' + why);
         return null;
       }
       if(o.quiet){ if(down) this._pushDock('PREP SERVICE NOT RUNNING — START IT, THEN PRESS ✦ PREP', 'prepdown'); else if(err && Array.isArray(err.missing) && err.missing.length) this._pushDock('PREP: MISSING ' + err.missing.map(b => b.module).join(', ').toUpperCase() + ' — PRESS ✦ PREP FOR THE FIX', 'prepdown'); else this._pushDock('PREP ERROR: ' + String((err && err.message) || err).toUpperCase().slice(0, 60), 'prepdown'); return null; }
@@ -4680,14 +4682,56 @@ class Component extends DCLogic {
   // Same bundle as prep.py serve, but the server answers with a run number at once and the app asks
   // how it is going. The run number is kept (SRV_RUN), so a reload or a closed tab picks the run up.
   _srvGet(){ try { const v = JSON.parse(localStorage.getItem(SRV_KEY) || 'null'); return v && v.url && v.code ? v : null; } catch(err){ return null; } }
-  _srvOn(){ return this.state.prepWhere === 'srv' && !!this._srvGet(); }
+  _cloudOn(){ return this.state.prepWhere === 'cloud'; }
+  _srvOn(){ return this._cloudOn() || (this.state.prepWhere === 'srv' && !!this._srvGet()); }
   // '/pro/…' goes to whichever service is in use; the access code is only ever sent to the server's own address
-  _prepFetch(path, init){
+  async _prepFetch(path, init){
     if(!/^\/pro\//.test(path)) return fetch(path, init);
+    if(this._cloudOn()){ const t = await this._cloudTicket(); return fetch(t.url + path, { ...(init || {}), headers: { Authorization: 'Bearer ' + t.ticket } }); }
     const v = this._srvOn() ? this._srvGet() : null;
     return v ? fetch(v.url + path, { ...(init || {}), headers: { Authorization: 'Bearer ' + v.code } }) : fetch(PREP_BASE + path, init);
   }
-  _srvDownText(){ return 'The app can’t reach your server. Check that Tailscale is connected on this device. If your browser asked to reach devices on your local network, allow it: click the icon left of the address bar → Site settings → “Local network access”, then reload the page.'; }
+  _srvDownText(){ return this._cloudOn() ? 'The app can’t reach Auto prep right now. Check your internet connection, then press ✦ Prep again.' : 'The app can’t reach your server. Check that Tailscale is connected on this device. If your browser asked to reach devices on your local network, allow it: click the icon left of the address bar → Site settings → “Local network access”, then reload the page.'; }
+  // ---------- hosted Auto prep for Pro ----------
+  async _cloudCall(path, body){
+    const l = this._readLic(); if(!l){ const e = new Error('Hosted Auto prep comes with Pro. Add your licence key under ★ Pro, or switch to your own computer in ⚙ Auto prep.'); e.status = 403; e.plain = true; throw e; }
+    const r = await fetch('/api/prep' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: l.key, instance: l.instanceId, ...body }) }), d = await r.json().catch(() => null);
+    if(d && d.used != null) this.setState({ cloudUse: { used: d.used, limit: d.limit, resets: d.resets } });
+    if(!r.ok || !d){ const e = new Error((d && d.error) || ('the licence server answered ' + r.status)); e.status = r.status; e.plain = !!(d && d.error); throw e; }
+    return d;
+  }
+  // a ticket opens everything on this key for a few hours; one made for a song (sha) also lets that song in, and counts it
+  async _cloudTicket(sha){
+    const c = this._cloudT, key = (this._readLic() || {}).key;
+    if(c && c.key === key && Date.now() < c.until && (!sha || c.sha === sha)) return c;
+    const d = await this._cloudCall('', sha ? { song: sha } : {});
+    return this._cloudT = { ticket: d.ticket, url: d.url, sha: sha || '', key, until: Date.now() + 5 * 3600000 };
+  }
+  // hand the song over → the run number. The server keeps a song for a week, so a second pass sends no audio.
+  async _cloudSend(blob, fd){
+    const buf = await blob.arrayBuffer(), sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const t = await this._cloudTicket(sha), auth = { Authorization: 'Bearer ' + t.ticket };
+    const q = { name: this.state.project.audioName || 'audio.mp3', lyrics: fd.get('lyrics') || '', sections: fd.get('sections') ? JSON.parse(fd.get('sections')) : null };
+    ['stems', 'words', 'grid'].forEach(k => { q[k] = fd.get(k) !== '0'; });
+    const ask = async (parts) => {
+      const r = await fetch(t.url + '/pro/jobs', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...q, parts }) }), d = await r.json().catch(() => null);
+      if(r.status === 409 && d && d.need === 'audio' && !parts) return d;
+      if(!r.ok || !d || !d.run){ const e = new Error((d && d.error) || ('the server answered ' + r.status)); e.status = r.status; throw e; }
+      return d;
+    };
+    const first = await ask(0); if(first.run) return first.run;
+    const size = first.part, n = Math.ceil(buf.byteLength / size);
+    for(let i = 0; i < n; i++){
+      this.setState({ prepStep: 'Sending the song' + (n > 1 ? ' ' + Math.round(i / n * 100) + '%' : '') });
+      for(let tries = 1; ; tries++){
+        let r = null, bad = null; try { r = await fetch(t.url + '/pro/upload/' + sha + '/' + i, { method: 'PUT', headers: auth, body: buf.slice(i * size, (i + 1) * size) }); } catch(err){ bad = err; }
+        if(r && r.ok) break;
+        if(tries >= 4 || (r && r.status < 500)){ if(bad) throw bad; const d = await r.json().catch(() => null), e = new Error((d && d.error) || ('the server answered ' + r.status)); e.status = r.status; throw e; }
+        await new Promise(res => setTimeout(res, (this._srvEvery || 4000) * tries / 2));
+      }
+    }
+    return (await ask(n)).run;
+  }
   async _srvJson(path, init){
     const r = await this._prepFetch(path, init), d = await r.json().catch(() => null);
     if(!r.ok || !d){ const e = new Error((d && d.error) || ('the server answered ' + r.status)); e.status = r.status; throw e; }
@@ -4698,7 +4742,7 @@ class Component extends DCLogic {
   // what this run is about: the same song, lyrics, marks and steps find a run that is already going
   _srvKey(blob, o){
     const p = this.state.project, lyr = o.noLyrics ? '' : (p.meta.lyrics || '');
-    const t = JSON.stringify([this._srvGet().url, p.audioName || '', blob.size, lyr, o.words === false ? null : this._markPayload(), o.words !== false, o.grid !== false, o.job || '']);
+    const t = JSON.stringify([this._cloudOn() ? 'cloud' : this._srvGet().url, p.audioName || '', blob.size, lyr, o.words === false ? null : this._markPayload(), o.words !== false, o.grid !== false, o.job || '']);
     let h = 0; for(let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
     return t.length + '.' + (h >>> 0).toString(36);
   }
@@ -4708,7 +4752,7 @@ class Component extends DCLogic {
     try {
       if(!run){
         this.setState({ prepStep: 'Sending the song' });
-        run = (await this._srvJson('/pro/jobs', { method: 'POST', body: fd })).run;
+        run = this._cloudOn() ? await this._cloudSend(blob, fd) : (await this._srvJson('/pro/jobs', { method: 'POST', body: fd })).run;
         try { localStorage.setItem(SRV_RUN, JSON.stringify({ run, key, from: o.from || '', o: { words: o.words, grid: o.grid, job: o.job, noLyrics: o.noLyrics } })); } catch(err){}
       }
       let lost = 0;
@@ -4725,6 +4769,7 @@ class Component extends DCLogic {
         if(st){
           lost = 0;
           if(st.state === 'done'){ const data = await this._srvJson('/pro/jobs/' + run + '/result'); this._srvForget(run); return data; }
+          if(st.refund && this._cloudOn()){ this._cloudT = null; await this._cloudCall('/refund', { refund: st.refund }).catch(() => {}); }   // a song that never worked isn't counted
           if(st.state === 'failed' || st.state === 'cancelled') throw new Error(st.error || 'the run was cancelled.');
           this.setState({ prepStep: st.state === 'queued' ? (st.ahead ? 'In line, ' + st.ahead + ' ahead' : 'In line') : (SRV_STEPS[st.step] || 'Working') });
         }
@@ -4853,7 +4898,7 @@ class Component extends DCLogic {
   onOpenMarks = async () => {
     if(!this.state.project.duration){ this._notice('Upload the song first.'); return; }
     if(!this._markSections().length){ this._notice('Paste the lyric sheet first, with a header like [Verse 1] above each section. The marks follow those headers.'); return; }
-    if(await this._prepCanMark() === false){ this._notice(this._srvOn() ? 'Your server runs an older version that can’t use section marks. Update it, then try again.' : this._prepOldText()); return; }
+    if(await this._prepCanMark() === false){ this._notice(this._srvOn() && !this._cloudOn() ? 'Your server runs an older version that can’t use section marks. Update it, then try again.' : this._prepOldText()); return; }
     await new Promise(r => this.updateProject(p => ({ ...p, secMarksSkip: false }), r));
     this._askMarks();
   }
@@ -4935,7 +4980,7 @@ class Component extends DCLogic {
     if(!/^https?:$/.test(location.protocol)) return;   // opened as a file: no licence server
     if(l && Date.now() - l.checkedAt > LIC_DAY) this._licRecheck(l);
     window.addEventListener('storage', (e) => { if(e.key === LIC_KEY) this._publishLic(this._readLic()); });
-    fetch('/api/config', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if(j) this.setState({ buyOn: !!j.checkout }); }).catch(() => {});
+    fetch('/api/config', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if(j) this.setState({ buyOn: !!j.checkout, cloudSongs: (j.prep && j.prep.songs) || 0 }); }).catch(() => {});
     const sid = new URLSearchParams(location.search).get('checkout');
     if(sid){ history.replaceState(null, '', location.pathname + location.hash); this._claimPurchase(sid); }
   }
@@ -5006,6 +5051,7 @@ class Component extends DCLogic {
       proBtnLabel: pro ? '★ Pro' : 'Get Pro',
       proBtnStyle: 'cursor:pointer;border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:800;' + (pro ? 'background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--txt);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;box-shadow:0 0 14px rgba(255,79,163,.45);'),
       proMsg: this.state.proMsg || '', hasProMsg: !!this.state.proMsg,
+      hasCloud: !!this.state.cloudSongs, cloudPitch: 'Hosted Auto prep is included: stems and word timing for ' + (this.state.cloudSongs || 0) + ' songs a month, with nothing to install.', cloudLine: this._cloudLine(),
       licNote: this.state.licNote || '', hasLicNote: !!this.state.licNote,
       licKeyShown: this.state.licKey || '',
       freeLine: used + ' of ' + FREE_PROJECTS + ' free songs used. A song gets its free slot the first time you export it, and it keeps it.',
@@ -5017,10 +5063,12 @@ class Component extends DCLogic {
   onOpenLocalPrep = () => {
     const ua = (navigator.userAgent || '').toLowerCase();
     const os = this.state.lpOs || (ua.includes('windows') ? 'win' : (ua.includes('mac') ? 'mac' : 'linux'));
-    this.setState({ lpOpen: true, lpOs: this._srvOn() ? 'srv' : os, lpTest: '' });
+    this.setState({ lpOpen: true, lpOs: this._cloudOn() ? 'cloud' : this._srvOn() ? 'srv' : this.state.pro && this._cloudShown() && !this._localPrep() ? 'cloud' : os, lpTest: '' });
+    if(this._cloudShown() && this._readLic()) this._cloudCall('', {}).catch(() => {});   // for the count of songs used
   }
+  _cloudShown(){ return !!this.state.cloudSongs || this._cloudOn(); }
   onCloseLocalPrep = () => this.setState({ lpOpen: false });
-  onLpOs = (e) => { const os = e.currentTarget.getAttribute('data-os'); if(LP_STEPS[os] || os === 'srv') this.setState({ lpOs: os, lpTest: '' }); }
+  onLpOs = (e) => { const os = e.currentTarget.getAttribute('data-os'); if(LP_STEPS[os] || os === 'srv' || os === 'cloud') this.setState({ lpOs: os, lpTest: '' }); }
   onLpCopy = (e) => {
     const i = +e.currentTarget.getAttribute('data-i'); const st = (LP_STEPS[this.state.lpOs || 'linux'] || [])[i];
     if(!st) return;
@@ -5055,23 +5103,29 @@ class Component extends DCLogic {
   }
   onLpTest = async () => {
     this.setState({ lpTest: 'Checking…' });
+    if(this.state.lpOs === 'cloud'){ let bad = ''; try { const t = await this._cloudTicket(), r = await fetch(t.url + '/pro/health', { cache: 'no-store', headers: { Authorization: 'Bearer ' + t.ticket } }); if(!r.ok) bad = 'Auto prep answered ' + r.status + '. Try again in a minute.'; } catch(err){ bad = err instanceof TypeError ? 'The app can’t reach Auto prep right now. Check your internet connection, then try again.' : err.message; } this.setState({ lpTest: bad ? '✕ ' + bad : '✓ Connected. Auto prep is ready.' }); return; }
     if(this.state.lpOs === 'srv'){ const bad = await this._srvCheck(this._srvTyped()); this.setState({ lpTest: bad ? '✕ ' + bad : '✓ Connected to your server.' }); return; }
     let ok = false; try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); ok = !!(r.ok && d && d.ok); } catch(err){}
     this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If your browser asked to reach devices on your local network, allow it, then test again.' });
   }
   // the button turns on the choice whose tab is open; pressed again on that tab, it turns Auto prep off
-  _lpCur(){ return this._localPrep() && this._srvOn() === (this.state.lpOs === 'srv'); }
+  _lpCur(){ return this._localPrep() && (this._cloudOn() ? 'cloud' : this._srvOn() ? 'srv' : 'pc') === (/^(srv|cloud)$/.test(this.state.lpOs) ? this.state.lpOs : 'pc'); }
   onLpToggle = async () => {
     if(this.state.txBusy){ this.setState({ lpTest: 'A song is being prepared. Wait for it to finish, then switch.' }); return; }
-    const srv = this.state.lpOs === 'srv', on = !this._lpCur();
+    const srv = this.state.lpOs === 'srv', cloud = this.state.lpOs === 'cloud', on = !this._lpCur();
+    if(on && cloud && !this.state.pro){ this.setState({ lpOpen: false, proOpen: true, proMsg: 'Hosted Auto prep comes with Pro: ' + this.state.cloudSongs + ' songs a month.', licNote: '' }); return; }
     if(on && srv){
       const v = this._srvTyped(); this.setState({ lpTest: 'Checking…' });
       const bad = await this._srvCheck(v); if(bad){ this.setState({ lpTest: '✕ ' + bad }); return; }
       try { localStorage.setItem(SRV_KEY, JSON.stringify(v)); } catch(err){}
     }
-    const where = on ? (srv ? 'srv' : 'pc') : this.state.prepWhere;
+    const where = on ? (cloud ? 'cloud' : srv ? 'srv' : 'pc') : this.state.prepWhere;
     try { localStorage.setItem('sc_local_prep', on ? '1' : '0'); localStorage.setItem('sc_prep_where', where); } catch(err){}
     this.setState({ localPrep: on, prepWhere: where, lpTest: '', dockNotes: (this.state.dockNotes || []).filter(n => !/^prep(down|old)$/.test(n.kind)) }, () => { if(on) this.onLpTest(); });
+  }
+  _cloudLine(){
+    const u = this.state.cloudUse, day = u && u.resets ? new Date(u.resets + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : '';
+    return this.state.pro && u ? u.used + ' of ' + u.limit + ' songs used this month. The count starts over on ' + day + '.' : 'Pro includes ' + (this.state.cloudSongs || 0) + ' songs a month.';
   }
   _lpVals(){
     const os = this.state.lpOs || 'linux', on = this._localPrep(), cur = this._lpCur(), sv = this._srvGet() || {};
@@ -5079,14 +5133,14 @@ class Component extends DCLogic {
     return {
       localPrepOn: on, localPrepOff: !on, lpOpen: !!this.state.lpOpen,
       onOpenLocalPrep: this.onOpenLocalPrep, onCloseLocalPrep: this.onCloseLocalPrep, onLpOs: this.onLpOs, onLpCopy: this.onLpCopy, onLpTest: this.onLpTest, onLpToggle: this.onLpToggle,
-      lpTabs: [tab('mac', 'macOS'), tab('win', 'Windows'), tab('linux', 'Linux'), ...(this._srvShown() ? [tab('srv', 'My server')] : [])],
-      lpSrv: os === 'srv', lpPc: os !== 'srv', srvUrl: this._srvUrl == null ? sv.url || '' : this._srvUrl, srvCode: this._srvCode == null ? sv.code || '' : this._srvCode, onSrvUrl: this.onSrvUrl, onSrvCode: this.onSrvCode,
+      lpTabs: [...(this._cloudShown() ? [tab('cloud', '★ Hosted (Pro)')] : []), tab('mac', 'macOS'), tab('win', 'Windows'), tab('linux', 'Linux'), ...(this._srvShown() ? [tab('srv', 'My server')] : [])],
+      lpSrv: os === 'srv', lpCloud: os === 'cloud', lpPc: !!LP_STEPS[os], lpCloudLine: this._cloudLine(), srvUrl: this._srvUrl == null ? sv.url || '' : this._srvUrl, srvCode: this._srvCode == null ? sv.code || '' : this._srvCode, onSrvUrl: this.onSrvUrl, onSrvCode: this.onSrvCode,
       lpSteps: (LP_STEPS[os] || []).map((st, i) => ({ i, n: i + 1, title: st[0], code: st[1], copyLabel: this.state.lpCopied === i ? '✓ Copied' : 'Copy' })),
       lpNext: LP_NEXT[os] || '',
       lpTest: this.state.lpTest || '', lpHasTest: !!this.state.lpTest,
-      lpToggleLabel: cur ? 'Turn Auto prep off' : os === 'srv' ? 'Use my server' : on ? 'Use this computer instead' : 'Turn Auto prep on',
+      lpToggleLabel: cur ? 'Turn Auto prep off' : os === 'srv' ? 'Use my server' : os === 'cloud' ? (this.state.pro ? 'Use hosted Auto prep' : 'Get Pro') : on ? 'Use this computer instead' : 'Turn Auto prep on',
       lpToggleStyle: 'cursor:pointer;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:800;' + (cur ? 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;'),
-      lpStatus: on ? (this._srvOn() ? 'ON · MY SERVER' : 'ON') : 'OFF',
+      lpStatus: on ? (this._cloudOn() ? 'ON · HOSTED' : this._srvOn() ? 'ON · MY SERVER' : 'ON') : 'OFF',
       lpSetupLabel: on ? '⚙' : '⚙ Set up Auto prep',
     };
   }
@@ -10392,7 +10446,7 @@ this.setState({ stemsBarOff: false });
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._srvOn() && this._localPrep() ? 'Press ✦ Prep. Your server splits the stems and times the words; the stem chips appear here when it finishes. You can close the tab and come back.' : this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.' : 'Optional: Auto prep finds word timing and stems on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._srvOn() && this._localPrep() ? 'Press ✦ Prep. ' + (this._cloudOn() ? 'Hosted Auto prep' : 'Your server') + ' splits the stems and times the words; the stem chips appear here when it finishes. You can close the tab and come back.' : this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.' : 'Optional: Auto prep finds word timing and stems on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections: auto from word timing, or MANUAL CREATE and draw each one.', 2: 'Play each micro section, check it fits its lyrics, lock it, then send to shot cards.', 3: 'Macro sections are made for you. Edit or draw them by hand if needed.', 4: 'Check the macro edges, lock them, then send to shot cards.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },

@@ -20,6 +20,12 @@ Music-video shot planner. Started life as a Claude artifact (published single-fi
 - Never log lyrics or song names to `docker logs`. Changing `prep.py` means rebuilding the server image too.
 - Tests: `python3 tests/host/test_app.py`, `node tests/server.js` (the app against the real `app.py`, song faked).
 
+## Hosted Auto prep for Pro (`host/cloud.py` + `host/modal_app.py`, on Modal; Denae 2026-12-27)
+- Denae's own songs run on their Windows PC (`prep.py serve`); customers' songs run on Modal, with a monthly number included in Pro. Never on pm-host or a machine shared with Co-PM.
+- `server/prep.ts` + `POST /api/prep` `{ key, instance, song? }`: checks the key, counts the song (SHA-256 of the file; Stripe metadata `scm_prep` = `YYYY-MM:hash8,…`), returns a signed ticket + the server's address. `/api/prep/refund` gives back a song whose run failed (token signed by cloud.py). Env: `PREP_CLOUD_URL`, `PREP_TICKET_SECRET` (same value as Modal's secret), `PREP_SONGS_PER_MONTH` (default 20). Off until the first two are set; `/api/config` → `prep: { songs }`.
+- App: `prepWhere` 'cloud' (`_cloudOn`; also counts as `_srvOn`), `_cloudTicket`, `_cloudSend` (8 MB pieces, only when the server doesn't have the song), tab **★ Hosted (Pro)** in ⚙ Auto prep. Stems arrive as .flac.
+- `cloud.py` is standard library only and knows nothing about Modal; test with `python3 tests/host/test_cloud.py`, `node tests/cloud.js`. Keep the 7-day deletion in step in `modal_app.py`, the ⚙ Auto prep tab and `/privacy`.
+
 ## Payments (★ Pro) — same design as VoxPass (denaejustine1113/slice-merge-master)
 - Free = 3 songs, counted in this browser (`sc_free_v1`, one slot per song id = audio name + length, `_songId`); exports (`onExport` PDF, `onT4Export`, `onExportCards`) call `_allowExport()`. Pro = unlimited ($9/mo, $79/yr; Denae 2026-12-15).
 - `api/index.ts` (one Vercel function; `vercel.json` rewrites `/api/*` to it) + `server/licence.ts`: `POST /api/checkout` (form, plan=monthly|annual), `GET /api/license?session_id=`, `POST /api/license/{activate,validate,deactivate}`, `POST /api/stripe-webhook`, `GET /api/config` → `{ checkout }` (Get Pro greyed until `STRIPE_CHECKOUT=1`; runtime, no rebuild). Keys `SCM-<pi_|sub_ id>-<HMAC>`; Stripe metadata `scm_key`, `scm_email`, `scm_act`. Product tag `shotcaller_pro`. Stripe API `2026-04-22.dahlia`.

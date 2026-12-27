@@ -76,9 +76,9 @@ test('webhook signature: valid, wrong secret, stale, missing', () => {
 });
 
 test('config: Get Pro only when STRIPE_CHECKOUT=1', async () => {
-  assert.deepEqual(await (await call('GET', '/api/config')).json(), { checkout: true });
+  assert.deepEqual(await (await call('GET', '/api/config')).json(), { checkout: true, prep: null });
   process.env.STRIPE_CHECKOUT = '';
-  assert.deepEqual(await (await call('GET', '/api/config')).json(), { checkout: false });
+  assert.deepEqual(await (await call('GET', '/api/config')).json(), { checkout: false, prep: null });
   reset();
   assert.equal((await call('POST', '/api/checkout', new URLSearchParams({ plan: 'monthly' }), { 'content-type': 'application/x-www-form-urlencoded' })).status, 503, 'checkout off');
   process.env.STRIPE_CHECKOUT = '1';
@@ -168,4 +168,51 @@ test('webhook: a partial refund, or a subscription that is not ours, is left alo
   db['charges/ch_sub'].refunded = true; // full refund, but the subscription has no scm_key
   await call('POST', '/api/stripe-webhook', ev, { 'stripe-signature': signed(ev) });
   assert.ok(!calls.some((c) => c.startsWith('DELETE')));
+});
+
+const SONG = (c: string) => c.repeat(64);
+const cloudEnv = (songs: string) => Object.assign(process.env, { PREP_CLOUD_URL: 'https://prep.example/', PREP_TICKET_SECRET: 't'.repeat(40), PREP_SONGS_PER_MONTH: songs });
+
+test('hosted prep: closed until configured; needs an active key on this browser', async () => {
+  reset();
+  const key = await keyFor('cs_sub');
+  await post('/api/license/activate', { key, instance: 's1' });
+  assert.equal((await call('POST', '/api/prep', JSON.stringify({ key, instance: 's1' }))).status, 503);
+  cloudEnv('2');
+  assert.deepEqual((await (await call('GET', '/api/config')).json() as Obj).prep, { songs: 2 });
+  assert.equal((await call('POST', '/api/prep', JSON.stringify({ key, instance: 'other', song: SONG('a') }))).status, 403);
+  assert.equal((await call('POST', '/api/prep', JSON.stringify({ key: 'SCM-nope', instance: 's1' }))).status, 403);
+  assert.equal((await call('POST', '/api/prep', JSON.stringify({ key, instance: 's1', song: 'short' }))).status, 400);
+  db['subscriptions/sub_ABCdef123456'].status = 'canceled';
+  assert.match((await post('/api/prep', { key, instance: 's1', song: SONG('a') })).error, /ended/);
+});
+
+test('hosted prep: a song counts once a month, the limit holds, a failed song comes back, a new month starts over', async () => {
+  reset(); cloudEnv('2');
+  const key = await keyFor('cs_sub'), meta = db['subscriptions/sub_ABCdef123456'].metadata;
+  await post('/api/license/activate', { key, instance: 's1' });
+  const ask = (song?: string) => post('/api/prep', { key, instance: 's1', song });
+  assert.equal((await ask()).used, 0, 'a ticket without a song is free');
+  const t = await ask(SONG('a'));
+  assert.deepEqual([t.used, t.limit, t.url], [1, 2, 'https://prep.example']);
+  const seen = JSON.parse(Buffer.from(t.ticket.split('.')[0], 'base64url').toString());
+  assert.equal(seen.s, SONG('a')); assert.match(seen.l, /^[a-f0-9]{24}$/);
+  assert.equal((await ask(SONG('a'))).used, 1, 'same file again');
+  assert.equal((await ask(SONG('b'))).used, 2);
+  const over = await ask(SONG('c'));
+  assert.ok(over.limitReached && !over.ticket); assert.match(over.error, /all 2 songs/);
+  assert.ok((await ask(SONG('b'))).ticket, 'counted songs still work at the limit');
+
+  const back = (o: Obj, secret = 't'.repeat(40)) => { const b = Buffer.from(JSON.stringify(o)).toString('base64url'); return b + '.' + createHmac('sha256', secret).update('refund.' + b).digest('hex'); };
+  const e = Math.floor(Date.now() / 1000) + 60, refund = (r: string) => post('/api/prep/refund', { key, instance: 's1', refund: r });
+  assert.equal((await refund(back({ l: seen.l, s: SONG('b'), e }, 'x'.repeat(40)))).used, 2, 'forged');
+  assert.equal((await refund(back({ l: 'f'.repeat(24), s: SONG('b'), e }))).used, 2, 'another customer');
+  assert.equal((await refund(back({ l: seen.l, s: SONG('b'), e: 1 }))).used, 2, 'too old');
+  assert.equal((await refund(t.ticket)).used, 2, 'a ticket is not a refund');
+  assert.equal((await refund(back({ l: seen.l, s: SONG('b'), e }))).used, 1);
+  assert.ok((await ask(SONG('c'))).ticket);
+
+  meta.scm_prep = '2020-01:aaaaaaaa,bbbbbbbb';
+  assert.equal((await ask(SONG('d'))).used, 1);
+  assert.match(meta.scm_prep, /^\d{4}-\d\d:dddddddd$/);
 });
