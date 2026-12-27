@@ -30,7 +30,7 @@ const path = require('path');
   // word-safe: a word sung across the 16 s cut pushes it off the word, onto a free beat
   await pg.evaluate(() => __inst._storeAlignment({ words: [{ word: 'holding', start: 15.6, end: 16.4, conf: 0.9 }, { word: 'on', start: 16.6, end: 16.9, conf: 0.9 }] }, { persist: false }));
   o = await pace(8, 32);
-  check('cut moved off a sung word', o && !o.cuts.includes(16) && o.cuts.includes(15.5) && /1 cut moved off words/.test(o.label), o);
+  check('no cut inside a sung word', o && !o.cuts.some(c => (c > 15.6 && c < 16.4) || (c > 16.6 && c < 16.9)) && /cut between words/.test(o.label), o);
   const lsm = await pg.evaluate(() => __inst._splitOptions(8, 32, { bars: true }).filter(x => x.k !== 'P'));
   check('Large/Medium/Small also protected', lsm.every(x => !x.cuts.some(c => c > 15.63 && c < 16.37)), lsm.map(x => x.cuts));
 

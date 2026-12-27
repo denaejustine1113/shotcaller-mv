@@ -51,7 +51,7 @@ const path = require('path');
   check('stem placeholder replaced by button', await btn.count() === 1 && await pg.locator('text=Stem separation — coming soon').count() === 0, await btn.count());
   await btn.click(); await pg.waitForTimeout(1500);
   r = await pg.evaluate(() => ({ n: __inst._alignment.words.length, warn: __inst.state.measureWarn, info: __inst.state.alignInfo }));
-  check('service result loaded', r.n === 4 && /aligned to your lyric sheet/.test(r.warn) && /Stems saved to \/home\/me/.test(r.warn), r);
+  check('service result loaded', r.n === 4 && /aligned to your lyric sheet/.test(r.warn) && /Stems are on disk in \/home\/me/.test(r.warn), r);
   check('lyrics sent without headers', posted && /hello there\r?\nmy love/.test(posted) && !/\[Verse/.test(posted), posted && posted.slice(-300));
   await pg.evaluate(() => __inst.setState({ subStep: 1 })); await pg.waitForTimeout(200);
   check('Tab 1 label shows word count', await pg.locator('label:has-text("4 words · 1 shaky")').count() === 1, await pg.evaluate(() => __inst.renderVals().alignLabel));
