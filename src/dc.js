@@ -242,7 +242,7 @@ function normAlignment(data){
   return { ...data, words, untimed: (data.untimed || 0) + untimed };
 }
 // words the aligner was unsure of (low confidence), for the review list
-function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF && !w.approved); }
+function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF && !w.approved && !w.extra); }
 // Slow a mono snippet to `rate` (< 1) and keep its pitch (WSOLA): overlapping windows are read
 // at the slow pace, each slid by up to 10 ms to line up with the one before it. Window
 // centres sit on out × rate, so a playhead moving at `rate` stays on what is heard.
@@ -313,7 +313,7 @@ function matchLyricWords(tokens, words){
   return { at, real };
 }
 class LyricsTimeline {
-  constructor(data){ this.words = (normAlignment(data) || {}).words || []; }
+  constructor(data){ this.words = ((normAlignment(data) || {}).words || []).filter(w => !w.extra); }   // words not on the sheet stay out of card lyrics
   // words overlapping [a,b]; a word cut by the edge is marked with a dash (split-word rule)
   matchSlot(a, b){
     const ws = this.words.filter(w => Math.min(b, w.end) - Math.max(a, w.start) > 0.02);
@@ -662,7 +662,8 @@ function makeZip(files){
 // Auto prep (local): stems + word timing come from prep.py (tools/prep, downloaded to ~/shotcaller-prep) running on the user's
 // own computer. Off by default on the hosted app, so nothing calls localhost and no
 // button needs it; the ⚙ Auto prep setup popup turns it on (localStorage sc_local_prep).
-const LP_URL = 'https://shotcallermv.com/prep/';
+// a test deployment hands out its own copy of the script, which may be newer than the live one
+const LP_URL = (typeof location !== 'undefined' && /\.vercel\.app$/.test(location.hostname) ? location.origin : 'https://shotcallermv.com') + '/prep/';
 // the local prep service binds 127.0.0.1 only; "localhost" can resolve to ::1 first on
 // Windows, so the app calls the IPv4 address directly
 const PREP_BASE = 'http://127.0.0.1:8766';
@@ -851,6 +852,9 @@ class Component extends DCLogic {
       }
       if((e.key === 'Delete' || e.key === 'Backspace') && !typing && this.state.selectedCardId && this.state.view === 'timeline'){
         e.preventDefault(); this.onDeleteSelected(); return;
+      }
+      if(this.state.markOn && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !this.state.showLyricsModal){
+        e.preventDefault(); this.onMarkHere(); return;
       }
       if(e.key === 'Escape' && this.state.pendingStart != null && !typing){
         e.preventDefault();
@@ -1541,6 +1545,7 @@ class Component extends DCLogic {
   onToggleNoLyrics = (e) => { const on = e.target.checked; this.setState({ startNoLyrics: on }); }
   onUpload = async (e) => {
     const file = e.target.files && e.target.files[0]; if(!file) return;
+    const sameSong = this._sameSong = this.state.project.audioName === file.name;   // section marks (and words timed by hand) belong to one song
     if(this.audioURL) URL.revokeObjectURL(this.audioURL);
     this.audioURL = URL.createObjectURL(file);
     this.audio = new Audio(this.audioURL);
@@ -1576,7 +1581,7 @@ class Component extends DCLogic {
       try { localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: file.name, dur: Math.round(buf.duration*100)/100, sr: res.noveltySr, data: res.novelty })); } catch(e){}
       this.updateProject(p => ({
         ...p, duration: buf.duration, audioName: file.name,
-        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, stemNames: [], stemView: { lanes: [], off: {}, solo: null },
+        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, ...(sameSong ? {} : { secMarks: [], secMarksSkip: false }), stemNames: [], stemView: { lanes: [], off: {}, solo: null },
         ...(meter0 ? { timeSig: meter0.sig, bpm: meter0.bpm, timeSigAuto: meter0.sig } : {}), b1Conf: this._lastB1Conf || 0,
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
@@ -2224,6 +2229,7 @@ class Component extends DCLogic {
     if(!dur) return;
     const rect = this.overlayRef.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    if(this.state.markOn && !this.state.armBeat1){ const m = x / rect.width * dur; this.marker = m; this.seek(m); this._setMark(m); return; }
     const t = this.snapTime(x / rect.width * dur);
     if(this.state.armBeat1 && this.state.project.bpm){
       // Beat 1 is the ORIGIN, not just a phase: the point you click becomes the start of
@@ -4325,9 +4331,20 @@ class Component extends DCLogic {
       this._mapSnapMacro = JSON.stringify(this.state.project.macro);
       this._draw();
       const ls = this._lyricGroups().filter(g => g.blockIdx != null).length;
+      // Auto prep on: every section needs a start mark before word timing runs. Nothing is asked
+      // again once they are all marked, or when the script here is too old to use them.
+      if(this._localPrep() && this.state.project.duration && this._markSections().length && !this._marksReady()){
+        this._prepCanMark().then(can => can === false ? this._timeSavedLyrics(ls) : (this._afterLyricReview(), this._askMarks()));
+        return;
+      }
+      this._timeSavedLyrics(ls);
+    });
+  }
+  _timeSavedLyrics(ls){
+      const p = this.state.project;
       // with the prep service in play: time the saved lyrics (pass 2) and point at the
       // Lyric Transcription page instead of closing
-      if(this.state.project.prepJob || this._alignment){
+      if(this.state.project.prepJob || this._alignment || (this._localPrep() && this._markPayload())){
         this._alignPass2();
         this.setState({ flashTxPage: true, flashLyrics: false, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'lyrics'),
           measureWarn: 'Lyrics saved · now check the Lyric Transcription page (\u2192) for word timing.' });
@@ -4337,7 +4354,6 @@ class Component extends DCLogic {
       this.setState({ showLyricsModal: false,
         measureWarn: 'Lyrics saved · ' + ls + ' lyrical section(s) and ' + (p.macro||[]).length +
           ' macro-section(s) re-titled from the sheet, cards re-timed to their words.' });
-    });
   }
   _anchorsFromLyrics(text, s){
     const norm = t => t.toLowerCase().replace(/[^a-z0-9']+/gi, '');
@@ -4604,6 +4620,9 @@ class Component extends DCLogic {
     const fd = new FormData();
     fd.append('audio', blob, this.state.project.audioName || 'audio.mp3');
     fd.append('lyrics', lines.join('\n'));
+    const secs = lines.length && o.words !== false ? this._markPayload() : null;
+    if(secs) fd.append('sections', JSON.stringify(secs));
+    if(o.words === false) fd.append('words', '0');
     if(o.job) fd.append('job', o.job);
     if(o.grid === false) fd.append('grid', '0');
     try {
@@ -4611,6 +4630,7 @@ class Component extends DCLogic {
       const data = await res.json().catch(() => null);
       if(!res.ok){ const e = new Error((data && data.error) || ('service responded ' + res.status)); e.missing = data && data.missing; throw e; }
       this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepdown') }));
+      if(data && data.words) data.meta = { ...(data.meta || {}), ran_at: Date.now() };   // so the page can say which run you're looking at
       return data;
     } catch(err){
       const down = err instanceof TypeError;   // fetch could not connect at all
@@ -4631,7 +4651,7 @@ class Component extends DCLogic {
       if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection: click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.' : 'The prep service hit an error: ' + msg) +
         ((miss || /prep\.py setup/.test(msg)) ? '\n\nA library is missing or broken in the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  curl' + (win ? '.exe' : '') + ' -fLO ' + LP_URL + 'prep.py\n  python prep.py setup\n  python prep.py serve\n\nIf setup still reports a problem, copy what it prints between the ==== bars and send it to us.'
           : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + '\n  ' + act + '\n  python prep.py serve\n\nor process the song offline:\n  python prep.py run song.wav --lyrics lyrics.txt') +
-        '\n\nLoad a prep.json / words.json file now instead?')){
+        '\n\nOnce it runs, press ✦ Prep again: no file upload is needed. A prep.json is only for a song you already processed yourself.\n\nLoad a prep.json / words.json file instead?')){
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = '.json,application/json';
         inp.onchange = () => { const f = inp.files && inp.files[0]; if(f) this.onLoadAlignment({ target: { files: [f], value: '' } }); };
@@ -4647,15 +4667,22 @@ class Component extends DCLogic {
     const hadLyrics = !!(this.state.project.meta.lyrics || '').trim();
     this.setState({ txBusy: true, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
     try {
-      const data = await this._callPrep({ quiet: true });
+      // the sheet is already here: ask for the section marks now, while the stems are being made.
+      // Word timing then runs once, with the marks, instead of twice.
+      const canMark = hadLyrics && await this._prepCanMark() && !!this._markSections().length;
+      const markFirst = canMark && !this._marksReady();
+      if(markFirst) this.setState({ markOn: true, markCur: this._firstUnmarked() });
+      const data = await this._callPrep({ quiet: true, words: markFirst ? false : undefined });
       if(!data) return;
       this._prepJob = data.job || null;
       await new Promise(r => this.updateProject(p => ({ ...p, prepJob: data.job || null }), r));
-      const al = normAlignment(data);
-      if(al && al.words && al.words.length) await this._storeAlignment(al);
+      const al = hadLyrics && this._sameSong ? this._keepHandWords(normAlignment(data)) : normAlignment(data);
+      // lyrics pasted while pass 1 was running win over its transcription
+      const pasted = !hadLyrics && !!(this.state.project.meta.lyrics || '').trim();
+      if(!pasted && al && al.words && al.words.length) await this._storeAlignment(al);
       await this._applyGrid(data.grid);
       await this._loadStemsFromPrep(data);
-      if(!hadLyrics && al && al.words && al.words.length){
+      if(!hadLyrics && !pasted && al && al.words && al.words.length){
         // transcription → lyric sheet to review: lines by pauses, a placeholder header to rename
         const GAP = 0.9, out = []; let cur = [];
         al.words.forEach((w, i) => { if(i && w.start - al.words[i-1].end > GAP && cur.length){ out.push(cur.join(' ')); cur = []; } cur.push(w.word); });
@@ -4665,23 +4692,122 @@ class Component extends DCLogic {
         this.setState({ flashLyrics: true });
       } else {
         if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
-        if(hadLyrics && al) this._openTxPage(al);
+        if(hadLyrics && al && al.words) this._openTxPage(al);
       }
-    } finally { this.setState({ txBusy: false }); }
+    } finally { this.setState({ txBusy: false }, this._runQueuedPass2); }
   }
+  // word timing asked for while the prep was still busy (stems take minutes): run it next
+  _runQueuedPass2 = () => { if(this._pass2Wanted){ const o = this._pass2Wanted; this._pass2Wanted = null; this._alignPass2(o); } }
   // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
   // (re-using the stems from pass 1), which fills the Lyric Transcription page.
-  _alignPass2 = async () => {
-    if(this.state.txBusy || !this._localPrep() || !(this.state.project.meta.lyrics || '').trim()) return;
+  _alignPass2 = async (o) => {
+    o = o || {};
+    if(!this._localPrep() || !(this.state.project.meta.lyrics || '').trim()) return;
+    if(this.state.txBusy){ this._pass2Wanted = o; this.setState({ measureWarn: 'Word timing is next in line: it starts as soon as the stems are finished.' }); return; }
     this.setState({ txBusy: true, alignPending: true });
     try {
-      const data = await this._callPrep({ quiet: true, job: this.state.project.prepJob || this._prepJob || '', grid: false });
+      const job = this.state.project.prepJob || this._prepJob || '';
+      const data = await this._callPrep({ quiet: !o.loud, job, ...(job ? { grid: false } : {}) });
       if(!data) return;
+      if(!job){   // no earlier run to build on: this one also made the stems and the grid
+        this._prepJob = data.job || null;
+        await new Promise(r => this.updateProject(p => ({ ...p, prepJob: data.job || null }), r));
+        await this._applyGrid(data.grid);
+      }
       const al = this._keepHandWords(normAlignment(data));
       if(al && al.words && al.words.length){ await this._storeAlignment(al); this._openTxPage(al, true); if(this._keptWords) this.setState({ measureWarn: (this._keptNote() + (this._followNote || '')).trim() }); }
       // pass 1's stems never arrived (service was off, page reloaded): take them now
       if(!(this.state.project.stemNames || []).length && await this._loadStemsFromPrep(data)) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
-    } finally { this.setState({ txBusy: false, alignPending: false }); }
+    } finally { this.setState({ txBusy: false, alignPending: false }, this._runQueuedPass2); }
+  }
+  // ---------- ◧ section marks (Denae, 2026-12-25) ----------
+  // One start time per section of the lyric sheet, set on the waveform before word timing runs.
+  // Whisper then hears each section on its own, with only that section's lyrics, so a passage
+  // can't land in the wrong part of the song. Rough marks are fine (tested up to 0.6 s off).
+  // project.secMarks = [{ blk, t }], blk = index of the section's header in parseLyrics.
+  // A lyric block with no title (after an empty line) belongs to the header above it.
+  _markSections(){
+    const out = [];
+    this.parseLyrics(this.state.project.meta.lyrics || '').forEach((b, i) => {
+      if(b.untitled && out.length) out[out.length - 1].lines.push(...b.lines);
+      else out.push({ blk: i, name: b.label || b.type || 'Section', lines: [...b.lines] });
+    });
+    return out.filter(x => x.lines.length);
+  }
+  _markAt(blk){ const m = (this.state.project.secMarks || []).find(x => x.blk === blk); return m ? m.t : null; }
+  _firstUnmarked(){ const s = this._markSections(), i = s.findIndex(x => this._markAt(x.blk) == null); return i < 0 ? s.length : i; }
+  // nothing left to ask: every section is marked, or they chose to time the whole song at once
+  _marksReady(){ return !!this.state.project.secMarksSkip || this._firstUnmarked() >= this._markSections().length; }
+  // what the prep gets: an unmarked section's lyrics join the marked section before it
+  _markPayload(){
+    if(this.state.project.secMarksSkip) return null;
+    const out = []; let any = false;
+    this._markSections().forEach(x => {
+      const t = this._markAt(x.blk); if(t != null) any = true;
+      if(t != null || !out.length) out.push({ name: x.name, start: t == null ? 0 : t, lines: [...x.lines] });
+      else out[out.length - 1].lines.push(...x.lines);
+    });
+    return any && out.every((x, i) => !i || x.start > out[i-1].start) ? out : null;
+  }
+  // can the prep service here time section by section? null = it isn't running
+  _prepCanMark = async () => {
+    let d = null; try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); d = r.ok ? await r.json() : null; } catch(err){}
+    if(!d) return null;
+    const ok = Array.isArray(d.features) && d.features.includes('sections');
+    if(!ok || !d.features.includes('extras')) this._pushDock('YOUR PREP SCRIPT IS OUT OF DATE — CLICK TO UPDATE', 'prepold');
+    else this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepold') }));
+    return ok;
+  }
+  _prepOldText(){
+    const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
+    return 'The prep script on this computer is an older one. It can’t use section marks, or can’t find sung words that are missing from your lyric sheet.\n\nStop it (Ctrl+C in its window), then run:\n  ' + (win ? 'cd $HOME\\shotcaller-prep\n  .\\venv\\Scripts\\Activate.ps1\n  curl.exe' : 'cd ~/shotcaller-prep\n  source venv/bin/activate\n  curl') + ' -fLO ' + LP_URL + 'prep.py\n  python prep.py serve\n\nThe first word timing after that downloads the medium Whisper model (about 1.5 GB), once.';
+  }
+  _askMarks(){ this.setState({ markOn: true, markCur: this._firstUnmarked(), showLyricsModal: false, wordEdit: null, view: 'timeline' }, () => { this._measure(); this._draw(); }); }
+  onOpenMarks = async () => {
+    if(!this.state.project.duration){ this._notice('Upload the song first.'); return; }
+    if(!this._markSections().length){ this._notice('Paste the lyric sheet first, with a header like [Verse 1] above each section. The marks follow those headers.'); return; }
+    if(await this._prepCanMark() === false){ this._notice(this._prepOldText()); return; }
+    await new Promise(r => this.updateProject(p => ({ ...p, secMarksSkip: false }), r));
+    this._askMarks();
+  }
+  onCloseMarks = () => this.setState({ markOn: false });
+  _setMark(t){
+    const secs = this._markSections(), i = Math.min(this.state.markCur || 0, secs.length);
+    if(i >= secs.length){ this.setState({ measureWarn: 'Every section is marked. To move one, click its name first, then the waveform.' }); return; }
+    t = round3(Math.max(0, t));
+    const times = secs.map(x => this._markAt(x.blk));
+    const before = times.slice(0, i).filter(x => x != null).pop(), after = times.slice(i + 1).find(x => x != null);
+    if((before != null && t <= before + 0.2) || (after != null && t >= after - 0.2)){
+      this.setState({ measureWarn: '“' + secs[i].name + '” has to start ' + (before != null && t <= before + 0.2 ? 'after ' + fmtClock(before) + ', where the section before it starts.' : 'before ' + fmtClock(after) + ', where the next marked section starts.') }); return;
+    }
+    const blk = secs[i].blk; let nx = times.findIndex((x, k) => k > i && x == null); if(nx < 0) nx = times.findIndex((x, k) => k !== i && x == null);
+    this.updateProject(p => ({ ...p, secMarks: [...(p.secMarks || []).filter(m => m.blk !== blk), { blk, t }] }));
+    this.setState({ markCur: nx < 0 ? secs.length : nx, measureWarn: '' });
+  }
+  onMarkPick = (e) => { const i = Number(e.currentTarget.dataset.i), x = this._markSections()[i]; if(!x) return; const t = this._markAt(x.blk); this.setState({ markCur: i }); if(t != null){ this.marker = t; this.seek(t); } }
+  onMarkHere = () => this._setMark(this.audio ? this.audio.currentTime : this.state.currentTime || 0);
+  onMarkReset = () => { this.updateProject(p => ({ ...p, secMarks: [] })); this.setState({ markCur: 0 }); }
+  onMarkRun = () => { if(!this._markPayload()) return; this.setState({ markOn: false }); this._alignPass2({ loud: true }); }
+  onMarkSkip = () => { this.updateProject(p => ({ ...p, secMarksSkip: true }), () => { this.setState({ markOn: false }); this._alignPass2({ loud: true }); }); }
+  _markVals(){
+    const on = !!this.state.markOn && this._localPrep(), dur = this.state.project.duration || 0;
+    const vals = { markOn: on, markBtnOn: this._localPrep(), onOpenMarks: this.onOpenMarks, onCloseMarks: this.onCloseMarks, onMarkPick: this.onMarkPick, onMarkHere: this.onMarkHere, onMarkReset: this.onMarkReset, onMarkRun: this.onMarkRun, onMarkSkip: this.onMarkSkip, markChips: [], markLines: [] };
+    if(!on || !dur) return { ...vals, markOn: false };
+    const secs = this._markSections(), cur = Math.min(this.state.markCur || 0, secs.length), slots = this._blockColSlots(this.parseLyrics(this.state.project.meta.lyrics || ''));
+    const col = (x) => SECTION_PALETTE[(slots[x.blk] || 0) % SECTION_PALETTE.length], n = secs.filter(x => this._markAt(x.blk) != null).length, c = secs[cur];
+    return { ...vals,
+      markTitle: c ? 'Click the waveform where ' + c.name + ' starts' : 'All ' + secs.length + ' sections are marked',
+      markHint: c ? 'It starts with “' + c.lines[0].split(/\s+/).slice(0, 7).join(' ') + '…” Close is good enough. SPACE plays; M marks what you hear.' : 'To move one, click its name, then the waveform.',
+      markCount: n + ' of ' + secs.length,
+      markRunLabel: this.state.txBusy ? '✦ Time the words next' : '✦ Time the words', markRunOff: !this._markPayload(),
+      markRunStyle: 'flex:none;border-radius:7px;padding:7px 13px;font-size:12px;font-weight:800;white-space:nowrap;border:1px solid #B77DFF;' + (n ? 'cursor:pointer;background:#B77DFF;color:#130F17;' : 'cursor:default;background:transparent;color:var(--dim);opacity:.6;'),
+      markChips: secs.map((x, i) => { const t = this._markAt(x.blk); return { i, label: x.name, time: t == null ? '—' : fmtClock(t), title: t == null ? 'Not marked yet: its words are timed together with the section before it' : 'Click to hear it from here, or click the waveform to move it',
+        style: `cursor:pointer;display:inline-flex;align-items:center;gap:6px;border-radius:7px;padding:4px 9px;font-size:11.5px;font-weight:700;white-space:nowrap;background:${i === cur ? 'rgba(183,125,255,.24)' : 'var(--panel2)'};border:1px solid ${i === cur ? '#B77DFF' : 'var(--line)'};color:${t == null && i !== cur ? 'var(--dim)' : 'var(--txt)'};`,
+        dot: `width:8px;height:8px;border-radius:50%;flex:none;background:${t == null ? 'transparent' : col(x)};border:1px solid ${col(x)};` }; }),
+      markLines: secs.map(x => ({ x, t: this._markAt(x.blk) })).filter(m => m.t != null).map(m => ({ label: m.x.name,
+        style: `position:absolute;top:0;bottom:0;left:${m.t / dur * 100}%;width:2px;background:${col(m.x)};pointer-events:none;z-index:3;`,
+        tag: `position:absolute;top:2px;left:4px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:800;white-space:nowrap;background:${col(m.x)};color:#130F17;` })),
+    };
   }
   // word timing against the lyric sheet just finished → open the Lyric Transcription page
   // (the lyric sheet's 2nd page) on its own, wherever you are
@@ -4847,6 +4973,7 @@ class Component extends DCLogic {
   onRunPrep = async () => {
     if(this.state.txBusy) return;
     if(!(this.state.project.meta.lyrics || '').trim()){ return this.onTranscribeLyrics(); }
+    if(await this._prepCanMark() && this._markSections().length && !this._marksReady()){ this._askMarks(); return; }
     this.setState({ txBusy: true });
     try {
       const data = await this._callPrep();
@@ -4856,7 +4983,7 @@ class Component extends DCLogic {
         if(ns){ this._pushDock('STEM SEPARATION COMPLETE:', 'stems'); this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + ns + ' stem' + (ns === 1 ? '' : 's') + ' loaded — they show as lanes under the waveform (stem chips in Tab 1 step 2 add or hide them).' })); }
         this._openTxPage(this._alignment);
       }
-    } finally { this.setState({ txBusy: false }); }
+    } finally { this.setState({ txBusy: false }, this._runQueuedPass2); }
   }
   // The prep timed the lyric sheet again (sheet saved, or ✦ Prep). Words you approved or timed by
   // hand keep their times (Denae, 2026-12-25): both timings are paired with the sheet by text, your
@@ -4864,27 +4991,37 @@ class Component extends DCLogic {
   // left out (it shows dashed). A word you took off the sheet goes. Sets this._keptWords.
   _keepHandWords(data){
     this._keptWords = 0;
+    const no = this.state.project.extraNo || [], nrm = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    if(data && Array.isArray(data.words) && no.length) data = { ...data, words: data.words.filter(w => !w.extra || !no.some(x => nrm(x.word) === nrm(w.word) && Math.abs(x.t - w.start) < 1)) };   // dismissed before
     const old = this._alignment, hand = (w) => !!(w && (w.approved || w.edited));
     if(!data || !Array.isArray(data.words) || !data.words.length || !old || old === data || !(old.words || []).some(hand)) return data;
     const tokens = this.parseLyrics(this.state.project.meta.lyrics || '').flatMap((b, blk) => b.lines.flatMap(l => l.split(/\s+/).filter(Boolean).map(text => ({ text, blk }))));
-    const A = matchLyricWords(tokens, old.words), B = matchLyricWords(tokens, data.words);
-    const mine = tokens.map((t, k) => A.real[k] && hand(old.words[A.at[k]]) ? { ...old.words[A.at[k]], word: t.text } : null), kept = mine.filter(Boolean).length;
-    if(!kept || kept < old.words.filter(hand).length * 0.5) return data;   // another song's words
+    const oldW = old.words.filter(w => !w.extra), newW = data.words.filter(w => !w.extra);
+    const A = matchLyricWords(tokens, oldW), B = matchLyricWords(tokens, newW);
+    const mine = tokens.map((t, k) => A.real[k] && hand(oldW[A.at[k]]) ? { ...oldW[A.at[k]], word: t.text } : null), kept = mine.filter(Boolean).length;
+    if(!kept || kept < oldW.filter(hand).length * 0.5) return data;   // another song's words
     const nextAt = new Array(tokens.length + 1).fill(Infinity);
     for(let k = tokens.length - 1; k >= 0; k--) nextAt[k] = mine[k] ? mine[k].start : nextAt[k + 1];
     const words = []; let end = -Infinity;
     tokens.forEach((t, k) => {
       let w = mine[k];
       if(!w){
-        const n = B.at[k] >= 0 ? data.words[B.at[k]] : null; if(!n) return;
+        const n = B.at[k] >= 0 ? newW[B.at[k]] : null; if(!n) return;
         const a = Math.max(n.start, end), b = Math.min(n.end, nextAt[k + 1]);
         if(b - a < Math.min(0.03, n.end - n.start)) return;
         w = { ...n, start: a, end: b };
       }
       words.push(w); end = Math.max(end, w.end);
     });
+    // words that aren't on the sheet: yours first, then new ones, wherever there is room
+    [...old.words.filter(w => w.extra && hand(w)), ...data.words.filter(w => w.extra)].forEach(x => {
+      let a = x.start, b = x.end;
+      words.forEach(w => { if(w.end > a && w.start < b){ if(w.start <= a) a = Math.max(a, w.end); else b = Math.min(b, w.start); } });
+      if(b - a >= Math.min(0.03, x.end - x.start)) words.push({ ...x, start: a, end: b });
+    });
+    words.sort((x, y) => x.start - y.start);
     this._keptWords = kept;
-    return { ...data, words, ...(!data.grid && old.grid ? { grid: old.grid } : {}) };
+    return { ...data, words, fresh: data.words, ...(!data.grid && old.grid ? { grid: old.grid } : {}) };
   }
   _keptNote(){ const n = this._keptWords; return n ? ' Kept ' + n + ' word time' + (n === 1 ? '' : 's') + ' you set or approved.' : ''; }
   // keep alignment data in memory + IndexedDB and refresh every label that shows it
@@ -8849,7 +8986,9 @@ this.setState({ stemsBarOff: false });
     const low = s.toLowerCase();
     // For un-bracketed lines, only accept as a header if every word is a known header word
     // (so real lyric lines that happen to contain "chorus" aren't mistaken for headers).
-    if(!bracketed){
+    // A line in ( ) is sung too (backing vocals), so it gets the same test: "(Chorus)" is a
+    // header, "(count down)" and "(don't break my heart)" are lyrics (Denae, 2026-12-25).
+    if(!bracketed || raw[0] === '('){
       const tokens = low.split(/[\s\-_/]+/).map(t => t.replace(/[^a-z0-9]/g,'')).filter(Boolean);
       if(tokens.length === 0 || tokens.length > 4) return null;
       if(!tokens.every(t => HEADER_WORDS.has(t))) return null;
@@ -9184,28 +9323,39 @@ this.setState({ stemsBarOff: false });
   // Words laid out under the sheet's section headers, line by line (word counts of each
   // sung line, in order). Shaky words are red. Clicking a word opens the timing popup.
   _txRows(){
-    const al = this._alignment, words = (al && al.words) || [];
+    const al = this._alignment, peek = this._txPeek(), words = (peek ? al.fresh : al && al.words) || [];
     const blocks = this.parseLyrics(this.state.project.meta.lyrics || ''), rows = [];
     const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
     const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
-      return { i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 approved' : ''),
+      if(w.extra) return { i: peek ? -1 : i, word: w.word, t: fmtClock(w.start), title: 'Sung, but not on your lyric sheet \u00b7 ' + fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end),
+        style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : '#FFB020'};background:rgba(255,176,32,.14);color:#FFD27A;font-size:13.5px;font-weight:700;line-height:1.2;` };
+      return { i: peek ? -1 : i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 approved' : ''),
         style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : w.approved ? 'rgba(61,255,176,.55)' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
-    const M = words.length ? this._lyricMatch() : null, hits = M ? M.real.filter(Boolean).length : 0;
+    // sung words that aren't on the sheet get a row of their own, with ＋ Add and ✕
+    const extra = (k) => { let e = k; while(e < words.length && words[e].extra && (e === k || words[e].start - words[e-1].end <= 1)) e++; rows.push({ isHead: false, head: '', isExtra: !peek, xi: k, words: words.slice(k, e).map((w, j) => chip(w, k + j)) }); return e; };
+    const M = !words.length ? null : peek ? (({ blocks: b, tokens }) => ({ blocks: b, tokens, ...this._pairSheet(tokens, words) }))(this._lyricMatch()) : this._lyricMatch(), hits = M ? M.real.filter(Boolean).length : 0;
     if(M && hits >= Math.min(M.tokens.length, words.length) * 0.5){
       // every sheet line with ITS words; a word the timing doesn't have shows dashed
       const none = (t) => ({ i: -1, word: t, t: 'no time', title: 'On the lyric sheet, but the word timing has no time for it', style: 'cursor:default;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px dashed #8E8296;background:transparent;color:#8E8296;font-size:13.5px;font-weight:600;line-height:1.2;' });
       let k = 0, t = 0;
       blocks.forEach((b, blk) => {
         rows.push({ isHead: true, head: b.label || b.type || 'Section', words: [] });
-        b.lines.forEach((l, line) => { const ws = [];
+        b.lines.forEach((l, line) => { let ws = [];
           for(; t < M.tokens.length && M.tokens[t].blk === blk && M.tokens[t].line === line; t++){
             if(M.at[t] < 0){ ws.push(none(M.tokens[t].text)); continue; }
-            while(k < M.at[t]){ ws.push(chip(words[k], k)); k++; }
+            while(k < M.at[t]){
+              if(words[k].extra){ if(ws.length) rows.push({ isHead: false, head: '', words: ws }); ws = []; k = extra(k); }
+              else { ws.push(chip(words[k], k)); k++; }
+            }
             ws.push(chip(words[k], k)); k++;
           }
           if(ws.length) rows.push({ isHead: false, head: '', words: ws }); });
       });
-      if(k < words.length) rows.push({ isHead: false, head: '', words: words.slice(k).map((w, j) => chip(w, k + j)) });
+      for(let left = []; k < words.length || left.length;){
+        if(k < words.length && !words[k].extra){ left.push(chip(words[k], k)); k++; continue; }
+        if(left.length) rows.push({ isHead: false, head: '', words: left }); left = [];
+        if(k < words.length) k = extra(k);
+      }
     } else {
       // transcription not yet matched to the saved sheet: lines by pauses, no headers yet
       let cur = [];
@@ -9213,6 +9363,49 @@ this.setState({ stemsBarOff: false });
       if(cur.length) rows.push({ isHead: false, head: '', words: cur });
     }
     return rows;
+  }
+  // looking at Whisper's own new times while the words you timed by hand stay as they are
+  _txPeek(){ const al = this._alignment; return !!(this.state.txPeek && al && Array.isArray(al.fresh) && al.fresh.length); }
+  onTxPeek = () => this.setState({ txPeek: !this._txPeek(), wordEdit: null });
+  // where the times on the page come from
+  _txSource(){
+    const al = this._alignment, ws = ((al && al.words) || []).filter(w => !w.extra), m = (al && al.meta) || {}; if(!ws.length) return '';
+    const mine = ws.filter(w => w.approved || w.edited).length, model = String(m.model || '').replace(/^whisper-/, '');
+    const run = 'Whisper' + (model && model !== 'unknown' ? ' ' + model : '') + (m.ran_at ? ', run ' + new Date(m.ran_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+    if(this._txPeek()) return 'Showing the new Whisper times (' + run + '). Yours are safe.';
+    return !mine ? 'All times are from ' + run + '. None are yours yet.'
+      : mine === ws.length ? 'All ' + mine + ' times are yours, set or approved by hand.'
+      : mine + (mine === 1 ? ' time is' : ' times are') + ' yours (green) \u00b7 ' + (ws.length - mine) + ' from ' + run + '.';
+  }
+  _extraRun(i){ const ws = (this._alignment && this._alignment.words) || []; if(!ws[i] || !ws[i].extra) return null; let e = i; while(e < ws.length && ws[e].extra && (e === i || ws[e].start - ws[e-1].end <= 1)) e++; return ws.slice(i, e); }
+  // ＋ Add to sheet: the phrase goes on the lyric sheet where it is sung, with its times
+  onExtraAdd = (e) => {
+    const i = Number(e.currentTarget.dataset.i), run = this._extraRun(i); if(!run) return;
+    const M = this._lyricMatch(), text = this.state.project.meta.lyrics || '', raw = text.split('\n'), say = run.map(w => w.word).join(' ');
+    // the raw line of every lyric line
+    const rawOf = {}; let r = 0;
+    M.blocks.forEach((b, blk) => b.lines.forEach((l, line) => { while(r < raw.length && raw[r].trim() !== l) r++; rawOf[blk + '|' + line] = r++; }));
+    const at = (t) => rawOf[t.blk + '|' + t.line], same = (a, b) => a && b && a.blk === b.blk && a.line === b.line;
+    let p = -1; M.tokens.forEach((t, k) => { if(M.at[k] >= 0 && M.at[k] < i) p = k; });
+    const prev = M.tokens[p]; let q = p + 1; while(q < M.tokens.length && M.at[q] < 0) q++;
+    const next = M.tokens[q];
+    if(same(prev, next)){   // in the middle of a line
+      let n = 0; for(let k = p; k >= 0 && same(M.tokens[k], prev); k--) n++;
+      const ws = raw[at(prev)].trim().split(/\s+/); ws.splice(n, 0, say); raw[at(prev)] = ws.join(' ');
+    } else {
+      const W = this._alignment.words, early = !prev || (next && next.blk !== prev.blk && W[M.at[q]].start - run[run.length-1].end < run[0].start - W[M.at[p]].end);
+      if(early && next) raw.splice(at(next), 0, say); else raw.splice(prev ? at(prev) + 1 : raw.length, 0, say);
+    }
+    run.forEach(w => { delete w.extra; });
+    this.onMeta({ target: { value: raw.join('\n'), dataset: { field: 'lyrics' } } });
+    setTimeout(() => { this._storeAlignment(this._alignment); this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wordEdit: null })); }, 0);
+  }
+  // ✕: not a lyric. It's taken off, and a later run won't bring it back
+  onExtraDrop = (e) => {
+    const run = this._extraRun(Number(e.currentTarget.dataset.i)); if(!run) return;
+    this.updateProject(p => ({ ...p, extraNo: [...(p.extraNo || []), ...run.map(w => ({ word: w.word, t: w.start }))] }));
+    this._alignment.words = this._alignment.words.filter(w => !run.includes(w));
+    this._storeAlignment(this._alignment); this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wordEdit: null }));
   }
   onLyrPage = (e) => { const n = Number(e.currentTarget.dataset.p) || 0; this.setState({ lyrPage: n, wordEdit: null, ...(n === 1 ? { flashTxPage: false } : {}) }); }
   onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); if(!(i >= 0)) return; this._wtDraft = null; this.setState({ wordEdit: this.state.wordEdit === i ? null : i, wordTimeNote: '' }); }
@@ -9496,13 +9689,14 @@ this.setState({ stemsBarOff: false });
   }
   _txVals(){
     const page = this.state.lyrPage || 0, al = this._alignment, ws = (al && al.words) || [], i = this.state.wordEdit, w = i != null ? ws[i] : null;
-    const sh = al ? shakyWords(al).length : 0;
+    const sh = al ? shakyWords(al).length : 0, xt = ws.filter(x => x.extra).length;
     return {
+      txSource: page === 1 && !this.state.alignPending ? this._txSource() : '', txCanPeek: page === 1 && !!(al && Array.isArray(al.fresh) && al.fresh.length), txPeekLabel: this._txPeek() ? '\u2190 Back to your times' : 'See the new Whisper times', onTxPeek: this.onTxPeek, onExtraAdd: this.onExtraAdd, onExtraDrop: this.onExtraDrop,
       lyrPage0: page === 0, lyrPage1: page === 1, lyrPage0Disp: page === 0 ? 'flex' : 'none', lyrPage1Disp: page === 1 ? 'flex' : 'none',
       txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : ''),
       txRows: page === 1 ? this._txRows() : [],
       txEmpty: page === 1 && !ws.length,
-      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (about a minute on CPU)' : ws.length ? ws.length + ' words \u00b7 ' + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to frame, play and approve it' : '',
+      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (a few minutes without a graphics card)' : ws.length ? ws.length + ' words \u00b7 ' + (xt ? xt + ' not on your sheet (amber) \u00b7 ' : '') + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to frame, play and approve it' : '',
       txApproved: ws.length ? '\u2713 ' + ws.filter(x => x.approved).length + ' / ' + ws.length + ' approved' : '', txHasApproved: !!ws.length,
       wordStart: w ? fmtClock(w.start) : '', wordEnd: w ? fmtClock(w.end) : '', wordDur: w ? Math.round((w.end - w.start) * 1000) + ' ms' : '',
       wordApproved: !!(w && w.approved), wordApproveLabel: w && w.approved ? '\u2713 Approved' : '\u2713 Approve',
@@ -9723,11 +9917,12 @@ this.setState({ stemsBarOff: false });
       onOpenGenRules: this.onOpenGenRules, onGrField: this.onGrField, onGrFillDown: this.onGrFillDown, onGrSkip: this.onGrSkip, onGrSave: this.onGrSave };
   }
   // ---------- Tab 1 step 2 dock notices (click to move to the next one) ----------
-  _pushDock(text, kind){ this.setState(st => ({ dockNotes: [...(st.dockNotes || []).filter(n => n.kind !== kind), { text, kind }] })); }
+  _pushDock(text, kind){ this.setState(st => ({ dockNotes: [...(st.dockNotes || []).filter(n => n.kind !== kind), { text, kind }].sort((a, b) => (a.kind === 'prepold') - (b.kind === 'prepold')) })); }   // the update note waits behind the rest
   onDockNotice = () => this.setState(st => {
     const q = [...(st.dockNotes || [])], cur = q.shift();
     // the lyrics notice can't be clicked away: it clears when the lyric sheet is reviewed
     if(cur && cur.kind === 'lyrics'){ return { showLyricsModal: true }; }
+    if(cur && cur.kind === 'prepold'){ this._notice(this._prepOldText()); return { dockNotes: q }; }
     if(cur && cur.kind === 'stemfail' && this._stemFail) return { dockNotes: q, measureWarn: this._stemFail };
     return { dockNotes: q };
   });
@@ -10058,7 +10253,12 @@ this.setState({ stemsBarOff: false });
     if(c && c.ws === ws && c.n === ws.length && c.text === text && c.ver === this._alignVer) return c;
     const blocks = this.parseLyrics(text), tokens = [];
     blocks.forEach((b, blk) => b.lines.forEach((l, line) => l.split(/\s+/).filter(Boolean).forEach(t => tokens.push({ text: t, blk, line }))));
-    return this._lyrMatch = { ws, n: ws.length, text, ver: this._alignVer, blocks, tokens, ...matchLyricWords(tokens, ws) };
+    return this._lyrMatch = { ws, n: ws.length, text, ver: this._alignVer, blocks, tokens, ...this._pairSheet(tokens, ws) };
+  }
+  // sheet words ↔ timed words. Words marked extra (sung, not on the sheet) never pair up.
+  _pairSheet(tokens, ws){
+    const on = ws.map((w, i) => i).filter(i => !ws[i].extra), r = matchLyricWords(tokens, on.map(i => ws[i]));
+    return { at: r.at.map(i => i < 0 ? -1 : on[i]), real: r.real };
   }
   // Word timing → the span of every lyric block, indexed like parseLyrics' blocks (blk): first
   // sung word's start → last sung word's end, from the words of THAT block. A block none of whose
@@ -10069,8 +10269,8 @@ this.setState({ stemsBarOff: false });
     const own = blocks.map(() => []), info = blocks.map(() => ({ n: 0, real: 0, first: false, last: false })), blkOf = new Array(ws.length).fill(-1);
     tokens.forEach((t, k) => { const q = info[t.blk], hit = at[k] >= 0; if(!q.n) q.first = hit; q.n++; q.last = hit; if(hit) blkOf[at[k]] = t.blk; if(real[k]) q.real++; });
     // a timed word that isn't on the sheet (a word split in two) sticks to the word it touches
-    ws.forEach((w, j) => { if(blkOf[j] >= 0) return; if(j && blkOf[j-1] >= 0 && w.start - ws[j-1].end < 0.3) blkOf[j] = blkOf[j-1]; });
-    for(let j = ws.length - 2; j >= 0; j--) if(blkOf[j] < 0 && blkOf[j+1] >= 0 && ws[j+1].start - ws[j].end < 0.3) blkOf[j] = blkOf[j+1];
+    ws.forEach((w, j) => { if(blkOf[j] >= 0 || w.extra) return; if(j && blkOf[j-1] >= 0 && w.start - ws[j-1].end < 0.3) blkOf[j] = blkOf[j-1]; });
+    for(let j = ws.length - 2; j >= 0; j--) if(blkOf[j] < 0 && !ws[j].extra && blkOf[j+1] >= 0 && ws[j+1].start - ws[j].end < 0.3) blkOf[j] = blkOf[j+1];
     ws.forEach((w, j) => { if(blkOf[j] >= 0) own[blkOf[j]].push(w); });
     const bar = this._barSeconds(), GAP = bar ? Math.max(2 * bar, 2.5) : 4;
     return blocks.map((b, i) => {
@@ -10847,7 +11047,7 @@ Return ONLY a JSON array like:
   // the header shows song + artist only, so the song field also carries the project name
   onMeta = (e) => { const f = e.target.dataset.field; const v = e.target.value;
     this.updateProject(p => ({ ...p, meta: { ...p.meta, [f]: v, ...(f === 'song' ? { name: v } : {}) },
-      ...(f === 'lyrics' ? { lyricGroups: this._remapPins(this._pinBlocks(p.lyricGroups || []), p.meta.lyrics || '', v) } : {}) })); }
+      ...(f === 'lyrics' ? { lyricGroups: this._remapPins(this._pinBlocks(p.lyricGroups || []), p.meta.lyrics || '', v), secMarks: this._remapPins(p.secMarks || [], p.meta.lyrics || '', v).filter(m => m.blk != null) } : {}) })); }
   // ---------- lyric vault ----------
   onSaveLyrics = () => {
     const text = (this.state.project.meta.lyrics || '').trim();
@@ -10954,12 +11154,12 @@ Return ONLY a JSON array like:
   // ---------- 💾 Save popup (Denae, 2026-12-23): tick portions, or save the whole project ----------
   // Word timing leaves in the shape tools/prep writes prep.json: version, song, stems,
   // words { word, start, end, score }, meta, formatted_text, grid. A word fixed by hand also
-  // carries approved / edited / est (extra keys the prep doesn't have), so it reloads green.
+  // carries approved / edited / est / raw (extra keys the prep doesn't have), so it reloads green.
   _prepBundle(){
     const al = this._alignment; if(!al || !al.words || !al.words.length) return null;
     const p = this.state.project, lyr = (p.meta.lyrics || '').trim() || al.formatted_text || '', m = al.meta || {};
     const words = al.words.map(w => ({ word: w.word, start: round3(w.start), end: round3(w.end), score: w.conf == null ? null : w.conf,
-      ...(w.approved ? { approved: true } : {}), ...(w.edited ? { edited: true } : {}), ...(w.est ? { est: w.est } : {}) }));
+      ...(w.approved ? { approved: true } : {}), ...(w.edited ? { edited: true } : {}), ...(w.est ? { est: w.est } : {}), ...(w.raw ? { raw: w.raw } : {}), ...(w.extra ? { extra: true } : {}) }));
     const grid = this._prepGrid();
     return { version: 1, song: p.audioName || al.song || '', stems: al.stems || {}, words,
       meta: { ...m, model: m.model || 'unknown', mode: m.mode || 'align', source: m.source || p.audioName || '', tool: m.tool || 'shotcaller' },
@@ -12401,7 +12601,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), ...this._proVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
+      ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), ...this._markVals(), ...this._proVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
       prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.21);border:1.5px solid #B77DFF;color:#E0C8FF;',
