@@ -34,7 +34,7 @@ import shutil
 import sys
 import tempfile
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 DEFAULT_OUT = Path.home() / 'shotcaller-prep'
@@ -943,8 +943,18 @@ def _preflight():
 
 
 def serve(port=8766, **opts):
+    import hashlib
+    import queue
+    import threading
     import traceback
     libs = {}
+    # One song at a time, on the main thread. Requests get threads of their own, so the health check
+    # and the stems still answer during a run that takes many minutes.
+    todo, lock, now = queue.Queue(), threading.Lock(), {'job': None, 'last': None}
+
+    def busy():
+        j = now['job']
+        return {'song': j['song'], 'minutes': int((time.time() - j['t0']) / 60)} if j else None
 
     def recheck():
         libs['err'], libs['missing'] = _preflight()
@@ -978,7 +988,7 @@ def serve(port=8766, **opts):
             u = urlparse(self.path)
             if u.path.rstrip('/') in ('/pro/health', '/health'):
                 return self._json(200, {'ok': True, 'service': 'shotcaller-prep', 'python': sys.executable,
-                                       'features': FEATURES, 'import_error': libs['err'], 'missing': libs['missing']})
+                                       'features': FEATURES, 'busy': busy(), 'import_error': libs['err'], 'missing': libs['missing']})
             if u.path.rstrip('/') == '/pro/stem':
                 # stem audio for the app's stem lanes; only files inside DEFAULT_OUT/<job>/stems
                 q = parse_qs(u.query)
@@ -1001,42 +1011,29 @@ def serve(port=8766, **opts):
         def do_POST(self):
             if self.path.rstrip('/') != '/pro/transcribe':
                 return self._json(404, {'error': 'not found'})
-            if libs['err']:
-                recheck()   # libraries installed while the service runs count without a restart
-            if libs['err']:
-                return self._json(500, {'error': libs['err'], 'missing': libs['missing']})
             try:
                 n = int(self.headers.get('Content-Length') or 0)
-                fields, files = _multipart(self.headers, self.rfile.read(n))
+                fields, files = _multipart(self.headers, self.rfile.read(n))   # read it all first: answering early drops the connection
                 if 'audio' not in files:
                     return self._json(400, {'error': 'send the song as the "audio" field'})
                 fname, data = files['audio']
-                stem = Path(fname).stem or 'song'
-                o = dict(opts)
-                job = fields.get('job', '')
-                if job and re.fullmatch(r'[\w\-]+', job) and (DEFAULT_OUT / job / 'stems').is_dir():
-                    out = DEFAULT_OUT / job       # second pass: same song, keep its stems
-                    o['stems'] = False
-                else:
-                    out = DEFAULT_OUT / ('%s-%s' % (re.sub(r'[^\w\-]+', '_', stem), time.strftime('%Y%m%d-%H%M%S')))
-                out.mkdir(parents=True, exist_ok=True)
-                src = out / ('source' + (Path(fname).suffix or '.wav'))
-                src.write_bytes(data)
-                if fields.get('stems') == '0':
-                    o['stems'] = False
-                if fields.get('grid') == '0':
-                    o['grid'] = False
-                if fields.get('words') == '0':
-                    o['words'] = False
-                if fields.get('sections'):
-                    o['sections'] = json.loads(fields['sections'])
-                bundle = run(src, fields.get('lyrics', ''), out=out, **o)
-                bundle['song'] = fname
-                bundle['out_dir'] = str(out)
-                bundle['job'] = out.name
-                bundle['stem_urls'] = {k: 'http://127.0.0.1:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
-                                       for k in bundle.get('stems', {})}
-                self._json(200, bundle)
+                key = hashlib.sha256(json.dumps(sorted(fields.items())).encode() + b'\0' + data).hexdigest()
+                with lock:
+                    job, last = now['job'], now['last']
+                    if not job and last and last['key'] == key and Path(last['answer'][1]['out_dir']).is_dir():
+                        job = last       # finished while the page was closed or reloading
+                    elif job and job['key'] != key:
+                        b = busy()
+                        return self._json(409, {'busy': b, 'error': 'still working on "%s" (%d min so far). Wait for it to finish, then press ✦ Prep again. To drop that song, press Ctrl+C in the prep window and start it again.' % (b['song'], b['minutes'])})
+                    elif not job:
+                        job = {'key': key, 'song': fname, 'fields': fields, 'data': data, 't0': time.time(),
+                               'done': threading.Event(), 'answer': None}
+                        now['job'] = job
+                        todo.put(job)
+                job['done'].wait()       # the same song asked for again (page reloaded) waits for the run already going
+                self._json(*job['answer'])
+            except (ConnectionError, TimeoutError):
+                log('the page closed before the answer was sent; the results are saved')
             except Exception as e:  # report to the app instead of dropping the connection
                 log('error:', repr(e))
                 log(traceback.format_exc().rstrip())
@@ -1045,11 +1042,62 @@ def serve(port=8766, **opts):
         def log_message(self, fmt, *a):
             log(fmt % a)
 
-    srv = HTTPServer(('127.0.0.1', port), H)
+    def work(job):
+        if libs['err']:
+            recheck()   # libraries installed while the service runs count without a restart
+        if libs['err']:
+            return 500, {'error': libs['err'], 'missing': libs['missing']}
+        try:
+            fields, fname = job['fields'], job['song']
+            o = dict(opts)
+            old = fields.get('job', '')
+            if old and re.fullmatch(r'[\w\-]+', old) and (DEFAULT_OUT / old / 'stems').is_dir():
+                out = DEFAULT_OUT / old       # second pass: same song, keep its stems
+                o['stems'] = False
+            else:
+                out = DEFAULT_OUT / ('%s-%s' % (re.sub(r'[^\w\-]+', '_', Path(fname).stem or 'song'), time.strftime('%Y%m%d-%H%M%S')))
+            out.mkdir(parents=True, exist_ok=True)
+            src = out / ('source' + (Path(fname).suffix or '.wav'))
+            src.write_bytes(job['data'])
+            for k in ('stems', 'grid', 'words'):
+                if fields.get(k) == '0':
+                    o[k] = False
+            if fields.get('sections'):
+                o['sections'] = json.loads(fields['sections'])
+            bundle = run(src, fields.get('lyrics', ''), out=out, **o)
+            bundle['song'] = fname
+            bundle['out_dir'] = str(out)
+            bundle['job'] = out.name
+            bundle['stem_urls'] = {k: 'http://127.0.0.1:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
+                                   for k in bundle.get('stems', {})}
+            return 200, bundle
+        except Exception as e:  # report to the app
+            log('error:', repr(e))
+            log(traceback.format_exc().rstrip())
+            return 500, {'error': str(e)}
+
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = os.name != 'nt'   # on Windows it would let two copies share the port
+
+    try:
+        srv = Server(('127.0.0.1', port), H)
+    except OSError as e:
+        sys.exit('Port %d is already in use (%s). The prep is probably running in another window: use that one, or close it first.' % (port, e))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
     log('listening on http://127.0.0.1:%d  (POST /pro/transcribe, GET /pro/health). Ctrl+C to stop.' % port)
     log('results are saved under', DEFAULT_OUT)
     try:
-        srv.serve_forever()
+        while True:
+            try:
+                job = todo.get(timeout=0.5)   # a short wait, so Ctrl+C works on Windows
+            except queue.Empty:
+                continue
+            job['answer'] = work(job)
+            with lock:
+                job['data'] = None
+                now['last'], now['job'] = (job if job['answer'][0] == 200 else None), None
+            job['done'].set()
     except KeyboardInterrupt:
         pass
 

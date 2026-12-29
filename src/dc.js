@@ -690,15 +690,15 @@ const LP_STEPS = {
   win: [
     ['Install Python 3.11, ffmpeg and the Microsoft C++ runtime (PowerShell)', 'winget install Python.Python.3.11 Gyan.FFmpeg Microsoft.VCRedist.2015+.x64'],
     ['Close and reopen PowerShell, then make a folder and download the prep script', 'mkdir $HOME\\shotcaller-prep; cd $HOME\\shotcaller-prep\ncurl.exe -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
-    ['Create a Python environment for it', 'py -3.11 -m venv venv\n.\\venv\\Scripts\\Activate.ps1\npython -m pip install --upgrade pip'],
-    ['Install the libraries, CPU build first (a few minutes, about 1 GB). It installs them one by one and checks each.', 'python prep.py setup'],
-    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+    ['Create a Python environment for it', 'py -3.11 -m venv venv\n.\\venv\\Scripts\\python.exe -m pip install --upgrade pip'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB). It installs them one by one and checks each.', '.\\venv\\Scripts\\python.exe prep.py setup'],
+    ['Start it, and leave this window open while you use ShotCaller MV', '.\\venv\\Scripts\\python.exe prep.py serve'],
   ],
 };
 const LP_NEXT = {
   mac: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
   linux: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
-  win: 'Next time: cd $HOME\\shotcaller-prep; .\\venv\\Scripts\\Activate.ps1; python prep.py serve',
+  win: 'Next time: cd $HOME\\shotcaller-prep; .\\venv\\Scripts\\python.exe prep.py serve',
 };
 // ★ Pro (Denae 2026-12-15): free = 3 songs (projects) with full exports, then Pro ($9/mo or $79/yr).
 // Same model as VoxPass: counted in this browser only (sc_free_v1); a key bought through Stripe
@@ -860,7 +860,7 @@ class Component extends DCLogic {
       if((e.key === 'Delete' || e.key === 'Backspace') && !typing && this.state.selectedCardId && this.state.view === 'timeline'){
         e.preventDefault(); this.onDeleteSelected(); return;
       }
-      if(this.state.markOn && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !this.state.showLyricsModal){
+      if(this._marking() && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !this.state.showLyricsModal){
         e.preventDefault(); this.onMarkHere(); return;
       }
       if(e.key === 'Escape' && this.state.pendingStart != null && !typing){
@@ -2234,7 +2234,7 @@ class Component extends DCLogic {
     if(!dur) return;
     const rect = this.overlayRef.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    if(this.state.markOn && !this.state.armBeat1){ const m = x / rect.width * dur; this.marker = m; this.seek(m); this._setMark(m); return; }
+    if(this._marking() && !this.state.armBeat1){ const m = x / rect.width * dur; this.marker = m; this.seek(m); this._setMark(m); return; }
     const t = this.snapTime(x / rect.width * dur);
     if(this.state.armBeat1 && this.state.project.bpm){
       // Beat 1 is the ORIGIN, not just a phase: the point you click becomes the start of
@@ -4637,7 +4637,7 @@ class Component extends DCLogic {
       else {
         const res = await fetch(PREP_BASE + '/pro/transcribe', { method: 'POST', body: fd });
         data = await res.json().catch(() => null);
-        if(!res.ok){ const e = new Error((data && data.error) || ('service responded ' + res.status)); e.missing = data && data.missing; throw e; }
+        if(!res.ok){ const e = new Error((data && data.error) || ('service responded ' + res.status)); e.busy = data && data.busy; e.missing = data && data.missing; throw e; }
       }
       this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepdown') }));
       if(data && data.words) data.meta = { ...(data.meta || {}), ran_at: Date.now() };   // so the page can say which run you're looking at
@@ -4650,23 +4650,24 @@ class Component extends DCLogic {
         else this._notice(down ? why : 'Your server couldn’t finish this: ' + why);
         return null;
       }
+      if(err && err.busy){ if(o.quiet) this._pushDock('PREP IS STILL WORKING ON ANOTHER SONG — PRESS ✦ PREP WHEN IT’S DONE', 'prepdown'); else this._notice('The prep is ' + err.message); return null; }
       if(o.quiet){ if(down) this._pushDock('PREP SERVICE NOT RUNNING — START IT, THEN PRESS ✦ PREP', 'prepdown'); else if(err && Array.isArray(err.missing) && err.missing.length) this._pushDock('PREP: MISSING ' + err.missing.map(b => b.module).join(', ').toUpperCase() + ' — PRESS ✦ PREP FOR THE FIX', 'prepdown'); else this._pushDock('PREP ERROR: ' + String((err && err.message) || err).toUpperCase().slice(0, 60), 'prepdown'); return null; }
       const msg = String((err && err.message) || err), miss = (msg.match(/No module named '([^']+)'/) || [])[1];
       const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
-      const act = win ? '.\\venv\\Scripts\\Activate.ps1' : 'source venv/bin/activate', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
+      const act = win ? '' : '\n  source venv/bin/activate', py = win ? '.\\venv\\Scripts\\python.exe' : 'python', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
       const libs = (err && Array.isArray(err.missing) && err.missing.length) ? err.missing : null;
       if(libs){
         // the service is up but names exactly which libraries won't load in ITS python
         this._notice('The prep service is running, but ' + (libs.length === 1 ? 'this library won’t' : 'these libraries won’t') + ' load in its Python:\n' +
           libs.map(b => '  • ' + b.module + ' (' + b.what + '): ' + b.error).join('\n') +
-          '\n\nIn a terminal (the service can keep running):\n  ' + cd + '\n  ' + act + '\n' +
-          libs.map(b => '  ' + b.fix).filter((v, i, a) => a.indexOf(v) === i).join('\n') +
+          '\n\nIn a terminal (the service can keep running):\n  ' + cd + act + '\n' +
+          libs.map(b => '  ' + (win ? String(b.fix).replace(/^python(?= )/, py) : b.fix)).filter((v, i, a) => a.indexOf(v) === i).join('\n') +
           '\n\nThen press ✦ Prep again. It checks the libraries again, no restart needed.\nStill stuck? Copy what the prep window prints between the ==== bars and send it to us.');
         return null;
       }
-      if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection: click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.' : 'The prep service hit an error: ' + msg) +
-        ((miss || /prep\.py setup/.test(msg)) ? '\n\nA library is missing or broken in the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  curl' + (win ? '.exe' : '') + ' -fLO ' + LP_URL + 'prep.py\n  python prep.py setup\n  python prep.py serve\n\nIf setup still reports a problem, copy what it prints between the ==== bars and send it to us.'
-          : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + '\n  ' + act + '\n  python prep.py serve\n\nor process the song offline:\n  python prep.py run song.wav --lyrics lyrics.txt') +
+      if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection. ' + this._lnaHelp() : 'The prep service hit an error: ' + msg) +
+        ((miss || /prep\.py setup/.test(msg)) ? '\n\nA library is missing or broken in the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + act + '\n  curl' + (win ? '.exe' : '') + ' -fLO ' + LP_URL + 'prep.py\n  ' + py + ' prep.py setup\n  ' + py + ' prep.py serve\n\nIf setup still reports a problem, copy what it prints between the ==== bars and send it to us.'
+          : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + act + '\n  ' + py + ' prep.py serve\n\nor process the song offline:\n  ' + py + ' prep.py run song.wav --lyrics lyrics.txt') +
         '\n\nOnce it runs, press ✦ Prep again: no file upload is needed. A prep.json is only for a song you already processed yourself.\n\nLoad a prep.json / words.json file instead?')){
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = '.json,application/json';
@@ -4835,9 +4836,23 @@ class Component extends DCLogic {
     });
     return any && out.every((x, i) => !i || x.start > out[i-1].start) ? out : null;
   }
+  // The health answer, or null. No answer at all within a few seconds = this._prepMute: an older script
+  // is busy with a song (it could only do one thing at a time), or the browser is still waiting for a
+  // yes to its "devices on your network" question (so the request is left open, not cancelled).
+  _prepHealth(){
+    this._prepMute = false;
+    const ask = this._prepFetch('/pro/health', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    return Promise.race([ask, new Promise(r => setTimeout(() => r('mute'), this._prepWait || 6000))]).then(d => { if(d === 'mute'){ this._prepMute = true; return null; } return d; });
+  }
+  _lnaHelp(){
+    return /Firefox/i.test((navigator && navigator.userAgent) || '')
+      ? 'In Firefox: Settings → Privacy & Security → Permissions → “Device apps and services” → Settings, allow shotcallermv.com there, then reload the page.'
+      : 'Click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.';
+  }
+  _muteText(){ return 'The prep isn’t answering, so nothing was started. It’s one of these:\n\n  • Your browser is asking to reach apps on this device. Look for the question near the address bar and allow it. ' + this._lnaHelp() + '\n\n  • The prep is still working on an earlier song. Look at its window: if lines are still appearing, let it finish. If nothing moves, press Ctrl+C there and start it again.\n\nThen press ✦ Prep again.'; }
   // can the prep service here time section by section? null = it isn't running
   _prepCanMark = async () => {
-    let d = null; try { const r = await this._prepFetch('/pro/health', { cache: 'no-store' }); d = r.ok ? await r.json() : null; } catch(err){}
+    const d = await this._prepHealth();
     if(!d) return null;
     const ok = Array.isArray(d.features) && d.features.includes('sections');
     if(d.server) return ok;
@@ -4847,9 +4862,11 @@ class Component extends DCLogic {
   }
   _prepOldText(){
     const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
-    return 'The prep script on this computer is an older one. It can’t use section marks, or can’t find sung words that are missing from your lyric sheet.\n\nStop it (Ctrl+C in its window), then run:\n  ' + (win ? 'cd $HOME\\shotcaller-prep\n  .\\venv\\Scripts\\Activate.ps1\n  curl.exe' : 'cd ~/shotcaller-prep\n  source venv/bin/activate\n  curl') + ' -fLO ' + LP_URL + 'prep.py\n  python prep.py serve\n\nThe first word timing after that downloads the medium Whisper model (about 1.5 GB), once.';
+    return 'The prep script on this computer is an older one. It can’t use section marks, or can’t find sung words that are missing from your lyric sheet.\n\nStop it (Ctrl+C in its window), then run:\n  ' + (win ? 'cd $HOME\\shotcaller-prep\n  curl.exe' : 'cd ~/shotcaller-prep\n  source venv/bin/activate\n  curl') + ' -fLO ' + LP_URL + 'prep.py\n  ' + (win ? '.\\venv\\Scripts\\python.exe' : 'python') + ' prep.py serve\n\nThe first word timing after that downloads the medium Whisper model (about 1.5 GB), once.';
   }
-  _askMarks(){ this.setState({ markOn: true, markCur: this._firstUnmarked(), showLyricsModal: false, wordEdit: null, view: 'timeline' }, () => { this._measure(); this._draw(); }); }
+  // the bar, the clicks and the M key belong to Tab 1: on the other tabs the waveform draws sections and cards as usual
+  _marking(){ const s = this.state; return !!s.markOn && this._localPrep() && !!s.project.duration && s.view === 'timeline' && (s.wfStep || 1) === 1; }
+  _askMarks(){ const st = this.state; if(!st.lbMode && !st.mbMode && (st.wfStep || 1) !== 1) this.setState({ wfStep: 1, subStep: 2 }); this.setState({ markOn: true, markCur: this._firstUnmarked(), showLyricsModal: false, wordEdit: null, view: 'timeline' }, () => { this._measure(); this._draw(); }); }
   onOpenMarks = async () => {
     if(!this.state.project.duration){ this._notice('Upload the song first.'); return; }
     if(!this._markSections().length){ this._notice('Paste the lyric sheet first, with a header like [Verse 1] above each section. The marks follow those headers.'); return; }
@@ -4877,14 +4894,14 @@ class Component extends DCLogic {
   onMarkRun = () => { if(!this._markPayload()) return; this.setState({ markOn: false }); this._alignPass2({ loud: true }); }
   onMarkSkip = () => { this.updateProject(p => ({ ...p, secMarksSkip: true }), () => { this.setState({ markOn: false }); this._alignPass2({ loud: true }); }); }
   _markVals(){
-    const on = !!this.state.markOn && this._localPrep(), dur = this.state.project.duration || 0;
+    const on = this._marking(), dur = this.state.project.duration || 0;
     const vals = { markOn: on, markBtnOn: this._localPrep(), onOpenMarks: this.onOpenMarks, onCloseMarks: this.onCloseMarks, onMarkPick: this.onMarkPick, onMarkHere: this.onMarkHere, onMarkReset: this.onMarkReset, onMarkRun: this.onMarkRun, onMarkSkip: this.onMarkSkip, markChips: [], markLines: [] };
     if(!on || !dur) return { ...vals, markOn: false };
     const secs = this._markSections(), cur = Math.min(this.state.markCur || 0, secs.length), slots = this._blockColSlots(this.parseLyrics(this.state.project.meta.lyrics || ''));
     const col = (x) => SECTION_PALETTE[(slots[x.blk] || 0) % SECTION_PALETTE.length], n = secs.filter(x => this._markAt(x.blk) != null).length, c = secs[cur];
     return { ...vals,
       markTitle: c ? 'Click the waveform where ' + c.name + ' starts' : 'All ' + secs.length + ' sections are marked',
-      markHint: c ? 'It starts with “' + c.lines[0].split(/\s+/).slice(0, 7).join(' ') + '…” Close is good enough. SPACE plays; M marks what you hear.' : 'To move one, click its name, then the waveform.',
+      markHint: (this.state.txBusy ? 'The stems are being made meanwhile. ' : 'Word timing hasn’t started yet: mark the sections, then press ✦ Time the words. ') + (c ? 'It starts with “' + c.lines[0].split(/\s+/).slice(0, 7).join(' ') + '…” Close is good enough. SPACE plays; M marks what you hear.' : 'To move one, click its name, then the waveform.'),
       markCount: n + ' of ' + secs.length,
       markRunLabel: this.state.txBusy ? '✦ Time the words next' : '✦ Time the words', markRunOff: !this._markPayload(),
       markRunStyle: 'flex:none;border-radius:7px;padding:7px 13px;font-size:12px;font-weight:800;white-space:nowrap;border:1px solid #B77DFF;' + (n ? 'cursor:pointer;background:#B77DFF;color:#130F17;' : 'cursor:default;background:transparent;color:var(--dim);opacity:.6;'),
@@ -5056,8 +5073,10 @@ class Component extends DCLogic {
   onLpTest = async () => {
     this.setState({ lpTest: 'Checking…' });
     if(this.state.lpOs === 'srv'){ const bad = await this._srvCheck(this._srvTyped()); this.setState({ lpTest: bad ? '✕ ' + bad : '✓ Connected to your server.' }); return; }
-    let ok = false; try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); ok = !!(r.ok && d && d.ok); } catch(err){}
-    this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If your browser asked to reach devices on your local network, allow it, then test again.' });
+    const d = await Promise.race([fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null), new Promise(r => setTimeout(() => r('mute'), this._prepWait || 6000))]), ok = !!(d && d.ok);
+    if(ok && d.busy){ this.setState({ lpTest: '✓ Connected. It’s working on “' + d.busy.song + '” (' + d.busy.minutes + ' min so far).' }); return; }
+    if(d === 'mute'){ this.setState({ lpTest: '✕ No answer. Either your browser is waiting for you to allow it near the address bar, or the prep is still working on an earlier song: look at its window.' }); return; }
+    this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If it is, your browser is probably blocking it. ' + this._lnaHelp() });
   }
   // the button turns on the choice whose tab is open; pressed again on that tab, it turns Auto prep off
   _lpCur(){ return this._localPrep() && this._srvOn() === (this.state.lpOs === 'srv'); }
@@ -5093,7 +5112,15 @@ class Component extends DCLogic {
   onRunPrep = async () => {
     if(this.state.txBusy) return;
     if(!(this.state.project.meta.lyrics || '').trim()){ return this.onTranscribeLyrics(); }
-    if(await this._prepCanMark() && this._markSections().length && !this._marksReady()){ this._askMarks(); return; }
+    this.setState({ txBusy: true, prepStep: 'Checking' });   // so the press is seen to do something
+    const can = await this._prepCanMark(), mute = this._prepMute;
+    await new Promise(r => this.setState({ txBusy: false, prepStep: '' }, r));
+    if(mute && !this._srvOn()){ this._notice(this._muteText()); return; }
+    if(can && this._markSections().length && !this._marksReady()){
+      this._askMarks();
+      if(!(this.state.project.prepJob || this._prepJob)) this._autoPrep();   // the stems take the longest: make them while the sections are marked
+      return;
+    }
     this.setState({ txBusy: true });
     try {
       const data = await this._callPrep({ from: 'prep' });
