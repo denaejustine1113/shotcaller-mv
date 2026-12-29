@@ -1,6 +1,6 @@
 # Prep server
 
-Runs Auto prep (stems, word timing, beat grid) on a machine you host, so nothing has to run on
+Runs Auto prep (word timing, beat grid) on a machine you host, so nothing has to run on
 the computer you work on. The engine is `tools/prep/prep.py`, unchanged; `app.py` puts a job line,
 an access code and limits around it. The website stays on Vercel.
 
@@ -27,14 +27,14 @@ Give it an HTTPS address on your private network, then in the app open
 ## How it behaves
 
 - One song at a time, in its own process. The rest wait in line, and the line survives a restart.
-- Songs, stems and results nobody has used for `KEEP_DAYS` are deleted.
-- The uploaded song is deleted as soon as its run ends. Stems stay until the cleanup.
+- Songs, separated vocals and results nobody has used for `KEEP_DAYS` are deleted.
+- The uploaded song is deleted as soon as its run ends. The separated vocal stays until the cleanup.
 - `docker compose logs` never shows lyrics or song names. A run's own log is in `<DATA_PATH>/runs/`.
 - All settings and their defaults are in `docker-compose.yml`.
 
 ## Backup and restore
 
-`host/backup.sh` packs the timing and beat files (not stems) into `BACKUP_PATH` and keeps the
+`host/backup.sh` packs the timing and beat files (not audio) into `BACKUP_PATH` and keeps the
 newest 14. `host/restore.sh <file> <empty folder>` checks and unpacks one.
 
 ## Test

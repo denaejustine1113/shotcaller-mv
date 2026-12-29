@@ -1,5 +1,5 @@
 // ⚙ Auto prep → My server: the app against the REAL host/app.py (the song itself is faked, so no
-// audio libraries): address + code, the job line, a reload mid-run, a server that goes away, stems.
+// audio libraries): address + code, the job line, a reload mid-run, a server that goes away, the separated vocal.
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js'); const { serve } = require('../tools/serve.js');
 const { spawn } = require('child_process'); const fs = require('fs'), os = require('os'), path = require('path');
 const CODE = 'k'.repeat(64), HOLD = path.join(os.tmpdir(), 'sc-hold-' + process.pid);
@@ -63,15 +63,15 @@ words = [{'word': w, 'start': 1 + i * .5, 'end': 1.4 + i * .5, 'score': .9} for 
   fs.writeFileSync(HOLD, '');
   await st(() => __inst.setState({ view: 'timeline', wfStep: 1, subStep: 1 })); await pg.waitForTimeout(200);
   await pg.locator('label:has(input[accept="audio/*"]) input').first().setInputFiles(path.resolve(__dirname, 'media/song.wav'));
-  check('step shows on the button', await until(() => __inst.renderVals().prepBtnShort === '◌ Splitting stems…'), await st(() => __inst.renderVals().prepBtnShort));
+  check('step shows on the button', await until(() => __inst.renderVals().prepBtnShort === '◌ Separating the vocal…'), await st(() => __inst.renderVals().prepBtnShort));
 
   // 3. reload in the middle, with the server away for a moment: the same run is picked up
   await down(); check('says it is reconnecting', await until(() => __inst.state.prepStep === 'Reconnecting'));
   await open(); await up(port); await until(() => __inst.state.txBusy);
   fs.unlinkSync(HOLD);
-  check('run finishes after reload', await until(() => (__inst.state.project.stemNames || []).length === 2 && !__inst.state.txBusy), await st(() => [__inst.state.txBusy, __inst.state.prepStep, __inst.state.dockNotes]));
+  check('run finishes after reload', await until(() => __inst.state.project.vocalId === 'vocals' && !__inst.state.txBusy), await st(() => [__inst.state.txBusy, __inst.state.prepStep, __inst.state.dockNotes]));
   let r = await st(() => ({ job: __inst.state.project.prepJob, left: localStorage.getItem('sc_prep_run'), bpm: __inst.state.project.bpm, marks: __inst.state.markOn }));
-  check('stems, grid and song folder arrive; section marks are asked for', /^song-/.test(r.job) && !r.left && r.bpm === 96.5 && r.marks, r);
+  check('vocal, grid and song folder arrive; section marks are asked for', /^song-/.test(r.job) && !r.left && r.bpm === 96.5 && r.marks, r);
   check('one run only', fs.readdirSync(data + '/runs').filter(f => /^[0-9a-f]+\.json$/.test(f)).length === 1, fs.readdirSync(data + '/runs'));
 
   // 4. sheet saved → second pass in the same song folder

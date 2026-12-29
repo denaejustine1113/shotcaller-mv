@@ -1,6 +1,5 @@
-// Stem chips in the Tab 1 step 2 dock, split waveform lanes, left lane strip (✕ / speaker / S),
-// zoom across all lanes, and stems following playback. Prep service is mocked; stem audio is
-// test tones written to STEM_DIR (default: the OS temp folder) on first run.
+// Stems are not part of the app (Denae, 2026-12-29): no chips, lanes, strip or notices, also for a project
+// saved when they were. Only the vocal the prep separates is fetched, for the word editor.
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 const path = require('path'), fs = require('fs');
 const STEM_DIR = process.env.STEM_DIR || require('os').tmpdir();
@@ -28,82 +27,34 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   await pg.locator('label:has(input[accept="audio/*"]) input').first().setInputFiles(path.resolve(__dirname, 'media/song.wav')); await pg.waitForTimeout(3000);
   await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, bpm: 120, beatOffset: 0, meta: { ...p.meta, lyrics: '[Verse 1]\nhello there' } }), r)));
 
-  // mocked prep service: words + stem urls; stems served from generated test tones
-  const ids = ['drums', 'bass', 'other', 'vocals_lead', 'vocals_backing'];
+  const ids = ['drums', 'bass', 'other', 'vocals_lead', 'vocals_backing'], asked = [];   // an older prep.py still offers every stem
   await pg.route('http://127.0.0.1:8766/**', async route => {
-    const u = new URL(route.request().url());
-    if(u.pathname === '/pro/stem'){ const f = path.join(STEM_DIR, 'stem_' + u.searchParams.get('name') + '.wav'); if(!fs.existsSync(f)) return route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }); return route.fulfill({ status: 200, contentType: 'audio/wav', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(f) }); }
-    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ words: [{ word: 'hello', start: 9, end: 9.4, score: 0.9 }], meta: { mode: 'align', model: 'whisper-small' },
+    const u = new URL(route.request().url()), headers = { 'Access-Control-Allow-Origin': '*' };
+    if(u.pathname === '/pro/stem'){ asked.push(u.searchParams.get('name')); return route.fulfill({ status: 200, contentType: 'audio/wav', headers, body: fs.readFileSync(path.join(STEM_DIR, 'stem_' + u.searchParams.get('name') + '.wav')) }); }
+    await route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ words: [{ word: 'hello', start: 9, end: 9.4, score: 0.9 }], meta: { mode: 'align', model: 'whisper-small' },
       stems: Object.fromEntries(ids.map(i => [i, '/x/' + i + '.wav'])), stem_urls: Object.fromEntries(ids.map(i => [i, 'http://127.0.0.1:8766/pro/stem?job=t&name=' + i])) }) });
   });
   await pg.evaluate(() => __inst.setState({ subStep: 2 })); await pg.waitForTimeout(300);
-  await pg.locator('button[title^="Runs the local prep service"]').click(); await pg.waitForTimeout(4000);
+  await pg.locator('button[title^="Runs the local prep service"]').click(); await pg.waitForTimeout(3000);
   if(await pg.evaluate(() => !!__inst.state.dlg)){ await pg.evaluate(() => __inst.onDlgOk()); await pg.waitForTimeout(1500); }
-
-  // word timing against the sheet → the Lyric Transcription page opens on its own
   check('Lyric Transcription page opened after prep', await pg.evaluate(() => __inst.state.showLyricsModal && __inst.state.lyrPage === 1), null);
-  await pg.evaluate(() => { __inst._txCloseOk = true; __inst._closeLyricsModal(); __inst.setState({ subStep: 2 }); }); await pg.waitForTimeout(500);
-  // first load: drums, bass, other and the lead vocal show as lanes straight away (Denae 2026-12-17)
-  let r0 = await pg.evaluate(() => ({ lanes: __inst._stemView().lanes, rows: __inst.renderVals().stemRows.length, warn: __inst.state.measureWarn }));
-  check('stems show under the master on their own', r0.lanes.join() === 'drums,bass,other,vocals_lead' && r0.rows === 5 && /5 stems loaded/.test(r0.warn), r0);
-  check('5 stem chips in the dock', await pg.locator('button[data-id][title*="Drums"], button[data-id][title*="Bass"], button[data-id][title*="Other"], button[data-id][title*="Lead vocal"], button[data-id][title*="Backing"]').count() >= 5, null);
-  const wave0 = pg.locator('canvas').first(), bb0 = await wave0.boundingBox();
-  await pg.screenshot({ path: shot('sc-stems-auto.png'), clip: { x: 0, y: Math.max(0, bb0.y - 120), width: 1600, height: bb0.height + 200 } });
-  // a stem that can't be fetched is reported, not dropped silently
-  r0 = await pg.evaluate(async () => { __inst.setState({ measureWarn: '' }); const n = await __inst._loadStemsFromPrep({ stems: { drums: 'x' }, stem_urls: { drums: 'http://127.0.0.1:8766/pro/stem?job=t&name=missing' }, out_dir: '/home/me/shotcaller-prep/x' }); await new Promise(r => setTimeout(r, 200)); return { n, warn: __inst.state.measureWarn, note: (__inst.state.dockNotes || []).map(x => x.kind) }; });
-  check('failed stem load is reported', r0.n === 0 && /1 stem did not load: Drums/.test(r0.warn) && /shotcaller-prep\/x\/stems/.test(r0.warn) && r0.note.includes('stemfail'), r0);
-  await pg.evaluate(() => __inst.setState({ measureWarn: '', dockNotes: (__inst.state.dockNotes || []).filter(x => x.kind !== 'stemfail') }));
-  // clear the lanes with ✕, then build them up again from the chips
-  for(const id of ['drums', 'bass', 'other', 'vocals_lead']){ await pg.locator('button[data-id="' + id + '"][title="Remove from view"]').click(); await pg.waitForTimeout(200); }
-  const chips = pg.locator('button[data-id][title*="click to show under the waveform"]');
-  check('✕ hides every lane, chips offer them again', await chips.count() === 5, await chips.count());
-  check('stems notice', await pg.locator('button:has-text("STEM SEPARATION COMPLETE:")').count() === 1, null);
-  const dock = pg.locator('button:has-text("STEM SEPARATION COMPLETE:")').locator('xpath=ancestor::div[contains(@style,"height: 48px")]').first();
-  const dockH = await dock.evaluate(d => [d.offsetHeight, d.scrollHeight]);
-  check('dock stays one line (48px, nothing wraps)', dockH[0] === 48 && dockH[1] <= 48, dockH);
-  check('stem names on hover only', (await chips.first().innerText()).length <= 2 && /Drums/.test(await chips.first().getAttribute('title')), await chips.first().getAttribute('title'));
-  await dock.screenshot({ path: shot('sc-stems-dock.png') });
-  const wave = pg.locator('canvas').first();
-  const waveArea = async (name) => { const bb = await wave.boundingBox(); await pg.screenshot({ path: shot(name), clip: { x: 0, y: Math.max(0, bb.y - 120), width: 1600, height: bb.height + 200 } }); };
-  await waveArea('sc-stems-0.png');
-
-  // 1 chip → master top half, stem bottom half; strip appears
-  await pg.locator('button[data-id="drums"][title*="Drums"]').click(); await pg.waitForTimeout(500);
-  let r = await pg.evaluate(() => ({ lanes: __inst._stemView().lanes, mix: __inst._mix(), rows: __inst.renderVals().stemRows.length }));
-  check('one stem lane', r.lanes.join() === 'drums' && r.rows === 2, r);
-  await waveArea('sc-stems-1.png');
-  // three more lanes → 4 stems + master = 5 equal lanes
-  for(const id of ['bass', 'vocals_lead', 'vocals_backing']){ await pg.locator('button[data-id="' + id + '"][title*="click to show"]').click(); await pg.waitForTimeout(300); }
-  const rowH = await pg.evaluate(() => [...document.querySelectorAll('button[title="Remove from view"]')].map(b => b.parentElement.offsetHeight));
-  check('lanes share the height evenly', rowH.length === 4 && rowH.every(h => Math.abs(h - 176 / 5) <= 1), rowH);
-  await waveArea('sc-stems-4.png');
-  // zoom in: same lanes, wider canvas
-  const w0 = await pg.evaluate(() => __inst.state.timelineWidth);
-  await pg.evaluate(() => new Promise(r => __inst.setState({ zoom: 6 }, () => { __inst._measure(); r(); }))); await pg.waitForTimeout(600);
-  const w1 = await pg.evaluate(() => __inst.state.timelineWidth);
-  check('zoom widens every lane', w1 > w0 * 5, { w0, w1 });
-  await pg.evaluate(() => { __inst.scrollRef.current.scrollLeft = __inst.state.timelineWidth * 0.06; }); await pg.waitForTimeout(300);
-  await waveArea('sc-stems-zoom.png');
-  await pg.evaluate(() => new Promise(r => __inst.setState({ zoom: 1 }, () => { __inst._measure(); r(); }))); await pg.waitForTimeout(400);
-
-  // speaker / solo / ✕
-  await pg.locator('button[data-id="bass"][title^="Playing"]').click(); await pg.waitForTimeout(200);
-  r = await pg.evaluate(() => __inst._mix()); check('speaker turns a lane off', r.bass === false && r.drums === true && r.master === true, r);
-  await pg.locator('button[data-id="drums"][title^="Solo"]').click(); await pg.waitForTimeout(200);
-  r = await pg.evaluate(() => __inst._mix()); check('solo: only that lane plays', r.drums && !r.master && !r.vocals_lead && !r.bass, r);
-  // playback: soloed drums plays in step with the master, which is muted
-  await pg.evaluate(() => { __inst.audio.currentTime = 20; __inst.audio.play(); }); await pg.waitForTimeout(1500);
-  r = await pg.evaluate(() => ({ t: __inst.audio.currentTime, masterMuted: __inst.audio.muted, drums: !__inst._stems.drums.audio.paused, dt: Math.abs(__inst._stems.drums.audio.currentTime - __inst.audio.currentTime), lead: !__inst._stems.vocals_lead.audio.paused }));
-  check('stems follow playback', r.drums && r.masterMuted && !r.lead && r.dt < 0.15, r);
-  await pg.evaluate(() => __inst.audio.pause()); await pg.waitForTimeout(300);
-  check('stems pause with the master', await pg.evaluate(() => __inst._stems.drums.audio.paused), null);
-  await waveArea('sc-stems-solo.png');
-  await pg.locator('button[data-id="vocals_backing"][title="Remove from view"]').click(); await pg.waitForTimeout(300);
-  r = await pg.evaluate(() => __inst._stemView().lanes); check('✕ removes the lane', r.join() === 'drums,bass,vocals_lead', r);
-
-  // survives reload (stems in IndexedDB, lanes in the project)
-  await pg.reload(); await pg.waitForTimeout(3000); await hook(); await pg.waitForTimeout(1500);
-  r = await pg.evaluate(() => ({ lanes: __inst._stemView().lanes, loaded: Object.keys(__inst._stems || {}).length }));
-  check('stems + lanes restored after reload', r.lanes.join() === 'drums,bass,vocals_lead' && r.loaded === 5, r);
-
-  console.log('errors', errs); console.log(fails ? fails + ' FAILED' : 'all passed'); await b.close(); process.exit(fails ? 1 : 0); })();
+  check('only the vocal is fetched', asked.length > 0 && asked.every(x => x === 'vocals_lead'), asked);
+  await pg.evaluate(() => __inst.setState({ wordEdit: 0 })); await pg.waitForTimeout(300);
+  check('the word editor plays the vocal', /Vocal only/.test(await pg.locator('[data-wfsrc]').innerText()), null);
+  await pg.evaluate(() => { __inst._txCloseOk = true; __inst._closeLyricsModal(); __inst.setState({ subStep: 2 }); }); await pg.waitForTimeout(400);
+  const clean = async (when) => check('no stems on screen ' + when, !/\bstems?\b/i.test(await pg.evaluate(() => document.body.innerText)) && !(await pg.evaluate(() => __inst.state.dockNotes || [])).some(n => /stem/i.test(n.text)), await pg.evaluate(() => (document.body.innerText.match(/.*\bstems?\b.*/i) || [])[0]));
+  await clean('after a prep'); await pg.screenshot({ path: shot('sc-nostems.png') });
+  // a project from when stems were lanes, with the drums soloed: the song itself plays, the vocal is found again
+  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, vocalId: undefined, stemNames: ['drums', 'vocals_lead'], stemView: { lanes: ['drums'], off: { master: true }, solo: 'drums', shown: true } }), r)));
+  await pg.waitForTimeout(600); await pg.reload(); await pg.waitForTimeout(3000); await hook(); await pg.waitForTimeout(500);
+  await clean('in an older project');
+  await pg.evaluate(() => { __inst.audio.currentTime = 2; __inst.onTogglePlay(); }); await pg.waitForTimeout(400);
+  const o = await pg.evaluate(() => ({ v: (__inst._vocal || {}).id, muted: __inst.audio.muted, playing: !__inst.audio.paused })); check('older project: the song is heard and the vocal is kept', o.v === 'vocals_lead' && !o.muted && o.playing, o);
+  await pg.evaluate(() => __inst.onTogglePlay());
+  // another song: the old song's vocal must not follow it
+  await pg.locator('label:has(input[accept="audio/*"]) input').first().setInputFiles({ name: 'other.wav', mimeType: 'audio/wav', buffer: fs.readFileSync(path.resolve(__dirname, 'media/song.wav')) }).catch(() => {});
+  await pg.evaluate(() => { __inst._autoPrep = async () => {}; }); await pg.waitForTimeout(200);
+  check('a new song drops the old vocal at once', await pg.evaluate(() => !__inst._vocal), null);
+  check('no page errors', !errs.length, errs);
+  await b.close(); console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
+})();

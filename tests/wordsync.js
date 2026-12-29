@@ -1,7 +1,7 @@
 // Micro sections follow the word timing: lines the aligner skipped don't shift later sections,
 // sections drawn by hand (or locked) go onto their words, one edited word moves its section, an
-// edge dragged afterwards stays until those words change. Also stems named by a prep.json:
-// the bar over the waveform, picking the files, and the prep service handing them over.
+// edge dragged afterwards stays until those words change. Also the
+// separated vocal named by a prep.json, handed over by the prep service.
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 const path = require('path'), fs = require('fs'), os = require('os');
 const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
@@ -27,7 +27,7 @@ const wav = (name) => { const sr = 8000, n = sr * 60, b = Buffer.alloc(44 + n * 
   // hand-drawn sections, off by a lot; Verse 1 locked; a lip sync card riding Verse 2
   await pg.evaluate((l) => new Promise(r => __inst.updateProject(p => ({ ...p, duration: 60, bpm: 60, beatOffset: 0, beat1Manual: true, macro: [], stemNames: [], meta: { ...p.meta, lyrics: l }, sections: [],
     lyricGroups: [{ id: 'g0', start: 4, end: 7, blk: 0, locked: true }, { id: 'g1', start: 9, end: 16, blk: 1 }, { id: 'g2', start: 32, end: 35.5, blk: 2 }, { id: 'g3', start: 37, end: 45, blk: 3 }] }), r)), lyrics);
-  await pg.evaluate(w => __inst._loadAlignmentData({ words: w, meta: { mode: 'align' }, stems: { drums: 'C:\\Users\\Me\\shotcaller-prep\\MySong\\stems\\drums.wav', bass: 'C:\\Users\\Me\\shotcaller-prep\\MySong\\stems\\bass.wav' } }, 'file'), words); await pg.waitForTimeout(600);
+  await pg.evaluate(w => __inst._loadAlignmentData({ words: w, meta: { mode: 'align' }, stems: { drums: 'C:\\Users\\Me\\shotcaller-prep\\MySong\\stems\\drums.wav', vocals: 'C:\\Users\\Me\\shotcaller-prep\\MySong\\stems\\vocals.wav' } }, 'file'), words); await pg.waitForTimeout(600);
   let m = await micro(); const at = (i) => m[i].slice(1).join();
   check('hand-drawn, locked Verse 1 → first word to last word', at(0) === '5,9.4', m);
   check('Chorus not stretched to a repeat 12 s later', m[1][1] === 10 && m[1][2] === 22 || at(1) === '10,22', m);
@@ -55,24 +55,15 @@ const wav = (name) => { const sr = 8000, n = sr * 60, b = Buffer.alloc(44 + n * 
   await open(); m = await micro(); check('an old project is corrected on open', m.length === 4 && at(3) === '36,40.5', m);
   await open(); m = await micro(); check('and stays put on the next open', m.length === 4 && at(3) === '36,40.5', m);
 
-  // stems named by the prep.json: a bar above the waveform, on any tab, even with Auto prep off
-  await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 2, measureWarn: '' })); await pg.waitForTimeout(400);
-  const bar = pg.locator('[data-stemsbar]');
-  check('stems bar shows with the folder', await bar.count() === 1 && /2 stems .*MySong\\stems/.test(await bar.innerText()), await bar.count());
-  await pg.screenshot({ path: shot('sc-stemsbar.png') });
-  await bar.locator('input[type=file]').setInputFiles([wav('drums'), wav('bass')]); await pg.waitForTimeout(1500);
-  let r = await pg.evaluate(() => ({ lanes: __inst._stemView().lanes, rows: __inst.renderVals().stemRows.length }));
-  check('picked files show as lanes, bar goes away', r.lanes.join() === 'drums,bass' && r.rows === 3 && await bar.count() === 0, r);
-  await pg.screenshot({ path: shot('sc-stemsbar-lanes.png') });
-
-  // Auto prep on + service running: the same file brings its stems by itself
-  const asked = [];
+  // the prep.json names files on this computer: with Auto prep on, the running service hands over the vocal
+  const asked = []; wav('vocals');
   await pg.route('http://127.0.0.1:8766/**', route => { const u = new URL(route.request().url()), h = { 'Access-Control-Allow-Origin': '*' };
     if(u.pathname === '/pro/health') return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: '{"ok":true}' });
     asked.push(u.search); return route.fulfill({ status: 200, contentType: 'audio/wav', headers: h, body: fs.readFileSync(path.join(dir, u.searchParams.get('name') + '.wav')) }); });
-  await pg.evaluate(async () => { __inst._stems = {}; await new Promise(r => __inst.updateProject(p => ({ ...p, stemNames: [], stemView: { lanes: [], off: {}, solo: null } }), r)); await new Promise(r => __inst.setState({ localPrep: true }, r)); await __inst._loadAlignmentData(JSON.parse(JSON.stringify(__inst._alignment)), 'file'); }); await pg.waitForTimeout(800);
-  r = await pg.evaluate(() => ({ lanes: __inst._stemView().lanes, warn: __inst.state.measureWarn }));
-  check('service hands over the stems of that folder', r.lanes.join() === 'drums,bass' && asked.some(q => /job=MySong/.test(q)) && /2 stems loaded/.test(r.warn), { r, asked });
+  check('Auto prep off: nothing is asked for', !asked.length && await pg.evaluate(() => !__inst._vocal), asked);
+  await pg.evaluate(async () => { await new Promise(r => __inst.setState({ localPrep: true }, r)); await __inst._loadAlignmentData(JSON.parse(JSON.stringify(__inst._alignment)), 'file'); }); await pg.waitForTimeout(500);
+  let r = await pg.evaluate(() => ({ v: __inst._vocal && __inst._vocal.id, p: __inst.state.project.vocalId }));
+  check('service hands over the vocal of that folder', r.v === 'vocals' && r.p === 'vocals' && asked.join() === '?job=MySong&name=vocals', { r, asked });
   // the prep times the sheet again: words set by hand keep their times, the rest fill in around them
   let sent = null; const again = async (l, ws) => { sent = ws; await pg.evaluate(async (l) => { await new Promise(r => __inst.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: l } }), r)); await __inst._alignPass2(); }, l); await pg.waitForTimeout(300); return pg.evaluate(() => ({ w: __inst._alignment.words.map(w => [w.word, w.start, w.end, !!w.approved]), warn: __inst.state.measureWarn })); };
   await pg.route('http://127.0.0.1:8766/pro/transcribe', route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ words: sent, meta: { mode: 'align' } }) }));
