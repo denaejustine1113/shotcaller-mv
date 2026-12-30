@@ -204,18 +204,11 @@ const SHAKY_CONF = 0.5;
 const SECTION_KEYS = ['macro', 'macroMerges', 'macroSaved', 'macrosComplete', 'lyricGroups', 'lyricSpans', 'lyricBoundsSet'];
 const NUDGE_MS = 10;   // word editor: one nudge click
 const WF_SPEEDS = [{ v: 0.25, label: '\u00bc\u00d7' }, { v: 0.5, label: '\u00bd\u00d7' }, { v: 0.75, label: '\u00be\u00d7' }, { v: 1, label: '1\u00d7' }];
+const HAND_LEN = 0.25;   // hand timing: how long a word is until you set its end
 const WF_COUNTS = [1, 3, 5, 7];   // word editor: words shown and played together
-// stems from tools/prep: chip symbol + colour (name shows on hover), in display order
-const STEM_DEFS = [
-  { id: 'drums',          name: 'Drums',           sym: '◉', color: '#FF6B6B' },
-  { id: 'bass',           name: 'Bass',            sym: '♩', color: '#FFC24D' },
-  { id: 'other',          name: 'Other (keys, guitars, synths)', sym: '❖', color: '#3DF2C0' },
-  { id: 'vocals',         name: 'All vocals',      sym: '♫', color: '#A97BFF' },
-  { id: 'vocals_lead',    name: 'Lead vocal',      sym: '♪', color: '#FF4FA3' },
-  { id: 'vocals_backing', name: 'Backing vocals',  sym: '♬', color: '#6E8BFF' },
-  { id: 'vocals_dry',     name: 'Dry lead vocal (no reverb)', sym: '◇', color: '#E0C8FF' },
-];
-const STEM_DEF = Object.fromEntries(STEM_DEFS.map(d => [d.id, d]));
+// the separated vocal the prep makes for word timing, best first (older prep folders have several).
+// The word editor shows and plays it; nothing else in the app uses it (stems left the app, 2026-12-29)
+const VOCAL_IDS = ['vocals_dry', 'vocals_lead', 'vocals'];
 function normAlignment(data){
   if(!data || typeof data !== 'object') return data;
   if(!Array.isArray(data.words)){
@@ -242,6 +235,8 @@ function normAlignment(data){
   return { ...data, words, untimed: (data.untimed || 0) + untimed };
 }
 // words the aligner was unsure of (low confidence), for the review list
+// word times set by hand from the lyric sheet (✎ Hand word timing), not by the prep
+function isHandTiming(data){ return ((data && data.meta) || {}).mode === 'hand'; }
 function shakyWords(data){ return ((data && data.words) || []).filter(w => w.conf != null && w.conf < SHAKY_CONF && !w.approved && !w.extra); }
 // Slow a mono snippet to `rate` (< 1) and keep its pitch (WSOLA): overlapping windows are read
 // at the slow pace, each slid by up to 10 ms to line up with the one before it. Window
@@ -659,7 +654,7 @@ function makeZip(files){
 }
 // shipping Phase 1 only (shot card designation + PDF export). Phases 2–5 stay in the code and come back for
 // development with ?phases=1 or localStorage sc_dev_phases = '1' (the tests for those phases use it).
-// Auto prep (local): stems + word timing come from prep.py (tools/prep, downloaded to ~/shotcaller-prep) running on the user's
+// Auto prep (local): word timing comes from prep.py (tools/prep, downloaded to ~/shotcaller-prep) running on the user's
 // own computer. Off by default on the hosted app, so nothing calls localhost and no
 // button needs it; the ⚙ Auto prep setup popup turns it on (localStorage sc_local_prep).
 // a test deployment hands out its own copy of the script, which may be newer than the live one
@@ -673,7 +668,7 @@ const PREP_BASE = 'http://127.0.0.1:8766';
 const SRV_KEY = 'sc_prep_srv', SRV_RUN = 'sc_prep_run';
 // Or, with Pro, on ShotCaller's own servers (host/cloud.py on Modal; prepWhere 'cloud'). The site's /api/prep
 // checks the key, counts the song against the month and hands out a ticket for it. Shows once /api/config says so.
-const SRV_STEPS = { starting: 'Starting', stems: 'Splitting stems', words: 'Timing words', grid: 'Finding the beat' };
+const SRV_STEPS = { starting: 'Starting', stems: 'Separating the vocal', words: 'Timing words', grid: 'Finding the beat' };
 const LP_STEPS = {
   mac: [
     ['Install Python 3.11 and ffmpeg (needs Homebrew from brew.sh)', 'brew install python@3.11 ffmpeg'],
@@ -692,15 +687,15 @@ const LP_STEPS = {
   win: [
     ['Install Python 3.11, ffmpeg and the Microsoft C++ runtime (PowerShell)', 'winget install Python.Python.3.11 Gyan.FFmpeg Microsoft.VCRedist.2015+.x64'],
     ['Close and reopen PowerShell, then make a folder and download the prep script', 'mkdir $HOME\\shotcaller-prep; cd $HOME\\shotcaller-prep\ncurl.exe -fLO ' + LP_URL + 'prep.py -fLO ' + LP_URL + 'requirements.txt'],
-    ['Create a Python environment for it', 'py -3.11 -m venv venv\n.\\venv\\Scripts\\Activate.ps1\npython -m pip install --upgrade pip'],
-    ['Install the libraries, CPU build first (a few minutes, about 1 GB). It installs them one by one and checks each.', 'python prep.py setup'],
-    ['Start it, and leave this window open while you use ShotCaller MV', 'python prep.py serve'],
+    ['Create a Python environment for it', 'py -3.11 -m venv venv\n.\\venv\\Scripts\\python.exe -m pip install --upgrade pip'],
+    ['Install the libraries, CPU build first (a few minutes, about 1 GB). It installs them one by one and checks each.', '.\\venv\\Scripts\\python.exe prep.py setup'],
+    ['Start it, and leave this window open while you use ShotCaller MV', '.\\venv\\Scripts\\python.exe prep.py serve'],
   ],
 };
 const LP_NEXT = {
   mac: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
   linux: 'Next time: cd ~/shotcaller-prep && source venv/bin/activate && python prep.py serve',
-  win: 'Next time: cd $HOME\\shotcaller-prep; .\\venv\\Scripts\\Activate.ps1; python prep.py serve',
+  win: 'Next time: cd $HOME\\shotcaller-prep; .\\venv\\Scripts\\python.exe prep.py serve',
 };
 // ★ Pro (Denae 2026-12-15): free = 3 songs (projects) with full exports, then Pro ($9/mo or $79/yr).
 // Same model as VoxPass: counted in this browser only (sc_free_v1); a key bought through Stripe
@@ -844,7 +839,9 @@ class Component extends DCLogic {
     // seed each card's boundary anchor once, so existing projects start tracking too
     setTimeout(() => { try { this._followBoundaries(); } catch(e){} try { this._migrateTabs(); } catch(e){} try { this._cleanStoredNames(); } catch(e){} try { this._migrateNoSync(); } catch(e){} }, 400);
     this._bindVideoSrc();
-    this._interval = setInterval(() => { if(this.audio && !this.audio.paused) this.setState({ currentTime: this.audio.currentTime }); }, 80);
+    // on the timeline nothing drawn by the template follows the song (_tick moves the playhead and the
+    // clock itself), so the time is only noted: a full redraw 12 times a second froze big songs
+    this._interval = setInterval(() => { if(!this.audio || this.audio.paused) return; const t = this.audio.currentTime; if(this.state.view === 'timeline') this.state.currentTime = t; else this.setState({ currentTime: t }); }, 80);
     this._onScrollWave = () => { cancelAnimationFrame(this._waveRAF); this._waveRAF = requestAnimationFrame(this._positionWave); };
     window.addEventListener('scroll', this._onScrollWave, { passive: true });
     window.addEventListener('resize', this._onScrollWave);
@@ -862,9 +859,10 @@ class Component extends DCLogic {
       if((e.key === 'Delete' || e.key === 'Backspace') && !typing && this.state.selectedCardId && this.state.view === 'timeline'){
         e.preventDefault(); this.onDeleteSelected(); return;
       }
-      if(this.state.markOn && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !this.state.showLyricsModal){
+      if(this._marking() && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !this.state.showLyricsModal){
         e.preventDefault(); this.onMarkHere(); return;
       }
+      if(e.key === 'Enter' && !typing && !e.repeat && !this.state.dlg && this.state.showLyricsModal && this.state.wordEdit != null && this._handOn()){ e.preventDefault(); this.onWordApprove(); return; }
       if(e.key === 'Escape' && this.state.pendingStart != null && !typing){
         e.preventDefault();
         this._clearSel(); this._armHover(false);
@@ -875,11 +873,12 @@ class Component extends DCLogic {
         if(typing || !this.state.project.duration) return;
         e.preventDefault();
         // word editor open: SPACE plays / stops the words shown, not the song
-        if(this.state.showLyricsModal && this.state.wordEdit != null){ if(!e.repeat) this._wfToggle(this._wfCount() > 1 ? 'view' : 'word'); return; }
+        if(this.state.showLyricsModal && this.state.wordEdit != null){ if(!e.repeat) this._wfToggle(this._handOn() || this._wfCount() > 1 ? 'view' : 'word'); return; }
         // Mapping page: SPACE does nothing — sectioning there is mouse-driven
         if(this.state.view === 'mapping') return;
         if(this.state.view !== 'timeline' && this.state.view !== 'lyricbounds') return;
-        const now = performance.now();
+        if(e.repeat) return;   // held down is one press, not many taps
+        const now = e.timeStamp || performance.now();   // when the key went down, not when a busy page got to it (two slow taps read as a double-tap)
         // Set-macro mode: single space = play/pause; DOUBLE-tap = set the section end here
         if(this.state.setMacroActive){
           if(now - (this._lastSpace||0) < 340){ this._setMacroBoundary(this.audio ? this.audio.currentTime : this.state.currentTime); this._lastSpace = 0; }
@@ -895,7 +894,7 @@ class Component extends DCLogic {
           this._doubleSpace();
         } else {
           // remember where this burst of taps began, so a triple-tap measures from there
-          this._tapOrigin = { t: this.state.currentTime || 0, playing: !!(this.audio && !this.audio.paused) };
+          this._tapOrigin = this._tapFrom();
           this._lastSpace = now; this.onTogglePlay();
         }
       }
@@ -919,9 +918,9 @@ class Component extends DCLogic {
       const blob = await idbGet('alignment');
       if(!blob) return null;
       const data = normAlignment(JSON.parse(await blob.text()));
-      if(!data || !Array.isArray(data.words) || !data.words.length) return null;
+      if(!data || !Array.isArray(data.words) || !(data.words.length || data.other || isHandTiming(data))) return null;
       await this._storeAlignment(data, { persist: false });
-      this._stemsFromDisk(data);
+      this._vocalFromDisk(data);
       return data;
     } catch(err){ return null; }
   }
@@ -935,7 +934,7 @@ class Component extends DCLogic {
       this.audio.playbackRate = this.state.playRate || 1;
       this.audio.addEventListener('ended', () => { this._playUntil = null; this._activeId = null; this.setState({ playing: false, activePlayId: null }); });
       this.setState({ hasAudio: true });
-      this._restoreStems();
+      this._restoreVocal();
       // decode in the background so card playback can be sample-accurate
       setTimeout(() => { this._decodedAudio().catch(() => {}); }, 300);
       // restore the onset-novelty curve (kept in a separate slot, not in the project)
@@ -967,6 +966,7 @@ class Component extends DCLogic {
     }
     this._keepMacroRules();
     this._bindVideoSrc();
+    this._handTidy();
     this._wfPaint();
     // uncontrolled time boxes (data-sync): follow the stored value whenever you're not typing in them
     document.querySelectorAll('input[data-sync]').forEach(el => { if(document.activeElement !== el && el.dataset.v != null && el.value !== el.dataset.v) el.value = el.dataset.v; });
@@ -1508,16 +1508,15 @@ class Component extends DCLogic {
   }
 
   _tick = () => {
-    this._syncStems();
     if(this._liveSecId && this.audio && !this.audio.paused){
       const p = this.state.project;
       const x = [...(p.lyricGroups||[]), ...(p.macro||[]), ...(p.sections||[])].find(q => q.id === this._liveSecId);
       if(x) this._playUntil = x.end; else this._liveSecId = null;
     }
-    if(this.audio){ const v = this.state.volume == null ? 1 : this.state.volume, mu = !!this.state.muted || !this._mix().master; if(this.audio.volume !== v) this.audio.volume = v; if(this.audio.muted !== mu) this.audio.muted = mu; }
+    if(this.audio){ const v = this.state.volume == null ? 1 : this.state.volume, mu = !!this.state.muted; if(this.audio.volume !== v) this.audio.volume = v; if(this.audio.muted !== mu) this.audio.muted = mu; }
     if(this._ws){
       const t = this._wsTime();
-      if(this._ws.gain){ const v = (this.state.muted || !this._mix().master) ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
+      if(this._ws.gain){ const v = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
       if(t >= this._ws.end - 0.001) this._finishWS();
       else { this._setPlayhead(t); if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t); }
     }
@@ -1555,6 +1554,7 @@ class Component extends DCLogic {
   onUpload = async (e) => {
     const file = e.target.files && e.target.files[0]; if(!file) return;
     const sameSong = this._sameSong = this.state.project.audioName === file.name;   // section marks (and words timed by hand) belong to one song
+    if(!sameSong) this._vocal = null;   // and so does the separated vocal
     if(this.audioURL) URL.revokeObjectURL(this.audioURL);
     this.audioURL = URL.createObjectURL(file);
     this.audio = new Audio(this.audioURL);
@@ -1590,7 +1590,7 @@ class Component extends DCLogic {
       try { localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: file.name, dur: Math.round(buf.duration*100)/100, sr: res.noveltySr, data: res.novelty })); } catch(e){}
       this.updateProject(p => ({
         ...p, duration: buf.duration, audioName: file.name,
-        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, ...(sameSong ? {} : { secMarks: [], secMarksSkip: false }), stemNames: [], stemView: { lanes: [], off: {}, solo: null },
+        peaks: res.peaks, bpm: res.bpm, beatOffset: res.offset, beatGridOn: true, beat1Manual: false, ...(sameSong ? {} : { secMarks: [], secMarksSkip: false, vocalId: null, stemNames: undefined }), stemView: undefined,
         ...(meter0 ? { timeSig: meter0.sig, bpm: meter0.bpm, timeSigAuto: meter0.sig } : {}), b1Conf: this._lastB1Conf || 0,
       }), () => { this._peakMax = null; this._measure();
         if(res.bpm) this._realignPeaks();
@@ -1729,11 +1729,9 @@ class Component extends DCLogic {
     ctx.clearRect(0,0,wCss,H);
     ctx.fillStyle = '#0E0B12'; ctx.fillRect(0,0,wCss,H);
     const dur = p.duration || 0;
-    // stem lanes: the master keeps the top lane and every stem in view shares the height evenly
-    const stemLanes = this._stems ? this._stemView().lanes : [], laneH = H / (1 + stemLanes.length);
     // lane divider
     ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, laneH/2); ctx.lineTo(wCss, laneH/2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(wCss, H/2); ctx.stroke();
     // beat grid
     if(p.beatGridOn && p.bpm && dur){
       const period = 60 / p.bpm;
@@ -1791,7 +1789,7 @@ class Component extends DCLogic {
     // waveform — grey/uncoloured by default; a region colours in only once the card
     // covering it is locked (completed).
     const peaks = p.peaks || [];
-    const mid = laneH/2;
+    const mid = H/2;
     const acc = this.accent();
     // every section's span is coloured in as soon as it exists (locking shows green on the card bar)
     // pink levels: 1 = plain song · 2 = inside a finished macro section · 3 (darkest) = under a shot card (locked or not)
@@ -1803,7 +1801,7 @@ class Component extends DCLogic {
       // every bar is scaled against the song's loudest point, which reaches 94% of the
       // lane — the wave fills the lane instead of sitting in a thin band
       let pk = 0; for(let i=0;i<peaks.length;i++){ if(peaks[i] > pk) pk = peaks[i]; }
-      const norm = pk > 0 ? (laneH * 0.94) / pk : laneH * 0.80;
+      const norm = pk > 0 ? (H * 0.94) / pk : H * 0.80;
       for(let i=0;i<peaks.length;i++){
         const x = i * bw;
         const h = Math.max(1, peaks[i] * norm);
@@ -1814,20 +1812,6 @@ class Component extends DCLogic {
       }
       ctx.globalAlpha = 1;
     }
-    // stem lanes under the master, each in its chip colour, scaled to its own loudest point
-    stemLanes.forEach((id, k) => {
-      const y0 = laneH * (k + 1), st = this._stems[id], def = STEM_DEF[id] || { color: '#D3C6D8' };
-      ctx.fillStyle = '#0B0910'; ctx.fillRect(0, y0, wCss, laneH);
-      ctx.strokeStyle = def.color + '8F'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(wCss, y0 + 0.5); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(0, y0 + laneH/2); ctx.lineTo(wCss, y0 + laneH/2); ctx.stroke();
-      const sp = (st && st.peaks) || []; if(!sp.length || !dur) return;
-      let pk = 0; for(let i = 0; i < sp.length; i++) if(sp[i] > pk) pk = sp[i];
-      const norm = pk > 0 ? (laneH * 0.9) / pk : 0, bw = wCss / sp.length, m = y0 + laneH/2;
-      const quiet = !this._mix()[id];
-      ctx.fillStyle = def.color; ctx.globalAlpha = quiet ? 0.3 : 0.85;
-      for(let i = 0; i < sp.length; i++){ const h = Math.max(1, sp[i] * norm); ctx.fillRect(i * bw, m - h/2, Math.max(0.6, bw*0.8), h); }
-      ctx.globalAlpha = 1;
-    });
     // auto-slice guides — hierarchy: taller + bolder = higher structural level.
     // beat = short/thin (micro-grid), bar = mid, 8/16-bar phrase = full-height/boldest.
     if(dur){
@@ -1982,7 +1966,8 @@ class Component extends DCLogic {
       this._lastRangeId = keep;
     };
     if(el.error && this._dlBuf){ fallback(el.error); return; }
-    try { const pr = el.play(); if(pr && pr.catch) pr.catch(fallback); } catch(err){ fallback(err); }
+    // a quick ▶ ❚❚ also rejects play(): stopped on purpose, so nothing takes over
+    try { const pr = el.play(); if(pr && pr.catch) pr.catch(err => { if(this.state.playing) fallback(err); }); } catch(err){ fallback(err); }
   }
   // play/pause a single range (card or bracket). Resumes from where it last stopped —
   // so after extending the end, pressing play picks up at the previous end and finishes out.
@@ -2095,45 +2080,30 @@ class Component extends DCLogic {
     if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t);
     this.setState({ currentTime: t });
   }
-  // Spacebar double-tap: stop and reset the playhead to the marker (or the start)
-  // triple-tap SPACE: jump to the next section start ahead of where the taps began
-  _tripleSpace(){
-    const o = this._tapOrigin || { t: this.state.currentTime || 0, playing: false };
-    const nxt = this._sectionStops().find(x => x > o.t + 0.05);
-    if(nxt == null) return;                                   // nothing ahead — stay put
+  // SPACE taps (Denae, 2026-12-30): 1 = play / pause · 2 = back to the last place you clicked on
+  // the waveform or dropped a marker (_spot) · 3 = the next section ahead of where the taps began.
+  // The first tap already toggled playback, so both go by how things were before it.
+  _tapFrom(){ return { t: this._ws ? this._wsTime() : this.audio ? this.audio.currentTime : (this.state.currentTime || 0), playing: !!(this.state.playing || (this.audio && !this.audio.paused)) }; }
+  _tapJump(t, play){
     if(this.audio) this.audio.pause();
-    this._playUntil = null;
-    this.marker = nxt; this.seek(nxt);
-    if(o.playing && this.audio){ const pr = this.audio.play(); if(pr && pr.catch) pr.catch(() => {}); this.setState({ playing: true }); }
-    else this.setState({ playing: false });
+    this._playUntil = null; this._activeId = null; this._liveSecId = null;
+    this.marker = t; this.seek(t);
+    this.setState({ playing: false, activePlayId: null });
+    if(play) this.onTogglePlay();
+  }
+  _tripleSpace(){
+    const o = this._tapOrigin || this._tapFrom(), nxt = this._sectionStarts().find(x => x > o.t + 0.05);
+    this._tapJump(nxt == null ? o.t : nxt, o.playing);        // nothing ahead: stay where you were
   }
   _doubleSpace(){
-    const wasPlaying = !!(this.audio && !this.audio.paused);
-    if(this._sectioningActive() && this._lastDropT != null){
-      if(this.audio) this.audio.pause();
-      this._playUntil = null;
-      this.marker = this._lastDropT; this.seek(this._lastDropT);
-      if(wasPlaying && this.audio){ const pr = this.audio.play(); if(pr && pr.catch) pr.catch(() => {}); this.setState({ playing: true }); }
-      else this.setState({ playing: false });
-      return;
-    }
-    if(this.audio) this.audio.pause();
-    this._playUntil = null;
-    const t = this.state.currentTime || 0;
-    const stops = this._sectionStops();
-    if(wasPlaying){
-      // restart the section we're inside
-      let start = 0;
-      for(const x of stops){ if(x <= t + 0.02) start = x; else break; }
-      this.marker = start; this.seek(start);
-      this.setState({ playing: false });
-    } else {
-      // paused → jump to the next section start
-      const nxt = stops.find(x => x > t + 0.05);
-      const target = nxt != null ? nxt : t;
-      this.marker = target; this.seek(target);
-      this.setState({ playing: false });
-    }
+    const o = this._tapOrigin || this._tapFrom();
+    this._tapJump(Math.min(this._spot || 0, this.state.project.duration || 0), o.playing);
+  }
+  // starts of the kind of section you're looking at: micro, macro or shot cards
+  _sectionStarts(){
+    const st = this.state, p = st.project, w = st.wfStep || 1, mi = p.lyricGroups || [], ma = p.macro || [], ca = (p.sections || []).filter(c => !c.undated);
+    const want = st.lbMode ? [mi, ma] : st.mbMode ? [ma, mi] : st.cardMode || w > 2 ? [ca, ma, mi] : w === 2 && st.activePane === 'lyricbounds' ? [mi, ma] : [ma, mi, ca];
+    return (want.find(l => l.length) || []).map(x => x.start).sort((a, b) => a - b);
   }
 
   // ---------- snapping ----------
@@ -2236,7 +2206,7 @@ class Component extends DCLogic {
     if(!dur) return;
     const rect = this.overlayRef.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    if(this.state.markOn && !this.state.armBeat1){ const m = x / rect.width * dur; this.marker = m; this.seek(m); this._setMark(m); return; }
+    if(this._marking() && !this.state.armBeat1){ const m = x / rect.width * dur; this.marker = m; this._spot = m; this.seek(m); this._setMark(m); return; }
     const t = this.snapTime(x / rect.width * dur);
     if(this.state.armBeat1 && this.state.project.bpm){
       // Beat 1 is the ORIGIN, not just a phase: the point you click becomes the start of
@@ -2261,7 +2231,7 @@ class Component extends DCLogic {
           ? (afterVocals ? 'Beat 1 lands after the vocals have already begun.' : 'Beat 1 lands more than a quarter of the way into the song.')
           : null });
       }
-      this.setState(st => ({ armBeat1: false, zoom: 10, b1Waiting: false }), () => {
+      this.setState(st => ({ armBeat1: false, b1Waiting: false }), () => {
         this._measure();
         // Beat 1 is also the top of Verse 1 — everything before it is the Intro.
         if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 3) this._advanceSub(4);
@@ -2275,7 +2245,7 @@ class Component extends DCLogic {
       this._selAnchor = t;
       this._selEndT = t;
       this._updateSel(t, t);
-      this.marker = t; this.seek(t);
+      this.marker = t; this._spot = t; this.seek(t);
       this.setState({ pendingStart: t });
       this._armHover(true);
       window.addEventListener('pointermove', this._onSelMove);
@@ -2292,11 +2262,11 @@ class Component extends DCLogic {
           this._clearSel();
           this._spawnFromRange(lo, hi);
         });
-        this.marker = t; this.seek(t);
+        this.marker = t; this._spot = t; this.seek(t);
         return;
       }
     }
-    this.marker = t; this._clickStart = t;
+    this.marker = t; this._clickStart = t; this._spot = t;
     this.seek(t);
   }
   // double-click = drop a persistent individual beat marker (snapped to the nearest beat)
@@ -2384,7 +2354,7 @@ class Component extends DCLogic {
   _clearSel(){ const el = this.selectionRef.current; if(el) el.style.display = 'none'; }
   _sectioningActive(){ const st = this.state; return !!(st.lbMode || st.mbMode || st.cardMode); }
   _spawnFromRange(lo, hi){
-    this._lastDropT = round3(hi);                // double-tap SPACE returns here while sectioning
+    this._spot = round3(hi);                     // double-tap SPACE returns here
     if(this.state.lbMode){ this._addLyricGroup(lo, hi); return; }
     if(this.state.mbMode){ this._addMacroSpan(lo, hi); return; }
     this.logEvent('wave_ctrl_drag_card');
@@ -2480,6 +2450,7 @@ class Component extends DCLogic {
     e.stopPropagation(); e.preventDefault();
     const id = e.currentTarget.dataset.id, edge = e.currentTarget.dataset.edge, kind = e.currentTarget.dataset.kind;
     if(this.state.mergeMode && kind === 'card') return; // merge mode: barriers are for merging, not moving
+    if(kind === 'macro' && this._macroEdgeDown(e, id, edge)) return;
     const list = kind === 'macro' ? this.state.project.macro : this.state.project.sections;
     const me = list.find(x => x.id === id);
     // locked sections can't be resized, but pressing their barrier still arms playback
@@ -2494,6 +2465,28 @@ class Component extends DCLogic {
     this._edgeDownX = e.clientX; this._edgeDownY = e.clientY; this._edgeMoved = false;
     window.addEventListener('pointermove', this._onEdgeMove);
     window.addEventListener('pointerup', this._onEdgeUp);
+  }
+  // Dragging a macro line (Denae, 2026-12-30: a line moved by hand goes where it's put and stays).
+  // The line between two sections belongs to both; next to a locked section only the unlocked side
+  // moves and the space it leaves is filled (_settleMacros). Each side keeps at least one measure.
+  _macroEdgeDown(e, id, edge){
+    const bar = this._barSeconds(); if(!bar) return false;
+    const { b1, end } = this._barRange(), at = (o, k) => { const bn = this.boundaryNeighbor('macro', o, k); return bn && bn.nb; };
+    let me = (this.state.project.macro || []).find(x => x.id === id); if(!me) return false;
+    let nb = at(id, edge);
+    if((isLeadBr(me) || me.locked) && nb && !isLeadBr(nb) && !nb.locked){ const t = me; me = nb; nb = t; edge = edge === 'start' ? 'end' : 'start'; }
+    if(isLeadBr(me)) return true;                       // the lead-in ends at Beat 1, the lead-out starts after the last measure
+    const pair = nb && !nb.locked && !isLeadBr(nb) ? nb : null, room = pair && pair.blank ? 0 : bar;
+    const others = this.state.project.macro.filter(x => x.id !== me.id && !isLeadBr(x));
+    let lo, hi;
+    if(edge === 'start'){ hi = me.end - bar; lo = pair ? pair.start + room : Math.max(b1, ...others.filter(x => x.start < me.start).map(x => x.end)); }
+    else { lo = me.start + bar; hi = pair ? pair.end - room : Math.min(end, ...others.filter(x => x.start > me.start).map(x => x.start)); }
+    lo = this._snapToBar(lo); hi = this._snapToBar(hi);
+    this._edge = { id: me.id, edge, kind: 'macro', locked: !!me.locked || lo > hi + 0.002, nbId: pair ? pair.id : null, bn: null, lo, hi, before: this.state.project.macro };
+    this._edgeDownX = e.clientX; this._edgeDownY = e.clientY; this._edgeMoved = false;
+    window.addEventListener('pointermove', this._onEdgeMove);
+    window.addEventListener('pointerup', this._onEdgeUp);
+    return true;
   }
   // merge mode (max zoom): HOLD a touching barrier ~½s to merge · tap it TWICE to split
   onToggleMergeMode = () => {}; // merge mode removed — Merge next is the only merge
@@ -2652,7 +2645,9 @@ class Component extends DCLogic {
     const rect = el.getBoundingClientRect();
     const dur = this.state.project.duration || 0;
     let x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    this._edgeT = this.snapTime(x / rect.width * dur, this._edge.id);
+    const d = this._edge;
+    // a macro line moves in whole measures while you drag it, so where you see it is where it stays
+    this._edgeT = d.lo != null ? Math.max(d.lo, Math.min(d.hi, this._snapToBar(x / rect.width * dur))) : this.snapTime(x / rect.width * dur, d.id);
     if(!this._edgeRAF) this._edgeRAF = requestAnimationFrame(() => { this._edgeRAF = null; this._applyEdge(); });
   }
   _applyEdge(){
@@ -2682,7 +2677,7 @@ class Component extends DCLogic {
     window.removeEventListener('pointerup', this._onEdgeUp);
     const d = this._edge;
     if(this._edgeRAF){ cancelAnimationFrame(this._edgeRAF); this._edgeRAF = null; this._applyEdge(); }
-    if(d && d.kind === 'macro' && this._edgeMoved && this._barSeconds()){ this._edgeT = this._snapToBar(this._edgeT); this._applyEdge(); }
+    if(d && d.before && this._edgeMoved) this.updateProject(p => ({ ...p, macro: this._settleMacros(d.before, p.macro) }), () => this._draw());
     const wasCard = d && d.kind === 'card';
     // drop any stale typed drafts for the dragged row so the list shows the new times
     if(d && d.kind === 'macro'){ delete this.macroDrafts[d.id]; if(d.nbId) delete this.macroDrafts[d.nbId]; }
@@ -3065,12 +3060,12 @@ class Component extends DCLogic {
     if(/\.json$/i.test(f.name)){ try { const j = JSON.parse(txt); txt = j.lyrics || j.text || txt; } catch(err){} }
     this.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: txt } }), () => { this._mapModel = null; this.setState({ showLyricsModal: true }); });
   }
-  // Step 3 · Beat 1: zoom to the 1/16 grid at the head of the song and wait for the downbeat
+  // Step 3 · Beat 1: wait for the downbeat to be clicked, at the zoom you're at
   onStartBeat1 = () => {
     if(!this.state.project.duration){ alert('Upload the audio first.'); return; }
     if(this.state.armBeat1){ this.onArmBeat1(); return; }
     this.onArmBeat1();
-    this.setState({ b1Waiting: true }, () => { const el = this.scrollRef.current; if(el) el.scrollLeft = 0; });
+    this.setState({ b1Waiting: true });
   }
   onToggleJL = () => this.setState(s => ({ showJL: !s.showJL }));
   // Zero-drift conform: the measure grid's theoretical frame count is rounded to an
@@ -4338,6 +4333,11 @@ class Component extends DCLogic {
       this._mapSnapMacro = JSON.stringify(this.state.project.macro);
       this._draw();
       const ls = this._lyricGroups().filter(g => g.blockIdx != null).length;
+      // timing by hand: the sheet's new words are there to set, and nothing automatic starts
+      if(this._handOn()){
+        this._handCommit(); this._storeAlignment(this._alignment);
+        this.setState({ showLyricsModal: false, wordEdit: null, measureWarn: 'Lyrics saved. The words you timed by hand kept their times.' }); return;
+      }
       // Auto prep on: every section needs a start mark before word timing runs. Nothing is asked
       // again once they are all marked, or when the script here is too old to use them.
       if(this._localPrep() && this.state.project.duration && this._markSections().length && !this._marksReady()){
@@ -4355,7 +4355,6 @@ class Component extends DCLogic {
         this._alignPass2();
         this.setState({ flashTxPage: true, flashLyrics: false, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'lyrics'),
           measureWarn: 'Lyrics saved · now check the Lyric Transcription page (\u2192) for word timing.' });
-        if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
         return;
       }
       this.setState({ showLyricsModal: false,
@@ -4435,12 +4434,12 @@ class Component extends DCLogic {
         snapped = Math.max(snapped, me.start + 0.05);
       }
       snapped = round3(snapped);
-      return { ...p, macro: p.macro.map(m => {
+      return { ...p, macro: this._settleMacros(p.macro, p.macro.map(m => {
         if(m.id === id) return { ...m, [f]: snapped };
         if(f === 'start' && prev && m.id === prev.id && !prev.locked && Math.abs(prev.end - me.start) < tol) return { ...m, end: snapped };
         if(f === 'end' && next && m.id === next.id && !next.locked && Math.abs(next.start - me.end) < tol) return { ...m, start: snapped };
         return m;
-      }) };
+      })) };
     });
   }
   onToggleMacroLock = (e) => {
@@ -4584,40 +4583,68 @@ class Component extends DCLogic {
     }
     return out;
   }
-  onMacroBarsDraft = (e) => { const id = e.target.dataset.id; (this.macroDrafts[id] = this.macroDrafts[id] || {}).bars = e.target.value; this.forceUpdate(); }
-  onMacroBarsCommit = (e) => {
-    const id = e.target.dataset.id;
-    const d = this.macroDrafts[id]; if(d) delete d.bars;
-    const bars = parseFloat(String(e.target.value).replace(/[^0-9.]/g,''));
-    const barSec = this._barSeconds();
-    if(isNaN(bars) || bars <= 0 || !barSec){ this.forceUpdate(); return; }
-    this.updateProject(p => {
-      const sorted = [...p.macro].sort((a,b)=>a.start-b.start);
-      const idx = sorted.findIndex(m => m.id === id);
-      const me = sorted[idx]; if(!me) return p;
-      const newEnd = round3(me.start + Math.max(1, Math.round(bars)) * barSec);
-      const moved = { ...me, end: newEnd };
-      const next = sorted[idx+1];
-      const touching = next && Math.abs(next.start - me.end) < 0.06;
-      // shrinking with a LOCKED next section (or none) leaves a hole — fill it with a
-      // new macro-section carrying the leftover duration
-      const leftover = (newEnd < me.end - 0.05) && (!next || next.locked)
-        ? { id: uid(), label: 'Section', type: 'Verse', color: COLOR_BY_TYPE['Verse'] || '#9C90A6', start: newEnd, end: round3(me.end), locked: false }
-        : null;
-      let macro = this._carveMacroOverlap(p.macro, moved).map(m => {
-        if(m.locked) return m;
-        if(next && m.id === next.id && touching) return { ...m, start: newEnd };
-        return m;
-      });
-      macro = [...macro, moved].sort((x, y) => x.start - y.start);   // the carve leaves the edited one out
-      if(leftover){ const at = macro.findIndex(m => m.id === id); macro.splice(at+1, 0, leftover); }
-      return { ...p, macro };
+  // ▲ ▼ next to a macro section's measures: one measure more or less (Denae, 2026-12-30)
+  onMacroBarStep = (e) => { const d = e.currentTarget.dataset; this._stepMacroBars(d.id, Number(d.d)); }
+  // The section after it gives or takes the measure. Down to one measure, that one is pushed along
+  // and the next gives. A locked section never moves: growing then takes from the section before,
+  // shrinking opens a space that an untitled section fills (_settleMacros).
+  _stepMacroBars(id, dir){
+    const bar = this._barSeconds(), p = this.state.project; if(!bar) return;
+    const { b1, end } = this._barRange(), eps = 0.003, len = (m) => m.end - m.start, to = (t) => this._snapToBar(t);
+    const S = (p.macro || []).filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start).map(m => ({ ...m })), i = S.findIndex(m => m.id === id), me = S[i];
+    if(!me || me.locked) return;
+    const gone = new Set();
+    // moves this section's end (s = 1) or start (s = -1) one measure outwards, if there is room that way
+    const grow = (s) => {
+      const near = s > 0 ? 'start' : 'end', far = s > 0 ? 'end' : 'start', push = []; let edge = me[far], j = i + s;
+      for(; S[j]; j += s){
+        if((S[j][near] - edge) * s > bar - eps) break;            // an open space takes it
+        if(S[j].locked) return false;
+        if(S[j].blank && !S[j].label && len(S[j]) < 2 * bar - eps){ gone.add(S[j].id); break; }
+        if(len(S[j]) > 2 * bar - eps){ S[j][near] = to(S[j][near] + s * bar); break; }
+        push.push(S[j]); edge = S[j][far];
+      }
+      if(!S[j] && ((s > 0 ? end : b1) - edge) * s < bar - eps) return false;
+      push.forEach(m => { m.start = to(m.start + s * bar); m.end = to(m.end + s * bar); });
+      me[far] = to(me[far] + s * bar); return true;
+    };
+    if(dir > 0){
+      if(!grow(1) && !grow(-1)){ this.setState({ measureWarn: '⚠ No room to add a measure to ' + (me.label || 'this section') + ': the sections around it are locked or already one measure long.' }); return; }
+    } else {
+      if(len(me) < 2 * bar - eps) return;
+      const nx = S[i + 1], was = me.end; me.end = to(me.end - bar);
+      if(nx && !nx.locked && Math.abs(nx.start - was) < 0.06) nx.start = me.end;
+    }
+    const by = {}; S.forEach(m => { by[m.id] = m; });
+    this.logEvent('macro_bar_step');
+    delete this.macroDrafts[id];
+    this.updateProject(pr => ({ ...pr, macro: this._settleMacros(pr.macro, pr.macro.filter(m => !gone.has(m.id)).map(m => by[m.id] || m)) }), () => this._draw());
+  }
+  // Beat 1 → the last full bar line: where whole-measure sections can be
+  _barRange(){
+    const p = this.state.project, bar = this._barSeconds(), off = p.beatOffset || 0, b1 = off > 0.01 ? round3(off) : 0;
+    const songEnd = round3(p.duration || Math.max(0, ...(p.macro || []).map(m => m.end))), last = bar ? round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar) : songEnd;
+    return { b1, end: songEnd - last > 0.002 ? last : songEnd };
+  }
+  // After macro lines were moved by hand: the moved ones are marked (hand), so no rule moves them
+  // again, and space that a section used to cover gets an untitled section of its own (blank).
+  _settleMacros(before, after){
+    const bar = this._barSeconds(); if(!bar) return after;
+    const was = {}; before.forEach(m => { was[m.id] = m; });
+    const list = after.filter(m => !(m.blank && !m.label && m.end - m.start < bar / 2))
+      .map(m => was[m.id] && !isLeadBr(m) && Math.abs(was[m.id].start - m.start) > 0.002 ? { ...m, hand: true } : m).sort((x, y) => x.start - y.start);
+    const { b1, end } = this._barRange(), body = list.filter(m => !isLeadBr(m)), add = []; let cur = b1;
+    [...body, { start: end, end }].forEach(m => {
+      const a = cur, z = m.start; cur = Math.max(cur, m.end);
+      if(z - a < bar / 2 || !before.some(o => !isLeadBr(o) && Math.min(o.end, z) - Math.max(o.start, a) > bar / 2)) return;
+      add.push({ id: uid(), label: '', type: 'Interlude', color: '#8B7E93', colorSet: true, start: a, end: z, locked: false, blank: true, named: true, hand: true });
     });
+    return [...list, ...add].sort((x, y) => x.start - y.start);
   }
   // ✴ Local prep service (tools/prep/prep.py serve). The browser can't run Whisper or
-  // the stem models, so this posts the song (and the sung lines of the lyric sheet, when
+  // the vocal separation, so this posts the song (and the sung lines of the lyric sheet, when
   // there are any) to the service on this computer. It returns a prep bundle: words
-  // aligned to the lyrics (or transcribed when there are none), stems on disk, beat grid.
+  // aligned to the lyrics (or transcribed when there are none), the separated vocal on disk, beat grid.
   // If the service isn't running, offer to load a prep.json made with `prep.py run`.
   async _callPrep(o){
     o = o || {};
@@ -4639,7 +4666,7 @@ class Component extends DCLogic {
       else {
         const res = await fetch(PREP_BASE + '/pro/transcribe', { method: 'POST', body: fd });
         data = await res.json().catch(() => null);
-        if(!res.ok){ const e = new Error((data && data.error) || ('service responded ' + res.status)); e.missing = data && data.missing; throw e; }
+        if(!res.ok){ const e = new Error((data && data.error) || ('service responded ' + res.status)); e.busy = data && data.busy; e.missing = data && data.missing; throw e; }
       }
       this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'prepdown') }));
       if(data && data.words) data.meta = { ...(data.meta || {}), ran_at: Date.now() };   // so the page can say which run you're looking at
@@ -4652,23 +4679,24 @@ class Component extends DCLogic {
         else this._notice(down || (err && err.plain) ? why : (this._cloudOn() ? 'Auto prep' : 'Your server') + ' couldn’t finish this: ' + why);
         return null;
       }
+      if(err && err.busy){ if(o.quiet) this._pushDock('PREP IS STILL WORKING ON ANOTHER SONG — PRESS ✦ PREP WHEN IT’S DONE', 'prepdown'); else this._notice('The prep is ' + err.message); return null; }
       if(o.quiet){ if(down) this._pushDock('PREP SERVICE NOT RUNNING — START IT, THEN PRESS ✦ PREP', 'prepdown'); else if(err && Array.isArray(err.missing) && err.missing.length) this._pushDock('PREP: MISSING ' + err.missing.map(b => b.module).join(', ').toUpperCase() + ' — PRESS ✦ PREP FOR THE FIX', 'prepdown'); else this._pushDock('PREP ERROR: ' + String((err && err.message) || err).toUpperCase().slice(0, 60), 'prepdown'); return null; }
       const msg = String((err && err.message) || err), miss = (msg.match(/No module named '([^']+)'/) || [])[1];
       const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
-      const act = win ? '.\\venv\\Scripts\\Activate.ps1' : 'source venv/bin/activate', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
+      const act = win ? '' : '\n  source venv/bin/activate', py = win ? '.\\venv\\Scripts\\python.exe' : 'python', cd = win ? 'cd $HOME\\shotcaller-prep' : 'cd ~/shotcaller-prep';
       const libs = (err && Array.isArray(err.missing) && err.missing.length) ? err.missing : null;
       if(libs){
         // the service is up but names exactly which libraries won't load in ITS python
         this._notice('The prep service is running, but ' + (libs.length === 1 ? 'this library won’t' : 'these libraries won’t') + ' load in its Python:\n' +
           libs.map(b => '  • ' + b.module + ' (' + b.what + '): ' + b.error).join('\n') +
-          '\n\nIn a terminal (the service can keep running):\n  ' + cd + '\n  ' + act + '\n' +
-          libs.map(b => '  ' + b.fix).filter((v, i, a) => a.indexOf(v) === i).join('\n') +
+          '\n\nIn a terminal (the service can keep running):\n  ' + cd + act + '\n' +
+          libs.map(b => '  ' + (win ? String(b.fix).replace(/^python(?= )/, py) : b.fix)).filter((v, i, a) => a.indexOf(v) === i).join('\n') +
           '\n\nThen press ✦ Prep again. It checks the libraries again, no restart needed.\nStill stuck? Copy what the prep window prints between the ==== bars and send it to us.');
         return null;
       }
-      if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection: click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.' : 'The prep service hit an error: ' + msg) +
-        ((miss || /prep\.py setup/.test(msg)) ? '\n\nA library is missing or broken in the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + '\n  ' + act + '\n  curl' + (win ? '.exe' : '') + ' -fLO ' + LP_URL + 'prep.py\n  python prep.py setup\n  python prep.py serve\n\nIf setup still reports a problem, copy what it prints between the ==== bars and send it to us.'
-          : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + '\n  ' + act + '\n  python prep.py serve\n\nor process the song offline:\n  python prep.py run song.wav --lyrics lyrics.txt') +
+      if(await this._ask((down ? 'The app can’t reach the prep service on this computer. If prep.py serve is running, your browser is probably blocking the connection. ' + this._lnaHelp() : 'The prep service hit an error: ' + msg) +
+        ((miss || /prep\.py setup/.test(msg)) ? '\n\nA library is missing or broken in the prep folder’s Python environment. Stop the service (Ctrl+C), then run:\n  ' + cd + act + '\n  curl' + (win ? '.exe' : '') + ' -fLO ' + LP_URL + 'prep.py\n  ' + py + ' prep.py setup\n  ' + py + ' prep.py serve\n\nIf setup still reports a problem, copy what it prints between the ==== bars and send it to us.'
+          : '\n\nStart it in a terminal, in the folder you downloaded prep.py to:\n  ' + cd + act + '\n  ' + py + ' prep.py serve\n\nor process the song offline:\n  ' + py + ' prep.py run song.wav --lyrics lyrics.txt') +
         '\n\nOnce it runs, press ✦ Prep again: no file upload is needed. A prep.json is only for a song you already processed yourself.\n\nLoad a prep.json / words.json file instead?')){
         const inp = document.createElement('input');
         inp.type = 'file'; inp.accept = '.json,application/json';
@@ -4784,24 +4812,24 @@ class Component extends DCLogic {
   _srvResume = async () => {
     const h = this._srvPending(); if(!h || !this._localPrep() || !this._srvOn() || this.state.txBusy) return;
     const blob = await idbGet('current').catch(() => null); if(!blob || this._srvKey(blob, h.o || {}) !== h.key) return;
-    if(h.from === 'auto') this._autoPrep({ stemsOnly: (h.o || {}).words === false });
+    if(h.from === 'auto') this._autoPrep({ vocalOnly: (h.o || {}).words === false });
     else if(h.from === 'pass2') this._alignPass2();
     else if(h.from === 'transcribe') this.onTranscribeLyrics();
     else if(h.from === 'prep') this.onRunPrep();
   }
-  // At audio upload: pass 1 runs on its own (stems + transcription, or alignment when a
+  // At audio upload: pass 1 runs on its own (vocal separation + transcription, or alignment when a
   // lyric sheet is already pasted). Quiet when the service isn't running — the dock says so.
   _autoPrep = async (again) => {
     if(this.state.txBusy || !this._localPrep()) return;
     const hadLyrics = !!(this.state.project.meta.lyrics || '').trim();
     this.setState({ txBusy: true, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'prepdown') });
     try {
-      // the sheet is already here: ask for the section marks now, while the stems are being made.
+      // the sheet is already here: ask for the section marks now, while the vocal is being separated.
       // Word timing then runs once, with the marks, instead of twice.
       const canMark = hadLyrics && await this._prepCanMark() && !!this._markSections().length;
-      const stemsOnly = !!(again && again.stemsOnly);   // picking up a run that was started before the marks were set
-      const markFirst = canMark && (stemsOnly || !this._marksReady());
-      if(stemsOnly && this._marksReady()) this._pass2Wanted = {};
+      const vocalOnly = !!(again && again.vocalOnly);   // picking up a run that was started before the marks were set
+      const markFirst = canMark && (vocalOnly || !this._marksReady());
+      if(vocalOnly && this._marksReady()) this._pass2Wanted = {};
       else if(markFirst) this.setState({ markOn: true, markCur: this._firstUnmarked() });
       const data = await this._callPrep({ from: 'auto', quiet: true, words: markFirst ? false : undefined });
       if(!data) return;
@@ -4812,7 +4840,7 @@ class Component extends DCLogic {
       const pasted = !hadLyrics && !!(this.state.project.meta.lyrics || '').trim();
       if(!pasted && al && al.words && al.words.length) await this._storeAlignment(al);
       await this._applyGrid(data.grid);
-      await this._loadStemsFromPrep(data);
+      await this._loadVocal(data);
       if(!hadLyrics && !pasted && al && al.words && al.words.length){
         // transcription → lyric sheet to review: lines by pauses, a placeholder header to rename
         const GAP = 0.9, out = []; let cur = [];
@@ -4822,33 +4850,32 @@ class Component extends DCLogic {
         this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
         this.setState({ flashLyrics: true });
       } else {
-        if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
         if(hadLyrics && al && al.words) this._openTxPage(al);
       }
     } finally { this.setState({ txBusy: false }, this._runQueuedPass2); }
   }
-  // word timing asked for while the prep was still busy (stems take minutes): run it next
+  // word timing asked for while the prep was still busy (separating the vocal takes minutes): run it next
   _runQueuedPass2 = () => { if(this._pass2Wanted){ const o = this._pass2Wanted; this._pass2Wanted = null; this._alignPass2(o); } }
   // After the lyric sheet is saved: pass 2 times YOUR corrected words on the dry vocal
-  // (re-using the stems from pass 1), which fills the Lyric Transcription page.
+  // (re-using the vocal from pass 1), which fills the Lyric Transcription page.
   _alignPass2 = async (o) => {
     o = o || {};
     if(!this._localPrep() || !(this.state.project.meta.lyrics || '').trim()) return;
-    if(this.state.txBusy){ this._pass2Wanted = o; this.setState({ measureWarn: 'Word timing is next in line: it starts as soon as the stems are finished.' }); return; }
+    if(this.state.txBusy){ this._pass2Wanted = o; this.setState({ measureWarn: 'Word timing is next in line: it starts as soon as the vocal is separated.' }); return; }
     this.setState({ txBusy: true, alignPending: true });
     try {
       const job = this.state.project.prepJob || this._prepJob || '';
       const data = await this._callPrep({ from: 'pass2', quiet: !o.loud, job, ...(job ? { grid: false } : {}) });
       if(!data) return;
-      if(!job){   // no earlier run to build on: this one also made the stems and the grid
+      if(!job){   // no earlier run to build on: this one also separated the vocal and made the grid
         this._prepJob = data.job || null;
         await new Promise(r => this.updateProject(p => ({ ...p, prepJob: data.job || null }), r));
         await this._applyGrid(data.grid);
       }
       const al = this._keepHandWords(normAlignment(data));
       if(al && al.words && al.words.length){ await this._storeAlignment(al); this._openTxPage(al, true); if(this._keptWords) this.setState({ measureWarn: (this._keptNote() + (this._followNote || '')).trim() }); }
-      // pass 1's stems never arrived (service was off, page reloaded): take them now
-      if(!(this.state.project.stemNames || []).length && await this._loadStemsFromPrep(data)) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
+      // pass 1's vocal never arrived (service was off, page reloaded): take it now
+      if(!this._vocal) await this._loadVocal(data);
     } finally { this.setState({ txBusy: false, alignPending: false }, this._runQueuedPass2); }
   }
   // ---------- ◧ section marks (Denae, 2026-12-25) ----------
@@ -4880,9 +4907,23 @@ class Component extends DCLogic {
     });
     return any && out.every((x, i) => !i || x.start > out[i-1].start) ? out : null;
   }
+  // The health answer, or null. No answer at all within a few seconds = this._prepMute: an older script
+  // is busy with a song (it could only do one thing at a time), or the browser is still waiting for a
+  // yes to its "devices on your network" question (so the request is left open, not cancelled).
+  _prepHealth(){
+    this._prepMute = false;
+    const ask = this._prepFetch('/pro/health', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    return Promise.race([ask, new Promise(r => setTimeout(() => r('mute'), this._prepWait || 6000))]).then(d => { if(d === 'mute'){ this._prepMute = true; return null; } return d; });
+  }
+  _lnaHelp(){
+    return /Firefox/i.test((navigator && navigator.userAgent) || '')
+      ? 'In Firefox: Settings → Privacy & Security → Permissions → “Device apps and services” → Settings, allow shotcallermv.com there, then reload the page.'
+      : 'Click the icon left of the address bar → Site settings → allow “Local network access” (Chrome/Edge may call it “Apps on device”), then reload the page.';
+  }
+  _muteText(){ return 'The prep isn’t answering, so nothing was started. It’s one of these:\n\n  • Your browser is asking to reach apps on this device. Look for the question near the address bar and allow it. ' + this._lnaHelp() + '\n\n  • The prep is still working on an earlier song. Look at its window: if lines are still appearing, let it finish. If nothing moves, press Ctrl+C there and start it again.\n\nThen press ✦ Prep again.'; }
   // can the prep service here time section by section? null = it isn't running
   _prepCanMark = async () => {
-    let d = null; try { const r = await this._prepFetch('/pro/health', { cache: 'no-store' }); d = r.ok ? await r.json() : null; } catch(err){}
+    const d = await this._prepHealth();
     if(!d) return null;
     const ok = Array.isArray(d.features) && d.features.includes('sections');
     if(d.server) return ok;
@@ -4892,9 +4933,11 @@ class Component extends DCLogic {
   }
   _prepOldText(){
     const win = /Win/i.test((navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform)) || '');
-    return 'The prep script on this computer is an older one. It can’t use section marks, or can’t find sung words that are missing from your lyric sheet.\n\nStop it (Ctrl+C in its window), then run:\n  ' + (win ? 'cd $HOME\\shotcaller-prep\n  .\\venv\\Scripts\\Activate.ps1\n  curl.exe' : 'cd ~/shotcaller-prep\n  source venv/bin/activate\n  curl') + ' -fLO ' + LP_URL + 'prep.py\n  python prep.py serve\n\nThe first word timing after that downloads the medium Whisper model (about 1.5 GB), once.';
+    return 'The prep script on this computer is an older one. It can’t use section marks, or can’t find sung words that are missing from your lyric sheet.\n\nStop it (Ctrl+C in its window), then run:\n  ' + (win ? 'cd $HOME\\shotcaller-prep\n  curl.exe' : 'cd ~/shotcaller-prep\n  source venv/bin/activate\n  curl') + ' -fLO ' + LP_URL + 'prep.py\n  ' + (win ? '.\\venv\\Scripts\\python.exe' : 'python') + ' prep.py serve\n\nThe first word timing after that downloads the medium Whisper model (about 1.5 GB), once.';
   }
-  _askMarks(){ this.setState({ markOn: true, markCur: this._firstUnmarked(), showLyricsModal: false, wordEdit: null, view: 'timeline' }, () => { this._measure(); this._draw(); }); }
+  // the bar, the clicks and the M key belong to Tab 1: on the other tabs the waveform draws sections and cards as usual
+  _marking(){ const s = this.state; return !!s.markOn && this._localPrep() && !!s.project.duration && s.view === 'timeline' && (s.wfStep || 1) === 1; }
+  _askMarks(){ const st = this.state; if(!st.lbMode && !st.mbMode && (st.wfStep || 1) !== 1) this.setState({ wfStep: 1, subStep: 2 }); this.setState({ markOn: true, markCur: this._firstUnmarked(), showLyricsModal: false, wordEdit: null, view: 'timeline' }, () => { this._measure(); this._draw(); }); }
   onOpenMarks = async () => {
     if(!this.state.project.duration){ this._notice('Upload the song first.'); return; }
     if(!this._markSections().length){ this._notice('Paste the lyric sheet first, with a header like [Verse 1] above each section. The marks follow those headers.'); return; }
@@ -4922,14 +4965,14 @@ class Component extends DCLogic {
   onMarkRun = () => { if(!this._markPayload()) return; this.setState({ markOn: false }); this._alignPass2({ loud: true }); }
   onMarkSkip = () => { this.updateProject(p => ({ ...p, secMarksSkip: true }), () => { this.setState({ markOn: false }); this._alignPass2({ loud: true }); }); }
   _markVals(){
-    const on = !!this.state.markOn && this._localPrep(), dur = this.state.project.duration || 0;
+    const on = this._marking(), dur = this.state.project.duration || 0;
     const vals = { markOn: on, markBtnOn: this._localPrep(), onOpenMarks: this.onOpenMarks, onCloseMarks: this.onCloseMarks, onMarkPick: this.onMarkPick, onMarkHere: this.onMarkHere, onMarkReset: this.onMarkReset, onMarkRun: this.onMarkRun, onMarkSkip: this.onMarkSkip, markChips: [], markLines: [] };
     if(!on || !dur) return { ...vals, markOn: false };
     const secs = this._markSections(), cur = Math.min(this.state.markCur || 0, secs.length), slots = this._blockColSlots(this.parseLyrics(this.state.project.meta.lyrics || ''));
     const col = (x) => SECTION_PALETTE[(slots[x.blk] || 0) % SECTION_PALETTE.length], n = secs.filter(x => this._markAt(x.blk) != null).length, c = secs[cur];
     return { ...vals,
       markTitle: c ? 'Click the waveform where ' + c.name + ' starts' : 'All ' + secs.length + ' sections are marked',
-      markHint: c ? 'It starts with “' + c.lines[0].split(/\s+/).slice(0, 7).join(' ') + '…” Close is good enough. SPACE plays; M marks what you hear.' : 'To move one, click its name, then the waveform.',
+      markHint: (this.state.txBusy ? 'The vocal is being separated meanwhile. ' : 'Word timing hasn’t started yet: mark the sections, then press ✦ Time the words. ') + (c ? 'It starts with “' + c.lines[0].split(/\s+/).slice(0, 7).join(' ') + '…” Close is good enough. SPACE plays; M marks what you hear.' : 'To move one, click its name, then the waveform.'),
       markCount: n + ' of ' + secs.length,
       markRunLabel: this.state.txBusy ? '✦ Time the words next' : '✦ Time the words', markRunOff: !this._markPayload(),
       markRunStyle: 'flex:none;border-radius:7px;padding:7px 13px;font-size:12px;font-weight:800;white-space:nowrap;border:1px solid #B77DFF;' + (n ? 'cursor:pointer;background:#B77DFF;color:#130F17;' : 'cursor:default;background:transparent;color:var(--dim);opacity:.6;'),
@@ -4957,14 +5000,13 @@ class Component extends DCLogic {
       const data = await this._callPrep({ from: 'transcribe' });
       if(data){
         await this._acceptAlignment(data);
-        const n = await this._loadStemsFromPrep(data);
-        // review the transcribed lyrics first; the stems notice follows once that's done
+        await this._loadVocal(data);
         this._pushDock('TRANSCRIPTION RESULTS FINISHED, PLEASE REVIEW LYRICS NOW', 'lyrics');
         this.setState({ flashLyrics: true });
       }
     } finally { this.setState({ txBusy: false }); }
   }
-  // Tab 1: stems + word timing against the pasted lyrics + beat grid, in one go.
+  // Tab 1: word timing against the pasted lyrics + beat grid, in one go.
   // Cards and sections are left alone; only timing data is loaded.
   // ── ★ Pro licence (client side of api/index.ts) ──
   _readLic(){ try { const v = JSON.parse(localStorage.getItem(LIC_KEY) || 'null'); return v && v.key ? v : null; } catch(err){ return null; } }
@@ -5051,7 +5093,7 @@ class Component extends DCLogic {
       proBtnLabel: pro ? '★ Pro' : 'Get Pro',
       proBtnStyle: 'cursor:pointer;border-radius:8px;padding:clamp(5px,.5vw,7px) clamp(8px,.85vw,13px);font-size:clamp(11px,.8vw,12px);white-space:nowrap;flex:none;font-weight:800;' + (pro ? 'background:rgba(255,79,163,.16);border:1px solid var(--accent,#FF4FA3);color:var(--txt);' : 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;box-shadow:0 0 14px rgba(255,79,163,.45);'),
       proMsg: this.state.proMsg || '', hasProMsg: !!this.state.proMsg,
-      hasCloud: !!this.state.cloudSongs, cloudPitch: 'Hosted Auto prep is included: stems and word timing for ' + (this.state.cloudSongs || 0) + ' songs a month, with nothing to install.', cloudLine: this._cloudLine(),
+      hasCloud: !!this.state.cloudSongs, cloudPitch: 'Hosted Auto prep is included: word timing for ' + (this.state.cloudSongs || 0) + ' songs a month, with nothing to install.', cloudLine: this._cloudLine(),
       licNote: this.state.licNote || '', hasLicNote: !!this.state.licNote,
       licKeyShown: this.state.licKey || '',
       freeLine: used + ' of ' + FREE_PROJECTS + ' free songs used. A song gets its free slot the first time you export it, and it keeps it.',
@@ -5105,8 +5147,10 @@ class Component extends DCLogic {
     this.setState({ lpTest: 'Checking…' });
     if(this.state.lpOs === 'cloud'){ let bad = ''; try { const t = await this._cloudTicket(), r = await fetch(t.url + '/pro/health', { cache: 'no-store', headers: { Authorization: 'Bearer ' + t.ticket } }); if(!r.ok) bad = 'Auto prep answered ' + r.status + '. Try again in a minute.'; } catch(err){ bad = err instanceof TypeError ? 'The app can’t reach Auto prep right now. Check your internet connection, then try again.' : err.message; } this.setState({ lpTest: bad ? '✕ ' + bad : '✓ Connected. Auto prep is ready.' }); return; }
     if(this.state.lpOs === 'srv'){ const bad = await this._srvCheck(this._srvTyped()); this.setState({ lpTest: bad ? '✕ ' + bad : '✓ Connected to your server.' }); return; }
-    let ok = false; try { const r = await fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }); const d = await r.json().catch(() => null); ok = !!(r.ok && d && d.ok); } catch(err){}
-    this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If your browser asked to reach devices on your local network, allow it, then test again.' });
+    const d = await Promise.race([fetch(PREP_BASE + '/pro/health', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null), new Promise(r => setTimeout(() => r('mute'), this._prepWait || 6000))]), ok = !!(d && d.ok);
+    if(ok && d.busy){ this.setState({ lpTest: '✓ Connected. It’s working on “' + d.busy.song + '” (' + d.busy.minutes + ' min so far).' }); return; }
+    if(d === 'mute'){ this.setState({ lpTest: '✕ No answer. Either your browser is waiting for you to allow it near the address bar, or the prep is still working on an earlier song: look at its window.' }); return; }
+    this.setState({ lpTest: ok ? '✓ Connected. Auto prep is ready.' : '✕ Not reachable. Is the terminal from step 5 still running? If it is, your browser is probably blocking it. ' + this._lnaHelp() });
   }
   // the button turns on the choice whose tab is open; pressed again on that tab, it turns Auto prep off
   _lpCur(){ return this._localPrep() && (this._cloudOn() ? 'cloud' : this._srvOn() ? 'srv' : 'pc') === (/^(srv|cloud)$/.test(this.state.lpOs) ? this.state.lpOs : 'pc'); }
@@ -5147,14 +5191,21 @@ class Component extends DCLogic {
   onRunPrep = async () => {
     if(this.state.txBusy) return;
     if(!(this.state.project.meta.lyrics || '').trim()){ return this.onTranscribeLyrics(); }
-    if(await this._prepCanMark() && this._markSections().length && !this._marksReady()){ this._askMarks(); return; }
+    this.setState({ txBusy: true, prepStep: 'Checking' });   // so the press is seen to do something
+    const can = await this._prepCanMark(), mute = this._prepMute;
+    await new Promise(r => this.setState({ txBusy: false, prepStep: '' }, r));
+    if(mute && !this._srvOn()){ this._notice(this._muteText()); return; }
+    if(can && this._markSections().length && !this._marksReady()){
+      this._askMarks();
+      if(!(this.state.project.prepJob || this._prepJob)) this._autoPrep();   // separating the vocal takes the longest: do it while the sections are marked
+      return;
+    }
     this.setState({ txBusy: true });
     try {
       const data = await this._callPrep({ from: 'prep' });
       if(data){
         await this._loadAlignmentData(data, 'prep');
-        const ns = await this._loadStemsFromPrep(data);
-        if(ns){ this._pushDock('STEM SEPARATION COMPLETE:', 'stems'); this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + ns + ' stem' + (ns === 1 ? '' : 's') + ' loaded — they show as lanes under the waveform (stem chips in Tab 1 step 2 add or hide them).' })); }
+        await this._loadVocal(data);
         this._openTxPage(this._alignment);
       }
     } finally { this.setState({ txBusy: false }, this._runQueuedPass2); }
@@ -5163,11 +5214,17 @@ class Component extends DCLogic {
   // hand keep their times (Denae, 2026-12-25): both timings are paired with the sheet by text, your
   // word wins, and new times only fill the room left around yours. A new time with no room is
   // left out (it shows dashed). A word you took off the sheet goes. Sets this._keptWords.
-  _keepHandWords(data){
+  _keepHandWords(data, old = this._alignment){
     this._keptWords = 0;
+    // you are timing by hand: the prep's words wait next to yours (⇄ on the page), they never mix
+    if(isHandTiming(old) && data && data !== old && !isHandTiming(data) && Array.isArray(data.words) && data.words.length && this._ownSong(old)){
+      const auto = this._keepHandWords(data, old.other || null); this._keptWords = 0;
+      this._pushDock('AUTO WORD TIMES ARE READY: SWITCH TO THEM IN LYRIC TRANSCRIPTION', 'autowords');
+      return { ...data, ...old, grid: data.grid || old.grid, stems: data.stems || old.stems, stem_urls: data.stem_urls, out_dir: data.out_dir || old.out_dir, other: auto };
+    }
     const no = this.state.project.extraNo || [], nrm = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
     if(data && Array.isArray(data.words) && no.length) data = { ...data, words: data.words.filter(w => !w.extra || !no.some(x => nrm(x.word) === nrm(w.word) && Math.abs(x.t - w.start) < 1)) };   // dismissed before
-    const old = this._alignment, hand = (w) => !!(w && (w.approved || w.edited));
+    const hand = (w) => !!(w && (w.approved || w.edited));
     if(!data || !Array.isArray(data.words) || !data.words.length || !old || old === data || !(old.words || []).some(hand)) return data;
     const tokens = this.parseLyrics(this.state.project.meta.lyrics || '').flatMap((b, blk) => b.lines.flatMap(l => l.split(/\s+/).filter(Boolean).map(text => ({ text, blk }))));
     const oldW = old.words.filter(w => !w.extra), newW = data.words.filter(w => !w.extra);
@@ -5200,7 +5257,12 @@ class Component extends DCLogic {
   _keptNote(){ const n = this._keptWords; return n ? ' Kept ' + n + ' word time' + (n === 1 ? '' : 's') + ' you set or approved.' : ''; }
   // keep alignment data in memory + IndexedDB and refresh every label that shows it
   async _storeAlignment(data, opts){
-    const fresh = this._alignment !== data;   // new words, not one word edited
+    const cur = this._alignment, fresh = cur !== data;   // new words, not one word edited
+    // hand timing and auto timing are two sets: loading one keeps the other in .other
+    if(fresh && cur && !data.other && !(opts && (opts.persist === false || opts.sync === false)) && this._ownSong(cur)){
+      const keep = isHandTiming(cur) === isHandTiming(data) ? cur.other : (cur.words || []).length ? this._oneSet(cur) : null;
+      if(keep) data = { ...data, other: keep };
+    }
     this._alignment = data; this._alignVer = (this._alignVer || 0) + 1;
     this._timeline = new LyricsTimeline(data);
     if(!(opts && opts.persist === false)){ try { await idbPut('alignment', new Blob([JSON.stringify(data)], { type:'application/json' })); } catch(err){} }
@@ -5213,7 +5275,7 @@ class Component extends DCLogic {
   _followWords(fill){
     const first = !(this.state.project.lyricGroups || []).some(g => g.ws);   // a project from before sections followed the words
     const n = this._syncMicroToWords(fill || first);
-    this._followNote = n ? ' ' + n + ' micro section' + (n === 1 ? '' : 's') + ' moved onto the word timing (first word \u2192 last word).' + this._untimedEdges(this._wordBlockSpans()) : '';
+    this._followNote = n ? ' ' + n + ' micro section' + (n === 1 ? '' : 's') + ' moved onto the word timing (first word \u2192 last word).' + (this._handOn() ? '' : this._untimedEdges(this._wordBlockSpans())) : '';
     if(n) this.setState({ measureWarn: this._followNote.trim() });
     else if((this.state.project.macro || []).length && !this.state.project.macro.some(m => m.auto)) this._relayMacros();   // laid out by the old rules
     return n;
@@ -5279,13 +5341,9 @@ class Component extends DCLogic {
     if(hasWords) await this._storeAlignment(data);
     const gridDone = hasGrid ? await this._applyGrid(data.grid) : false;
     this.logEvent(how === 'prep' ? 'prep_service' : 'lyra_alignment_loaded');
-    // from the service the stems load on their own (onRunPrep adds the count); a prep.json
-    // from `prep.py run` only names files on disk, so say where they are and how to load them
-this.setState({ stemsBarOff: false });
-    const onDisk = data.stems && Object.keys(data.stems).length && !data.stem_urls, got = onDisk ? await this._stemsFromDisk(data) : 0;
-    const st = got ? ' ' + got + ' stem' + (got === 1 ? '' : 's') + ' loaded from the prep folder.' : onDisk && !(this.state.project.stemNames || []).length ? ' Stems are on disk' + (data.out_dir ? ' in ' + data.out_dir + '/stems' : ' in the prep folder (~/shotcaller-prep/<song>/stems)') + ' — press ＋ Show stems above the waveform and pick the .wav files.' : '';
-    this.setState({ measureWarn: '✴ ' + (hasWords ? 'Word timing loaded — ' + data.words.length + (data.words.length === 1 ? ' word' : ' words') + ((data.meta && data.meta.mode) === 'align' ? ' aligned to your lyric sheet' : '') + '.' : '') +
-      (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + (hasWords ? this._keptNote() + (this._followNote || '') : '') + st +
+    if(!data.stem_urls) await this._vocalFromDisk(data);
+    this.setState({ measureWarn: '✴ ' + (hasWords && how === 'prep' && isHandTiming(data) ? 'Auto word times are ready. Your hand timing stays in use; switch in Lyric Transcription.' : hasWords ? 'Word timing loaded — ' + data.words.length + (data.words.length === 1 ? ' word' : ' words') + ((data.meta && data.meta.mode) === 'align' ? ' aligned to your lyric sheet' : '') + '.' : '') +
+      (gridDone ? ' Beat grid set to ' + data.grid.bpm + ' BPM.' : '') + (hasWords ? this._keptNote() + (this._followNote || '') : '') +
       (hasWords ? ' Auto Section Map now cross-checks against word timing (Method C), and “Fill lyrics from alignment” can populate every card. ' + this._alignmentReport(data) : '') });
   }
   onAutoFillLyrics = () => {
@@ -7890,14 +7948,14 @@ this.setState({ stemsBarOff: false });
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     if(!this.state.lbMode) alert('You are now setting lyrical boundaries.\n\nSet each start time at the very first utterance of the first word, and each stop time at the very last utterance of the last word, of every section of your song.\n\nFor ad-libs between sections that aren\'t in the provided lyrics, please return to the lyrics and add them after a space/break at the end of the macro (section header) they belong to. If more trailing vocals are sung, always separate them with another break when instrumental bars are present.');
     this.logEvent('lyric_bounds_open');
-    this.setState({ lbMode: true, mbMode: false, zoom: 10 }, () => { this._measure(); this._draw();
+    this.setState({ lbMode: true, mbMode: false }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   // ---------- Begin macro sectioning (same recording flow as lyrical boundaries) ----------
   onGoMacroBounds = () => {
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     this.logEvent('macro_bounds_open');
-    this.setState({ mbMode: true, lbMode: false, zoom: 10 }, () => { this._measure(); this._draw();
+    this.setState({ mbMode: true, lbMode: false }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   // Tab 3 · manual vocal / special shot cards: same recording flow as micro & macro
@@ -7905,7 +7963,7 @@ this.setState({ stemsBarOff: false });
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     const kind = e.currentTarget.dataset.kind === 'Special' ? 'Special' : 'Lyrical';
     this.logEvent('card_mode_' + kind);
-    this.setState({ cardMode: kind, waveKind: kind, newSectionKind: kind, lbMode: false, mbMode: false, zoom: 10 }, () => { this._measure(); this._draw();
+    this.setState({ cardMode: kind, waveKind: kind, newSectionKind: kind, lbMode: false, mbMode: false }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   onDoneCardMode = () => {
@@ -7984,7 +8042,7 @@ this.setState({ stemsBarOff: false });
     const at = (cx) => this._snapToBeat(Math.max(0, Math.min(rect.width, cx - rect.left)) / rect.width * dur);
     const t0 = at(e.clientX);
     // plain click seeks and drops the marker — same as the main waveform
-    if(!(e.ctrlKey || e.metaKey)){ this.marker = t0; this._clickStart = t0; this.seek(t0); return; }
+    if(!(e.ctrlKey || e.metaKey)){ this.marker = t0; this._clickStart = t0; this._spot = t0; this.seek(t0); return; }
     e.preventDefault();
     // track the span in a local (setState is async — reading it back on pointerup raced)
     let cur = { a: t0, b: t0 };
@@ -8103,10 +8161,8 @@ this.setState({ stemsBarOff: false });
   _zoomCap(){ return Math.max(60, Math.ceil(this._zoomForDiv('16th') * 2.5)); }
   onZoom16 = () => this._zoomTo(() => ({ zoom: this._zoomForDiv('16th') }));
   onZoom8 = () => this._zoomTo(() => ({ zoom: this._zoomForDiv(this._meter().unit === 'e' ? 'beat' : '8th') }));
-  onArmBeat1 = () => this.setState(st => {
-    if(st.armBeat1) return { armBeat1: false, zoom: st._preB1Zoom || st.zoom };   // cancel → restore
-    return { armBeat1: true, _preB1Zoom: st.zoom, zoom: 24 };                      // arm → 1/16
-  }, () => this._measure());
+  // zoom and scroll never change on their own while editing (Denae, 2026-12-30)
+  onArmBeat1 = () => this.setState(st => ({ armBeat1: !st.armBeat1 }), () => this._measure());
   // seek from a title lane — ignored when the press is on an edge handle or the ✕
   onLaneSeek = (e) => {
     const d = e.target && e.target.dataset ? e.target.dataset : {};
@@ -8115,7 +8171,7 @@ this.setState({ stemsBarOff: false });
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
     const t = this.snapTime(x / rect.width * dur);
-    this.marker = t; this._clickStart = t;
+    this.marker = t; this._clickStart = t; this._spot = t;
     this.seek(t);
   }
   onPlaySpan = (e) => {
@@ -9396,159 +9452,55 @@ this.setState({ stemsBarOff: false });
       alert('✴ LYRA could not run: ' + ((err && err.message) || err));
     } finally { this.setState({ lyraBusy: false }); }
   }
-  // ---------- stems (from tools/prep) ----------
-  // Stem audio lives in IndexedDB (stem_<id>); the project keeps the list of ids and the
-  // lane view: stemView = { lanes: [ids shown under the master], off: { id|master: true },
-  // solo: id|'master'|null }. Each stem is an <audio> element kept in step with whatever
-  // is playing (the master <audio> or the sample-exact Web Audio path) in _syncStems.
-  // Every stem the bundle lists is fetched from the service; one that can't be fetched or
-  // decoded is reported (never silently dropped) with the folder to pick it from by hand.
-  async _loadStemsFromPrep(data){
-    if(!(data && data.stem_urls)) return 0;   // a prep.json from `prep.py run`: stems are on disk only (＋ Stems)
-    const urls = data.stem_urls, listed = Object.keys((data && data.stems) || {}).filter(id => STEM_DEF[id]);
-    let n = 0; const bad = [];
-    for(const d of STEM_DEFS){
-      const u = urls[d.id]; if(!u){ if(listed.includes(d.id)) bad.push(d.name + ' (no link from the service)'); continue; }
-      try {
-        const r = await this._prepFetch(u); if(!r.ok){ bad.push(d.name + ' (service answered ' + r.status + ')'); continue; }
-        const blob = await r.blob(); await idbPut('stem_' + d.id, blob);
-        if(await this._initStem(d.id, blob)) n++; else bad.push(d.name + ' (the browser could not decode it)');
-      } catch(err){ bad.push(d.name + ' (' + ((err && err.message) || err) + ')'); }
-    }
-    if(n) await this._setStemNames(Object.keys(this._stems || {}));
-    if(bad.length){
-      const dir = (data && data.out_dir) ? data.out_dir + '/stems' : 'the prep folder (~/shotcaller-prep/<song>/stems)';
-      this._pushDock('STEMS: ' + bad.length + ' DID NOT LOAD — CLICK FOR DETAILS', 'stemfail');
-      this._stemFail = bad.length + ' stem' + (bad.length === 1 ? '' : 's') + ' did not load: ' + bad.join(', ') + (this._srvOn() ? '. Press ✦ Prep to fetch them again.' : '. Pick the .wav files from ' + dir + ' with \uff0b Stems in Tab 1 step 2.');
-      this.setState(st => ({ measureWarn: (st.measureWarn ? st.measureWarn + ' ' : '') + this._stemFail }));
-    }
-    return n;
-  }
-  // A prep.json (from `prep.py run`, or saved by 💾) only names stem files on this computer, and
-  // a web page can't open those by path. With Auto prep on, ask the running service for that
-  // folder; otherwise the bar over the waveform (_stemsWaiting) offers to pick the files.
-  async _stemsFromDisk(data){
-    if(!this._localPrep() || !data || !data.stems || (this.state.project.stemNames || []).length) return 0;
-    const at = {}; let job = '';
-    for(const id of Object.keys(data.stems)){ const seg = String(data.stems[id] || '').split(/[\\/]/); if(!STEM_DEF[id] || seg.length < 3 || seg[seg.length - 2] !== 'stems') continue; job = seg[seg.length - 3]; if(!/^[\w-]+$/.test(job)) continue; at[id] = '/pro/stem?job=' + encodeURIComponent(job) + '&name=' + encodeURIComponent(id); }
-    if(!Object.keys(at).length || !await this._lpPing()) return 0;
-    try { if(!(await this._prepFetch(Object.values(at)[0])).ok) return 0; } catch(err){ return 0; }   // the service doesn't have this folder
-    const n = await this._loadStemsFromPrep({ stems: data.stems, stem_urls: at, out_dir: data.out_dir });
-    if(n) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
-    return n;
-  }
-  // stems named by the word timing file but not loaded here → { n, dir } for the bar, else null
-  _stemsWaiting(){
-    const st = this._alignment && this._alignment.stems, p = this.state.project;
-    if(!st || (p.stemNames || []).length || this.state.stemsBarOff || this.state.txBusy) return null;
-    const ids = Object.keys(st).filter(id => STEM_DEF[id]); if(!ids.length) return null;
-    return { n: ids.length, dir: String(st[ids[0]] || '').replace(/[\\/][^\\/]*$/, '') };
-  }
-  onStemsBarClose = () => this.setState({ stemsBarOff: true });
-  // First time stems arrive they show straight away as lanes under the master (drums, bass,
-  // other, lead vocal); after that the lanes are whatever the chips / ✕ leave in view.
-  async _setStemNames(ids){
-    const order = STEM_DEFS.map(d => d.id).filter(id => ids.includes(id));
-    const lead = order.includes('vocals_lead') ? 'vocals_lead' : order.includes('vocals') ? 'vocals' : null;
-    const first = ['drums', 'bass', 'other', lead].filter(id => id && order.includes(id));
-    await new Promise(r => this.updateProject(p => { const v = { lanes: [], off: {}, solo: null, ...(p.stemView || {}) };
-      return { ...p, stemNames: order, stemView: v.shown ? v : { ...v, lanes: [...new Set([...v.lanes, ...first])], shown: true } }; }, r));
-    try { this._measure(); this._draw(); } catch(err){}
-  }
-  async _initStem(id, blob){
-    this._stems = this._stems || {};
-    const old = this._stems[id]; if(old){ try { old.audio.pause(); URL.revokeObjectURL(old.url); } catch(e){} }
-    const url = URL.createObjectURL(blob), audio = new Audio(url);
-    audio.preload = 'auto';
-    const st = { url, audio, peaks: null }; this._stems[id] = st;
+  // ---------- the separated vocal (from tools/prep) ----------
+  // Word timing runs on it, and the word editor shows and plays it: word edges are hard to see or
+  // hear in a full mix. One file, kept in IndexedDB as stem_<id>; project.vocalId says which.
+  async _loadVocal(data){
+    const urls = (data && data.stem_urls) || {}, id = VOCAL_IDS.find(k => urls[k]); if(!id) return false;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = this._stemCtx || (this._stemCtx = new AC());
-      const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-      const N = (this.state.project.peaks || []).length || 2600, dur = this.state.project.duration || buf.duration;
-      // same bins as the master waveform: bin i covers [i/N, (i+1)/N] of the song
-      const ch = buf.getChannelData(0), ch2 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null, sr = buf.sampleRate, peaks = new Array(N).fill(0);
-      for(let i = 0; i < N; i++){
-        const a = Math.floor(i / N * dur * sr), b = Math.min(ch.length, Math.floor((i + 1) / N * dur * sr)); let m = 0;
-        for(let j = a; j < b; j += 2){ const v = Math.abs(ch[j]) + (ch2 ? Math.abs(ch2[j]) : 0); if(v > m) m = v; }
-        peaks[i] = ch2 ? m / 2 : m;
-      }
-      st.peaks = peaks;
-    } catch(err){ st.peaks = []; }
-    this._draw();
-    return st.peaks.length > 0;
+      const r = await this._prepFetch(urls[id]); if(!r.ok) throw new Error('the service answered ' + r.status);
+      const blob = await r.blob(); await idbPut('stem_' + id, blob); this._setVocal(id, blob);
+      await new Promise(done => this.updateProject(p => ({ ...p, vocalId: id, stemNames: undefined, stemView: undefined }), done));
+      // copies of the other stems that older versions kept in this browser belong to an earlier run
+      for(const k of ['drums', 'bass', 'other', 'vocals_backing', ...VOCAL_IDS]) if(k !== id) await idbDel('stem_' + k).catch(() => {});
+      return true;
+    } catch(err){ console.warn('the separated vocal did not load; the word editor uses the song', err); return false; }
   }
-  async _restoreStems(){
-    const ids = this.state.project.stemNames || [];
-    for(const id of ids){ if(this._stems && this._stems[id]) continue; try { const b = await idbGet('stem_' + id); if(b) await this._initStem(id, b); } catch(err){} }
+  // a prep.json only names files on this computer: ask the running service for that folder's vocal
+  async _vocalFromDisk(data){
+    if(this._vocal || this._vocalId() || !this._localPrep() || !data || !data.stems) return false;
+    const id = VOCAL_IDS.find(k => data.stems[k]), seg = String(data.stems[id] || '').split(/[\\/]/), job = seg[seg.length - 3];
+    if(!id || seg[seg.length - 2] !== 'stems' || !/^[\w-]+$/.test(job || '') || !await this._lpPing()) return false;
+    return this._loadVocal({ stem_urls: { [id]: '/pro/stem?job=' + encodeURIComponent(job) + '&name=' + id } });
   }
-  // offline route: pick the stem .wav files from ~/shotcaller-prep/<song>/stems
-  onLoadStemFiles = async (e) => {
-    const files = [...((e.target && e.target.files) || [])]; if(e.target) e.target.value = '';
-    let n = 0; const got = [];
-    for(const f of files){
-      const base = f.name.toLowerCase().replace(/\.[a-z0-9]+$/, '');
-      const d = [...STEM_DEFS].sort((x, y) => y.id.length - x.id.length).find(x => base === x.id || base.endsWith('_' + x.id) || base.includes('(' + x.id + ')') || base.includes(x.id));
-      if(!d) continue;
-      await idbPut('stem_' + d.id, f); await this._initStem(d.id, f); n++; got.push(d.id);
-    }
-    if(!n){ this._notice('No stems found in those files — pick drums.wav, bass.wav, other.wav, vocals*.wav from the prep folder.'); return; }
-    this.setState(st => ({ dockNotes: (st.dockNotes || []).filter(x => x.kind !== 'stemfail') }));
-    const had = !!(this.state.project.stemView || {}).shown;
-    await this._setStemNames(Object.keys(this._stems || {}));
-    // stems you pick by hand go straight into view, also when you pick them one at a time
-    if(had) this._setStemView(v => ({ ...v, lanes: [...new Set([...v.lanes, ...got])] }));
-    this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
-  }
-  _stemView(){ const v = this.state.project.stemView || {}; return { lanes: (v.lanes || []).filter(id => this._stems && this._stems[id]), off: v.off || {}, solo: v.solo || null }; }
-  _setStemView(fn){ this.updateProject(p => { const v = { lanes: [], off: {}, solo: null, ...(p.stemView || {}) }; return { ...p, stemView: fn(v) }; }, () => this._measure()); }
-  // who is audible: master + the stems in view; solo wins; a lane's speaker can switch it off
-  _mix(){ const v = this._stemView(), r = {}; ['master', ...v.lanes].forEach(id => { r[id] = v.solo ? v.solo === id : !v.off[id]; }); return r; }
-  _syncStems(){
-    const st = this._stems; if(!st) return;
-    let playing = false, t = 0, rate = 1;
-    if(this._ws && this._wsCtx){ playing = true; t = this._wsTime(); rate = this._ws.rate || 1; }
-    else if(this.audio && !this.audio.paused){ playing = true; t = this.audio.currentTime; rate = this.audio.playbackRate || 1; }
-    const mix = this._mix(), vol = this.state.volume == null ? 1 : this.state.volume, mute = !!this.state.muted;
-    for(const id in st){
-      const a = st[id].audio; if(!a) continue;
-      if(!(playing && mix[id])){ if(!a.paused) a.pause(); continue; }
-      if(a.volume !== vol) a.volume = vol; if(a.muted !== mute) a.muted = mute;
-      if(a.playbackRate !== rate) a.playbackRate = rate;
-      if(Math.abs(a.currentTime - t) > 0.06) a.currentTime = t;
-      if(a.paused) a.play().catch(() => {});
-    }
-    if(this.audio){ const mu = mute || !mix.master; if(this.audio.muted !== mu) this.audio.muted = mu; }
-    if(this._ws && this._ws.gain){ const g = (mute || !mix.master) ? 0 : vol; if(this._ws.gain.gain.value !== g) this._ws.gain.gain.value = g; }
-  }
-  onStemChip = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => v.lanes.includes(id) ? { ...v, lanes: v.lanes.filter(x => x !== id), solo: v.solo === id ? null : v.solo } : { ...v, lanes: [...v.lanes, id] }); }
-  onLaneClose = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, lanes: v.lanes.filter(x => x !== id), solo: v.solo === id ? null : v.solo })); }
-  onLaneSpeaker = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, off: { ...v.off, [id]: !v.off[id] } })); }
-  onLaneSolo = (e) => { const id = e.currentTarget.dataset.id; this._setStemView(v => ({ ...v, solo: v.solo === id ? null : id })); }
+  _vocalId(){ const p = this.state.project; return p.vocalId || VOCAL_IDS.find(k => (p.stemNames || []).includes(k)) || null; }   // stemNames: projects from before 2026-12-29
+  _setVocal(id, blob){ if(this._vocal) URL.revokeObjectURL(this._vocal.url); this._vocal = { id, url: URL.createObjectURL(blob) }; if(this.state.wordEdit != null) this.forceUpdate(); }
+  async _restoreVocal(){ const id = this._vocalId(); if(!id || this._vocal) return; try { const b = await idbGet('stem_' + id); if(b) this._setVocal(id, b); } catch(err){} }
   // ---------- Lyric Transcription page (2nd page of the lyric sheet) ----------
   // Words laid out under the sheet's section headers, line by line (word counts of each
   // sung line, in order). Shaky words are red. Clicking a word opens the timing popup.
   _txRows(){
     const al = this._alignment, peek = this._txPeek(), words = (peek ? al.fresh : al && al.words) || [];
     const blocks = this.parseLyrics(this.state.project.meta.lyrics || ''), rows = [];
-    const sel = this.state.wordEdit != null ? this.state.wordEdit : -1;
+    const sel = this.state.wordEdit != null ? this.state.wordEdit : -1, byHand = !peek && this._handOn();
     const chip = (w, i) => { const shaky = w.conf != null && w.conf < SHAKY_CONF && !w.approved;
       if(w.extra) return { i: peek ? -1 : i, word: w.word, t: fmtClock(w.start), title: 'Sung, but not on your lyric sheet \u00b7 ' + fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end),
         style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : '#FFB020'};background:rgba(255,176,32,.14);color:#FFD27A;font-size:13.5px;font-weight:700;line-height:1.2;` };
+      if(w.todo) return { i, word: w.word, t: 'not set', title: 'Click the waveform where this word starts', style: 'cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px dashed #FFFFFF;background:rgba(183,125,255,.24);color:var(--txt);font-size:13.5px;font-weight:700;line-height:1.2;' };
       return { i: peek ? -1 : i, word: w.word, t: fmtClock(w.start), title: fmtClock(w.start) + ' \u2192 ' + fmtClock(w.end) + (w.conf != null ? ' \u00b7 confidence ' + Math.round(w.conf * 100) + '%' : '') + (w.approved ? ' \u00b7 approved' : ''),
         style: `cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px solid ${i === sel ? '#FFFFFF' : shaky ? '#FF3366' : w.approved ? 'rgba(61,255,176,.55)' : 'var(--line)'};background:${shaky ? 'rgba(255,51,102,.21)' : i === sel ? 'rgba(255,255,255,.10)' : 'var(--panel2)'};color:${shaky ? '#FF6B8B' : w.approved ? '#8FFFD4' : 'var(--txt)'};font-size:13.5px;font-weight:${shaky ? 800 : 600};line-height:1.2;` }; };
     // sung words that aren't on the sheet get a row of their own, with ＋ Add and ✕
     const extra = (k) => { let e = k; while(e < words.length && words[e].extra && (e === k || words[e].start - words[e-1].end <= 1)) e++; rows.push({ isHead: false, head: '', isExtra: !peek, xi: k, words: words.slice(k, e).map((w, j) => chip(w, k + j)) }); return e; };
-    const M = !words.length ? null : peek ? (({ blocks: b, tokens }) => ({ blocks: b, tokens, ...this._pairSheet(tokens, words) }))(this._lyricMatch()) : this._lyricMatch(), hits = M ? M.real.filter(Boolean).length : 0;
-    if(M && hits >= Math.min(M.tokens.length, words.length) * 0.5){
+    const M = !words.length && !byHand ? null : peek ? (({ blocks: b, tokens }) => ({ blocks: b, tokens, ...this._pairSheet(tokens, words) }))(this._lyricMatch()) : this._lyricMatch(), hits = M ? M.real.filter(Boolean).length : 0;
+    if(M && (byHand || hits >= Math.min(M.tokens.length, words.length) * 0.5)){
       // every sheet line with ITS words; a word the timing doesn't have shows dashed
-      const none = (t) => ({ i: -1, word: t, t: 'no time', title: 'On the lyric sheet, but the word timing has no time for it', style: 'cursor:default;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px dashed #8E8296;background:transparent;color:#8E8296;font-size:13.5px;font-weight:600;line-height:1.2;' });
+      const none = byHand ? (t, k) => ({ i: -1, k, word: t, t: 'not set', title: 'Click to set this word on the waveform', style: 'cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px dashed #B77DFF;background:transparent;color:var(--soft);font-size:13.5px;font-weight:600;line-height:1.2;' }) : (t) => ({ i: -1, word: t, t: 'no time', title: 'On the lyric sheet, but the word timing has no time for it', style: 'cursor:default;display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0 3px 6px 0;padding:3px 7px;border-radius:6px;border:1px dashed #8E8296;background:transparent;color:#8E8296;font-size:13.5px;font-weight:600;line-height:1.2;' });
       let k = 0, t = 0;
       blocks.forEach((b, blk) => {
         rows.push({ isHead: true, head: b.label || b.type || 'Section', words: [] });
         b.lines.forEach((l, line) => { let ws = [];
           for(; t < M.tokens.length && M.tokens[t].blk === blk && M.tokens[t].line === line; t++){
-            if(M.at[t] < 0){ ws.push(none(M.tokens[t].text)); continue; }
+            if(M.at[t] < 0){ ws.push(none(M.tokens[t].text, t)); continue; }
             while(k < M.at[t]){
               if(words[k].extra){ if(ws.length) rows.push({ isHead: false, head: '', words: ws }); ws = []; k = extra(k); }
               else { ws.push(chip(words[k], k)); k++; }
@@ -9575,7 +9527,9 @@ this.setState({ stemsBarOff: false });
   onTxPeek = () => this.setState({ txPeek: !this._txPeek(), wordEdit: null });
   // where the times on the page come from
   _txSource(){
-    const al = this._alignment, ws = ((al && al.words) || []).filter(w => !w.extra), m = (al && al.meta) || {}; if(!ws.length) return '';
+    const al = this._alignment, ws = ((al && al.words) || []).filter(w => !w.extra), m = (al && al.meta) || {};
+    if(this._handOn()) return 'Your own timing, set by hand.' + (al.other ? ' The auto word times are kept separately.' : '');
+    if(!ws.length) return '';
     const mine = ws.filter(w => w.approved || w.edited).length, model = String(m.model || '').replace(/^whisper-/, '');
     const run = 'Whisper' + (model && model !== 'unknown' ? ' ' + model : '') + (m.ran_at ? ', run ' + new Date(m.ran_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
     if(this._txPeek()) return 'Showing the new Whisper times (' + run + '). Yours are safe.';
@@ -9613,15 +9567,22 @@ this.setState({ stemsBarOff: false });
     this._alignment.words = this._alignment.words.filter(w => !run.includes(w));
     this._storeAlignment(this._alignment); this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wordEdit: null }));
   }
-  onLyrPage = (e) => { const n = Number(e.currentTarget.dataset.p) || 0; this.setState({ lyrPage: n, wordEdit: null, ...(n === 1 ? { flashTxPage: false } : {}) }); }
-  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i); if(!(i >= 0)) return; this._wtDraft = null; this.setState({ wordEdit: this.state.wordEdit === i ? null : i, wordTimeNote: '' }); }
+  onLyrPage = (e) => { const n = Number(e.currentTarget.dataset.p) || 0; this.setState({ lyrPage: n, wordEdit: null, ...(n === 1 ? { flashTxPage: false } : {}) }); if(n === 1 && this._handOn()) this._handReady(); }
+  onWordPick = (e) => { const i = Number(e.currentTarget.dataset.i), k = e.currentTarget.dataset.k;
+    if(this._handOn()){ if(i >= 0 && i === this.state.wordEdit) this.onWordClose(); else this._handPick(k !== '' && k != null ? Number(k) : this._handTok(i)); return; }
+    if(!(i >= 0)) return; this._wtDraft = null; this.setState({ wordEdit: this.state.wordEdit === i ? null : i, wordTimeNote: '' }); }
   onWordClose = () => this.setState({ wordEdit: null });
   // ✓ Approve works on every word, red or not (Denae 2026-12-17): the timing is right as it
   // is. The popup then moves to the next word that isn't approved yet. Click again to un-approve.
   onWordApprove = () => {
     const i = this.state.wordEdit, w = this._alignment && this._alignment.words; if(i == null || !w || !w[i]) return;
-    if(w[i].approved){ w[i].approved = false; this._storeAlignment(this._alignment); this.setState({ wordTick: (this.state.wordTick || 0) + 1 }); return; }
-    w[i].approved = true; this._storeAlignment(this._alignment);
+    if(w[i].approved && !this._handOn()){ w[i].approved = false; this._storeAlignment(this._alignment); this.setState({ wordTick: (this.state.wordTick || 0) + 1 }); return; }
+    w[i].approved = true; delete w[i].todo; delete w[i].seed; this._storeAlignment(this._alignment);
+    if(this._handOn()){   // on to the next word on the sheet that isn't set yet
+      const M = this._lyricMatch(); let k = this._handTok(i) + 1; while(k < M.tokens.length && M.at[k] >= 0 && M.ws[M.at[k]].approved) k++;
+      if(k < M.tokens.length) this._handPick(k); else this.setState(st => ({ wordEdit: null, wordTick: (st.wordTick || 0) + 1 }));
+      return;
+    }
     let nx = i + 1; while(nx < w.length && w[nx].approved) nx++;
     this.setState({ wordTimeNote: "", wordEdit: nx < w.length ? nx : null, wordTick: (this.state.wordTick || 0) + 1 });
   }
@@ -9645,6 +9606,7 @@ this.setState({ stemsBarOff: false });
     t = round3(t); let note = '';
     if(!x.est) x.est = [x.start, x.end];   // the transcription's own estimate, for ⊞ Auto frame
     if(f === 'start'){
+      if(prev && prev.guess && t <= prev.end && t > prev.start + 0.05) prev.end = round3(t - GAP);   // its end was only a guess
       const lo = prev ? round3(prev.end + GAP) : 0, hi = round3(x.end - MIN);
       if(t < lo){ t = lo; note = prev ? 'Start held at ' + fmtClock(lo) + ' — \u201c' + prev.word + '\u201d ends there (shorten it first to go earlier).' : 'Start held at 00:00:000.'; }
       if(t > hi){ t = hi; note = 'Start held 10 ms before the end.'; }
@@ -9655,9 +9617,9 @@ this.setState({ stemsBarOff: false });
       if(t > hi){ t = round3(hi); note = next ? 'End held at ' + fmtClock(t) + ' — \u201c' + next.word + '\u201d starts there (shorten it first to go later).' : 'End held at the end of the song.'; }
       if(t < lo){ t = lo; note = 'End held 10 ms after the start.'; }
       if(t === x.end) return note;
-      x.end = t;
+      x.end = t; delete x.guess;
     }
-    x.edited = true; x.approved = true;
+    x.edited = true; x.approved = true; delete x.todo; delete x.seed;
     this._timeline = new LyricsTimeline(this._alignment);
     return note;
   }
@@ -9666,11 +9628,12 @@ this.setState({ stemsBarOff: false });
   _shiftWord(i, d){
     const ws = this._alignment && this._alignment.words; if(!ws || !ws[i] || !isFinite(d)) return '';
     const x = ws[i], prev = ws[i-1], next = ws[i+1], GAP = 0.001, want = d; let note = '';
+    if(d < 0 && prev && prev.guess && x.start + d <= prev.end && x.start + d > prev.start + 0.05) prev.end = round3(x.start + d - GAP);
     if(d < 0){ let lim = -x.start; if(prev) lim = Math.max(lim, Math.min(0, prev.end + GAP - x.start)); d = Math.max(d, lim); if(d > want + 0.0005) note = prev ? 'Held here \u2014 \u201c' + prev.word + '\u201d ends at ' + fmtClock(prev.end) + ' (shorten it first to go earlier).' : 'Held at the start of the song.'; }
     if(d > 0){ const dur = this.state.project.duration || Infinity; let lim = Math.max(0, dur - x.end); if(next) lim = Math.min(lim, Math.max(0, next.start - GAP - x.end)); d = Math.min(d, lim); if(d < want - 0.0005) note = next ? 'Held here \u2014 \u201c' + next.word + '\u201d starts at ' + fmtClock(next.start) + ' (move its start first to go later).' : 'Held at the end of the song.'; }
     if(Math.abs(d) < 0.0005) return note;
     if(!x.est) x.est = [x.start, x.end];
-    x.start = round3(x.start + d); x.end = round3(x.end + d); x.edited = true; x.approved = true;
+    x.start = round3(x.start + d); x.end = round3(x.end + d); x.edited = true; x.approved = true; delete x.todo; delete x.seed;
     this._timeline = new LyricsTimeline(this._alignment);
     return note;
   }
@@ -9693,6 +9656,132 @@ this.setState({ stemsBarOff: false });
     this._nudgeUp = up; window.addEventListener('pointerup', up, { once: true }); window.addEventListener('pointercancel', up, { once: true });
   }
   _nudgeStop(){ if(this._nudgeTimer){ clearInterval(this._nudgeTimer); this._nudgeTimer = null; } if(this._nudgeUp){ window.removeEventListener('pointerup', this._nudgeUp); window.removeEventListener('pointercancel', this._nudgeUp); this._nudgeUp = null; } }
+  // ---------- ✎ Hand word timing (Denae, 2026-12-29) ----------
+  // Every word of the lyric sheet as a block, set on the waveform one by one, no prep needed. Its
+  // own set of times (meta.mode 'hand'); the auto times wait in alignment.other and ⇄ swaps them.
+  // Only words that are SET are in alignment.words. tk = the word's number on the sheet, sheet =
+  // that sheet's words. todo = the word being set (dropped if you leave it), seed = placed from a
+  // section's start and not touched yet, guess = its end is only assumed, so a neighbour may trim it.
+  _handOn(){ return isHandTiming(this._alignment); }
+  _ownSong(al){ const n = this.state.project.audioName; return !al.song || !n || al.song === n; }
+  _oneSet(al){ const { other, ...r } = al; return r; }
+  _handTok(i){ return this._lyricMatch().at.indexOf(i); }
+  _handTouch(){ this._alignVer = (this._alignVer || 0) + 1; this._timeline = new LyricsTimeline(this._alignment); }
+  _handDrop(){ const al = this._alignment; if(!al || !al.words.some(w => w.todo)) return; al.words = al.words.filter(w => !w.todo); this._handTouch(); }
+  // left without setting it: the word goes back to "not set"
+  _handTidy(){ if(this._handOn() && (this.state.wordEdit == null || !this.state.showLyricsModal || this.state.lyrPage !== 1) && this._alignment.words.some(w => w.todo)){ this._handDrop(); this.setState(st => ({ wordTick: (st.wordTick || 0) + 1 })); } }
+  // renumber the words to the sheet as it reads now; a word taken off the sheet goes
+  _handCommit(){
+    const al = this._alignment, M = this._lyricMatch(); if(!M.tokens.length) return;
+    const ws = []; M.at.forEach((i, k) => { if(i >= 0){ const w = M.ws[i]; w.tk = k; w.word = M.tokens[k].text; ws.push(w); } });
+    al.words = ws; al.sheet = M.tokens.map(t => t.text); this._handTouch();
+  }
+  // where a lyric block is known to start: its micro section, else its section mark
+  _handStart(blk){
+    const g = this._pinBlocks(this.state.project.lyricGroups || []).filter(x => x.blk === blk && !x.extraOf)[0], t = g ? g.start : this._markAt(blk);
+    return t != null && t < (this.state.project.duration || Infinity) - 0.05 ? round3(t) : null;
+  }
+  _handRoom(k){
+    const M = this._lyricMatch(); let a = k - 1, b = k + 1; while(a >= 0 && M.at[a] < 0) a--; while(b < M.tokens.length && M.at[b] < 0) b++;
+    const prev = a >= 0 ? M.ws[M.at[a]] : null, next = b < M.tokens.length ? M.ws[M.at[b]] : null;
+    return { M, prev, next, prevBlk: a >= 0 ? M.tokens[a].blk : -1, lo: prev ? round3(prev.end + 0.001) : 0, hi: next ? round3(next.start - 0.001) : this.state.project.duration || Infinity };
+  }
+  _handPut(k, start, end, more){
+    const { M, prev } = this._handRoom(k), w = { word: M.tokens[k].text, start: round3(start), end: round3(end), conf: null, tk: k, guess: true, ...more }, ws = this._alignment.words;
+    ws.splice(prev ? ws.indexOf(prev) + 1 : 0, 0, w); this._handTouch(); return ws.indexOf(w);
+  }
+  // renumber, then put the first word of every timed section on that section's start
+  _handReady(){
+    this._handDrop(); this._handCommit(); const al = this._alignment;
+    al.words = al.words.filter(w => !w.seed); this._handTouch();
+    const T = this._lyricMatch().tokens;
+    T.forEach((t, k) => {
+      if((k && T[k-1].blk === t.blk) || this._lyricMatch().at[k] >= 0) return;
+      const s = this._handStart(t.blk); if(s == null) return;
+      const r = this._handRoom(k);
+      if(r.prev && r.prev.guess && r.prev.end >= s && s > r.prev.start + 0.05){ r.prev.end = round3(s - 0.001); r.lo = s; }
+      if(s >= r.lo && r.hi - s > 0.05) this._handPut(k, s, Math.min(s + HAND_LEN, r.hi), { seed: true });
+    });
+    this._storeAlignment(al);
+  }
+  _handPick(k){
+    this._handDrop(); this._wtDraft = null;
+    const M = this._lyricMatch(); if(!(k >= 0 && k < M.tokens.length)) return;
+    let i = M.at[k];
+    if(i < 0){
+      let r = this._handRoom(k); const T = M.tokens, first = !k || T[k-1].blk !== T[k].blk, s = first ? this._handStart(T[k].blk) : null, now = this.audio ? this.audio.currentTime : 0;
+      if(r.hi - r.lo < 0.03 && r.prev && r.prev.guess && r.prev.end - r.prev.start > 0.1){ r.prev.end = round3((r.prev.start + r.prev.end) / 2); r = this._handRoom(k); }
+      if(r.hi - r.lo < 0.03){ this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wordEdit: null })); this._notice('No room for \u201c' + T[k].text + '\u201d' + (r.prev ? ' after \u201c' + r.prev.word + '\u201d' : '') + (r.next ? ' and before \u201c' + r.next.word + '\u201d' : '') + '. Shorten or move one of them first.'); return; }
+      // right after the word before it; a section with no known start opens at the playhead
+      const t = s != null && s >= r.lo && s < r.hi - 0.03 ? s : r.prevBlk !== T[k].blk && now > r.lo && now < r.hi - 0.03 ? now : r.lo;
+      i = this._handPut(k, t, Math.min(t + HAND_LEN, r.hi), { todo: true });
+    }
+    this.setState(st => ({ wordEdit: i, wordTimeNote: '', wordTick: (st.wordTick || 0) + 1 }));
+  }
+  // the word goes where you clicked (b == null) or over the stretch you dragged
+  _handSet(i, a, b){
+    const ws = this._alignment.words, x = ws[i], prev = ws[i-1], next = ws[i+1], len = x.guess ? HAND_LEN : x.end - x.start;
+    if(prev && prev.guess && a <= prev.end && a > prev.start + 0.05) prev.end = round3(a - 0.001);
+    const lo = prev ? round3(prev.end + 0.001) : 0, hi = next ? round3(next.start - 0.001) : this.state.project.duration || Infinity, s = Math.max(lo, Math.min(hi - 0.02, a));
+    x.start = round3(s); x.end = round3(Math.max(s + 0.01, Math.min(hi, b == null ? s + len : b)));
+    if(b != null) delete x.guess;
+    x.edited = true; x.approved = true; delete x.todo; delete x.seed; this._handTouch();
+    return a < lo - 0.0005 ? 'Held here: \u201c' + prev.word + '\u201d ends at ' + fmtClock(prev.end) + '.' : a > hi - 0.02 && next ? 'Held here: \u201c' + next.word + '\u201d starts at ' + fmtClock(next.start) + '.' : '';
+  }
+  onWfBoxDown = (e) => {
+    const x = this._wfWord(), box = document.querySelector('[data-wfbox]'), f = this._wf;
+    if(!x || !box || !f || !this._handOn() || e.button || e.target.closest('[data-wf],[data-i]')) return;
+    e.preventDefault(); if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    this._wfStop();
+    const i = this.state.wordEdit, r = box.getBoundingClientRect(), x0 = e.clientX, at = (ev) => f.v0 + Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * (f.v1 - f.v0), t0 = at(e), prev = this._alignment.words[i-1], pe = prev && prev.end;
+    let note = ''; this._wfDrag = true;
+    const put = (ev) => {
+      if(prev) prev.end = pe;
+      const t = at(ev), drag = Math.abs(ev.clientX - x0) > 4;
+      note = this._handSet(i, drag ? Math.min(t0, t) : t0, drag ? Math.max(t0, t) : null);
+      ['start', 'end'].forEach(k => { const el = document.querySelector('input[data-wtime="' + k + '"]'); if(el) el.value = fmtClock(x[k]); });
+      this._wfPaint();
+    };
+    const up = () => {
+      ['pointermove', 'pointerup', 'pointercancel'].forEach((n, k) => window.removeEventListener(n, k ? up : put)); this._wfDrag = false;
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', eat, true), 0);
+      this._storeAlignment(this._alignment);
+      this.setState(st => ({ wordTick: (st.wordTick || 0) + 1, wordTimeNote: note }));
+    };
+    put(e); window.addEventListener('pointermove', put); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  }
+  // look earlier / later in the song without moving the word
+  onWfPan = (e) => {
+    const f = this._wf, dur = this.state.project.duration || Infinity; if(!f || !f.hand) return;
+    this._wfStop(true); const L = f.v1 - f.v0, v0 = Math.max(0, Math.min(dur - L, f.v0 + (Number(e.currentTarget.dataset.d) || 1) * L * 0.6));
+    f.v0 = v0; f.v1 = v0 + L; f.pan = true; this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 }));
+  }
+  onWordClear = () => {
+    const i = this.state.wordEdit, al = this._alignment; if(i == null || !this._handOn() || !al.words[i]) return;
+    al.words = al.words.filter((w, j) => j !== i); this._storeAlignment(al);
+    this.setState(st => ({ wordEdit: null, wordTick: (st.wordTick || 0) + 1 }));
+  }
+  onOpenTx = () => { this._txCloseOk = false; if(this._handOn()) this._handReady(); this.setState({ showLyricsModal: true, lyrPage: 1, wordEdit: null, flashTxPage: false, dockNotes: (this.state.dockNotes || []).filter(n => n.kind !== 'autowords') }); }
+  onHandTiming = async () => {
+    const p = this.state.project;
+    if(!p.duration){ this._notice('Upload the song first, so there is a waveform to set the words on.'); return; }
+    if(!this._lyricMatch().tokens.length){ this._notice('Paste your lyrics first: every word on the lyric sheet becomes a block you can set.'); return; }
+    const cur = this._alignment;
+    if(!this._handOn() || !this._ownSong(cur)){
+      if(cur && isHandTiming(cur.other) && this._ownSong(cur.other)) await this._swapTiming();
+      else {
+        if(cur && (cur.words || []).length && !this._handOn() && !await this._ask('Start timing the words by hand?\n\nYou begin with every word not set. The word times you have now are kept: \u21c4 on the page switches back to them.')) return;
+        const base = cur && !this._handOn() ? this._oneSet(cur) : null;
+        await this._storeAlignment({ ...(base ? { stems: base.stems, stem_urls: base.stem_urls, out_dir: base.out_dir, grid: base.grid } : {}), song: p.audioName || '', meta: { mode: 'hand', model: 'by hand', tool: 'shotcaller' }, words: [], sheet: this._lyricMatch().tokens.map(t => t.text), ...(base && base.words.length ? { other: base } : {}) });
+      }
+    }
+    this.onOpenTx();
+  }
+  async _swapTiming(){
+    this._handDrop(); const a = this._alignment, b = a && a.other; if(!b) return;
+    await this._storeAlignment({ ...b, stems: b.stems || a.stems, grid: b.grid || a.grid, other: this._oneSet(a) });
+  }
+  onTxSwap = async () => { this._wfStop(true); this.setState({ wordEdit: null, txPeek: false, wfPlaying: null }); await this._swapTiming(); if(this._handOn()) this._handReady(); this.setState(st => ({ wordTick: (st.wordTick || 0) + 1 })); }
   // ---------- Word frame editor (Denae, 2026-12-23) ----------
   // Like ⊞ Frame in the video editor: the words are the "picture", the timeline under them is
   // zoomed to the words shown (1 / 3 / 5 / 7 around the picked one) plus at least 200 ms
@@ -9701,10 +9790,12 @@ this.setState({ stemsBarOff: false });
   // Positions are painted here, not through the template, so a drag never re-renders the
   // page. this._wf = { x: the picked word, lo, hi: words shown, n, v0, v1: view in seconds }.
   _wfWord(){ const i = this.state.wordEdit, ws = this._alignment && this._alignment.words; return (this.state.showLyricsModal && this.state.lyrPage === 1 && i != null && ws && ws[i]) || null; }
-  _wfCount(){ if(this._wfCountV == null){ let v = 0; try { v = Number(localStorage.getItem('sc_word_count')); } catch(err){} this._wfCountV = WF_COUNTS.includes(v) ? v : 3; } return this._wfCountV; }
+  // hand timing: the same buttons choose how many SECONDS of the song are in view
+  _wfCount(){ const h = this._handOn(), key = h ? '_wfSecsV' : '_wfCountV'; if(this[key] == null){ let v = 0; try { v = Number(localStorage.getItem(h ? 'sc_hand_secs' : 'sc_word_count')); } catch(err){} this[key] = WF_COUNTS.includes(v) ? v : 3; } return this[key]; }
   _wfFit(){
     const x = this._wfWord(); if(!x) return;
     const ws = this._alignment.words, i = this.state.wordEdit, n = this._wfCount(), h = n >> 1, dur = this.state.project.duration || Infinity;
+    if(this._handOn()){ const v1 = Math.min(dur, Math.max(0, x.start - n * 0.2) + n); this._wf = { x, lo: i, hi: i, n, ws, v0: Math.max(0, v1 - n), v1, hand: true }; return; }
     // a rest of 2 s or more ends the group, so the words never shrink to slivers
     let lo = i, hi = i;
     while(lo > 0 && i - lo < h && ws[lo].start - ws[lo - 1].end < 2) lo--;
@@ -9717,7 +9808,11 @@ this.setState({ stemsBarOff: false });
     const x = this._wfWord(); if(!x) return;
     const f = this._wf, i = this.state.wordEdit, dur = this.state.project.duration || Infinity;
     if(this._wfDrag && f) return;
-    if(!f || f.ws !== this._alignment.words || f.n !== this._wfCount() || i < f.lo || i > f.hi
+    if(this._handOn()){   // stays put while the word fits, so the next word is set in the same picture
+      if(!f || !f.hand || f.n !== this._wfCount() || (f.x !== x ? x.start < f.v0 || x.end > f.v0 + f.n * 0.75 && f.v1 < dur || x.end > f.v1 : !f.pan && (x.start < f.v0 || x.end > f.v1))) this._wfFit(); else f.x = x;
+      return;
+    }
+    if(!f || f.hand || f.ws !== this._alignment.words || f.n !== this._wfCount() || i < f.lo || i > f.hi
       || (f.v0 > 0 && x.start - f.v0 < 0.2) || (f.v1 < dur && f.v1 - x.end < 0.2)) this._wfFit();
     else f.x = x;
   }
@@ -9732,6 +9827,8 @@ this.setState({ stemsBarOff: false });
     fr.style.left = pct(x.start) + '%'; fr.style.width = Math.max(0, pct(x.end) - pct(x.start)) + '%';
     q('[data-wf="l"]').style.left = pct(x.start) + '%'; q('[data-wf="r"]').style.left = pct(x.end) + '%';
     const lab = q('[data-wflab]'); lab.textContent = Math.round((x.end - x.start) * 1000) + ' ms'; lab.style.left = (pct(x.start) + pct(x.end)) / 2 + '%';
+    { const off = x.end < f.v0 || x.start > f.v1 ? 'none' : ''; [fr, q('[data-wf="l"]'), q('[data-wf="r"]'), lab].forEach(el => { const d = off || (el.dataset.wf === 'l' || el.dataset.wf === 'r' ? 'flex' : 'block'); if(el.style.display !== d) el.style.display = d; }); }
+    box.style.cursor = f.hand ? 'crosshair' : '';
     // every other word in view, as a block with its own start and stop
     const hold = q('[data-wfwords]'), show = this._alignment.words.map((w, i) => ({ w, i })).filter(o => o.w !== x && o.w.end > f.v0 && o.w.start < f.v1);
     while(hold.children.length > show.length) hold.lastChild.remove();
@@ -9750,8 +9847,10 @@ this.setState({ stemsBarOff: false });
     const ws = (this._alignment && this._alignment.words) || [];
     document.querySelectorAll('[data-wfw]').forEach(el => { const w = ws[+el.dataset.wfw], on = t != null && w && t >= w.start && t < w.end, v = on ? '0 0 18px #3DFFB0, 0 0 4px #3DFFB0' : ''; if(el._lit !== v){ el._lit = v; el.style.textShadow = v; } });
   }
-  onWfWord = (e) => { const el = e.target.closest && e.target.closest('[data-i],[data-wfw]'); if(!el) return; const i = Number(el.dataset.i != null ? el.dataset.i : el.dataset.wfw); if(i === this.state.wordEdit) return; this._wtDraft = null; this.setState({ wordEdit: i, wordTimeNote: '' }); }
-  onWfCount = (e) => { this._wfCountV = Number(e.currentTarget.dataset.v) || 3; try { localStorage.setItem('sc_word_count', String(this._wfCountV)); } catch(err){} this._wfStop(true); this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 })); }
+  onWfWord = (e) => { const el = e.target.closest && e.target.closest('[data-i],[data-wfw]'); if(!el) return; const i = Number(el.dataset.i != null ? el.dataset.i : el.dataset.wfw);
+    if(this._handOn()){ this._handPick(el.dataset.i == null ? Number(el.dataset.k) : this._handTok(i)); return; }
+    if(i === this.state.wordEdit) return; this._wtDraft = null; this.setState({ wordEdit: i, wordTimeNote: '' }); }
+  onWfCount = (e) => { const h = this._handOn(), v = this[h ? '_wfSecsV' : '_wfCountV'] = Number(e.currentTarget.dataset.v) || 3; try { localStorage.setItem(h ? 'sc_hand_secs' : 'sc_word_count', String(v)); } catch(err){} this._wfStop(true); this.setState(st => ({ wfPlaying: null, wordTick: (st.wordTick || 0) + 1 })); }
   _wfDraw(cv){
     if(!cv || !this._wf) return;
     const f = this._wf, r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = Math.round(r.width), H = Math.round(r.height); if(!W || !H) return;
@@ -9766,19 +9865,18 @@ this.setState({ stemsBarOff: false });
     for(let i = 0; i < W; i++){ let m = 0; const b = Math.min(src.n, Math.ceil(a0 + (i + 1) * per)); for(let j = Math.max(0, Math.floor(a0 + i * per)); j < b; j++){ const v = Math.abs(src.at(j)); if(v > m) m = v; } pk[i] = m; if(m > mx) mx = m; }
     for(let i = 0; i < W; i++){ const t = f.v0 + (i + 0.5) / W * L, h = Math.max(0.5, pk[i] / mx * amp); g.fillStyle = t >= f.x.start && t <= f.x.end ? '#D9BDFF' : 'rgba(183,125,255,.38)'; g.fillRect(i, mid - h, 1, h * 2); }
   }
-  // What the editor draws and plays: the cleanest vocal stem when there is one (word edges
+  // What the editor draws and plays: the separated vocal when there is one (word edges
   // are hard to see or hear in a full mix), or the song. Decoded once, kept as mono.
-  _wfStemId(){ return ['vocals_dry', 'vocals_lead', 'vocals'].find(id => this._stems && this._stems[id]) || null; }
   async _wfSource(){
-    const id = this.state.wfSrc === 'song' ? null : this._wfStemId();
+    const st = this.state.wfSrc === 'song' ? null : this._vocal;
     const wrap = (key, buf) => { const c = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, k) => buf.getChannelData(k)); return { key, buf, sr: buf.sampleRate, n: buf.length, at: c.length > 1 ? (j) => (c[0][j] + c[1][j]) / 2 : (j) => c[0][j] }; };
     let src = null;
-    if(id){
-      const st = this._stems[id], have = this._wfStem;
+    if(st){
+      const have = this._wfStem;
       if(!have || have.key !== st.url){
         if(this._wfLoading !== st.url){
           this._wfLoading = st.url;
-          this._wfLoad = (async () => { const ctx = this._stemCtx || (this._stemCtx = new (window.AudioContext || window.webkitAudioContext)()); const b = await ctx.decodeAudioData(await (await fetch(st.url)).arrayBuffer()); this._wfStem = wrap(st.url, b); })().catch(err => { console.warn('vocal stem would not decode, using the song', err); this._wfStem = { key: st.url, bad: true }; });
+          this._wfLoad = (async () => { const ctx = this._stemCtx || (this._stemCtx = new (window.AudioContext || window.webkitAudioContext)()); const b = await ctx.decodeAudioData(await (await fetch(st.url)).arrayBuffer()); this._wfStem = wrap(st.url, b); })().catch(err => { console.warn('vocal would not decode, using the song', err); this._wfStem = { key: st.url, bad: true }; });
         }
         await this._wfLoad;
       }
@@ -9790,7 +9888,7 @@ this.setState({ stemsBarOff: false });
       if(buf) src = this._wfSong && this._wfSong.buf === buf ? this._wfSong : (this._wfSong = wrap('song', buf));
     }
     // a slower load must not overwrite a source picked meanwhile
-    if(id !== (this.state.wfSrc === 'song' ? null : this._wfStemId())) return this._wfSource();
+    if(st !== (this.state.wfSrc === 'song' ? null : this._vocal)) return this._wfSource();
     if(src !== this._wfSrcNow){ this._wfSrcNow = src; const cv = document.querySelector('[data-wfbox] canvas'); if(cv) this._wfDraw(cv); }
     return src;
   }
@@ -9880,6 +9978,7 @@ this.setState({ stemsBarOff: false });
   }
   onWordStep = (e) => {
     const i = this.state.wordEdit, ws = (this._alignment && this._alignment.words) || [], n = i + (Number(e.currentTarget.dataset.d) || 1);
+    if(i != null && this._handOn()){ this._handPick(this._handTok(i) + (Number(e.currentTarget.dataset.d) || 1)); return; }
     if(i == null || !ws[n]) return;
     this._wtDraft = null; this.setState({ wordEdit: n, wordTimeNote: '' });
   }
@@ -9887,8 +9986,14 @@ this.setState({ stemsBarOff: false });
     if(!w || !this._wfWord()) return { wfWords: [], wfCounts: [], wordPrev: '', wordNext: '' };
     this._wfKeepRoom();
     const f = this._wf, k = f.hi - f.lo + 1, size = k > 5 ? 24 : k > 3 ? 28 : k > 1 ? 36 : 44, seg = (on) => 'cursor:pointer;border:none;padding:5px 9px;font-size:11px;font-weight:800;font-family:\'JetBrains Mono\',monospace;' + (on ? 'background:#B77DFF;color:#130F17;' : 'background:var(--panel2);color:var(--soft);');
+    const look = (on, set) => 'cursor:pointer;padding:0 2px;border-bottom:3px solid ' + (on ? '#B77DFF' : 'transparent') + ';font-size:28px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:' + (on ? '#FFFFFF' : set ? '#8FFFD4' : '#8E8296') + ';';
+    if(this._handOn()){   // the words around it on the SHEET, set or not
+      const M = this._lyricMatch(), k = this._handTok(i), T = M.tokens, out = [];
+      for(let j = Math.max(0, k - 2); j <= Math.min(T.length - 1, k + 2); j++) if(T[j].blk === (T[k] || {}).blk) out.push({ i: M.at[j], k: j, word: T[j].text, title: j === k ? 'The word you are setting' : 'Work on this word', style: look(j === k, M.at[j] >= 0) });
+      return { wfWords: out, wfCounts: WF_COUNTS.map(v => ({ v, label: String(v), style: seg(v === this._wfCount()) })), wordPrev: k > 0 ? '\u2039' : '', wordNext: k < T.length - 1 ? '\u203a' : '' };
+    }
     return {
-      wfWords: ws.slice(f.lo, f.hi + 1).map((q, j) => ({ i: f.lo + j, word: q.word, title: f.lo + j === i ? 'The word in the frame' : 'Work on this word', style: 'cursor:pointer;padding:0 2px;border-bottom:3px solid ' + (f.lo + j === i ? '#B77DFF' : 'transparent') + ';font-size:' + size + 'px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:' + (f.lo + j === i ? '#FFFFFF' : '#8E8296') + ';' })),
+      wfWords: ws.slice(f.lo, f.hi + 1).map((q, j) => ({ i: f.lo + j, k: '', word: q.word, title: f.lo + j === i ? 'The word in the frame' : 'Work on this word', style: 'cursor:pointer;padding:0 2px;border-bottom:3px solid ' + (f.lo + j === i ? '#B77DFF' : 'transparent') + ';font-size:' + size + 'px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:' + (f.lo + j === i ? '#FFFFFF' : '#8E8296') + ';' })),
       wfCounts: WF_COUNTS.map(v => ({ v, label: String(v), style: seg(v === this._wfCount()) })),
       wordPrev: ws[i-1] ? '\u2039' : '', wordNext: ws[i+1] ? '\u203a' : '',
     };
@@ -9896,50 +10001,40 @@ this.setState({ stemsBarOff: false });
   _txVals(){
     const page = this.state.lyrPage || 0, al = this._alignment, ws = (al && al.words) || [], i = this.state.wordEdit, w = i != null ? ws[i] : null;
     const sh = al ? shakyWords(al).length : 0, xt = ws.filter(x => x.extra).length;
+    const byHand = page === 1 && this._handOn(), M = byHand ? this._lyricMatch() : null, set = byHand ? ws.filter(x => !x.todo).length : 0;
     return {
       txSource: page === 1 && !this.state.alignPending ? this._txSource() : '', txCanPeek: page === 1 && !!(al && Array.isArray(al.fresh) && al.fresh.length), txPeekLabel: this._txPeek() ? '\u2190 Back to your times' : 'See the new Whisper times', onTxPeek: this.onTxPeek, onExtraAdd: this.onExtraAdd, onExtraDrop: this.onExtraDrop,
       lyrPage0: page === 0, lyrPage1: page === 1, lyrPage0Disp: page === 0 ? 'flex' : 'none', lyrPage1Disp: page === 1 ? 'flex' : 'none',
       txArrowStyle: 'cursor:pointer;background:rgba(183,125,255,.21);border:1px solid #B77DFF;color:#E0C8FF;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:800;' + (this.state.flashTxPage ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : ''),
       txRows: page === 1 ? this._txRows() : [],
-      txEmpty: page === 1 && !ws.length,
-      txNote: this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (a few minutes without a graphics card)' : ws.length ? ws.length + ' words \u00b7 ' + (xt ? xt + ' not on your sheet (amber) \u00b7 ' : '') + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to frame, play and approve it' : '',
-      txApproved: ws.length ? '\u2713 ' + ws.filter(x => x.approved).length + ' / ' + ws.length + ' approved' : '', txHasApproved: !!ws.length,
+      txEmpty: page === 1 && !ws.length && !byHand,
+      txTitle: byHand ? 'Hand word timing' : 'Lyric Transcription', txByHand: byHand, txNotHand: !byHand, onHandTiming: this.onHandTiming, onOpenTx: this.onOpenTx, onWordClear: this.onWordClear, onWfPan: this.onWfPan, onWfBoxDown: this.onWfBoxDown,
+      txSwap: page === 1 && !!(al && al.other), txSwapLabel: byHand ? '\u21c4 Use the auto word times' : '\u21c4 Use your hand timing', onTxSwap: this.onTxSwap,
+      wfCountLabel: byHand ? 'SECONDS' : 'WORDS', wfCountTitle: byHand ? 'How many seconds of the song to show and play' : 'How many words to show and play together',
+      wfViewSpan: byHand && this._wf ? fmtClock(this._wf.v0) + ' \u2192 ' + fmtClock(this._wf.v1) : '',
+      txNote: byHand ? set + ' of ' + M.tokens.length + ' words set \u00b7 click a word, then click the waveform where it starts' : this.state.alignPending ? '\u23f3 Timing your saved lyrics against the vocal\u2026 (a few minutes without a graphics card)' : ws.length ? ws.length + ' words \u00b7 ' + (xt ? xt + ' not on your sheet (amber) \u00b7 ' : '') + (sh ? sh + ' shaky (red) to check' : 'no shaky words') + ' \u00b7 click any word to frame, play and approve it' : '',
+      txApproved: ws.length ? '\u2713 ' + ws.filter(x => x.approved).length + ' / ' + ws.length + ' approved' : '', txHasApproved: !!ws.length && !byHand,
       wordStart: w ? fmtClock(w.start) : '', wordEnd: w ? fmtClock(w.end) : '', wordDur: w ? Math.round((w.end - w.start) * 1000) + ' ms' : '',
-      wordApproved: !!(w && w.approved), wordApproveLabel: w && w.approved ? '\u2713 Approved' : '\u2713 Approve',
+      wordApproved: !!(w && w.approved), wordApproveLabel: byHand && !(w && w.approved) ? '\u2713 Set, next word' : byHand ? 'Next word \u2192' : w && w.approved ? '\u2713 Approved' : '\u2713 Approve',
       wordApproveStyle: 'cursor:pointer;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:800;' + (w && w.approved ? 'background:transparent;border:1px solid #3DFFB0;color:#3DFFB0;' : 'background:#3DFFB0;border:1px solid #3DFFB0;color:#0F0C14;'),
-      wordApproveTitle: w && w.approved ? 'Approved \u2014 click to take the approval back' : 'The timing is right \u2014 approve it and go to the next word',
+      wordApproveTitle: byHand ? 'Keep this time and go to the next word that isn\u2019t set (Enter)' : w && w.approved ? 'Approved \u2014 click to take the approval back' : 'The timing is right \u2014 approve it and go to the next word',
       wordTimeNote: this.state.wordTimeNote || '', hasWordTimeNote: !!this.state.wordTimeNote,
       onWordTimeDraft: this.onWordTimeDraft, onWordTime: this.onWordTime, onWordTimeKey: this.onWordTimeKey,
-      txEmptyNote: this.state.txBusy ? 'Working on it\u2026 the prep service is running.' : 'No word timing yet. It fills in after the prep runs (\u2726 Prep in Tab 1 step 2) and you save the lyric sheet.',
+      txEmptyNote: this.state.txBusy ? 'Working on it\u2026 the prep service is running.' : 'No word timing yet. It fills in after the prep runs (\u2726 Prep in Tab 1 step 2) and you save the lyric sheet. Or set every word yourself:',
       wordOn: !!w, wordText: w ? w.word : '', 
       wordShaky: !!(w && w.conf != null && w.conf < SHAKY_CONF && !w.approved), wordConf: w && w.conf != null ? 'confidence ' + Math.round(w.conf * 100) + '%' : '',
       ...this._wfWordVals(ws, i, w),
       wfSpeeds: WF_SPEEDS.map(s => ({ v: s.v, label: s.label, style: 'cursor:pointer;border:none;padding:5px 8px;font-size:11px;font-weight:800;font-family:\'JetBrains Mono\',monospace;' + (s.v === this._wfRate() ? 'background:#B77DFF;color:#130F17;' : 'background:var(--panel2);color:var(--soft);') })),
-      wfPlayWord: this.state.wfPlaying === 'word' ? '\u25a0 Stop' : '\u25b6 This word', wfPlayView: this.state.wfPlaying === 'view' ? '\u25a0 Stop' : '\u25b6 Play ' + (this._wfCount() > 1 ? 'all words' : 'all shown'),
-      wfHasVocal: !!w && !!this._wfStemId(), wfSrcLabel: this.state.wfSrc === 'song' ? '\u266b Full song' : '\u266a Vocal only',
+      wfPlayWord: this.state.wfPlaying === 'word' ? '\u25a0 Stop' : '\u25b6 This word', wfPlayView: this.state.wfPlaying === 'view' ? '\u25a0 Stop' : '\u25b6 Play ' + (byHand ? 'all shown' : this._wfCount() > 1 ? 'all words' : 'all shown'),
+      wfHasVocal: !!w && !!this._vocal, wfSrcLabel: this.state.wfSrc === 'song' ? '\u266b Full song' : '\u266a Vocal only',
       onWfWord: this.onWfWord, onWfCount: this.onWfCount, onWfDown: this.onWfDown, onWfSpeed: this.onWfSpeed, onWfSrc: this.onWfSrc, onWordAutoFrame: this.onWordAutoFrame, onWordStep: this.onWordStep,
       onLyrPage: this.onLyrPage, onWordPick: this.onWordPick, onWordClose: this.onWordClose, onWordPlay: this.onWordPlay, onWordApprove: this.onWordApprove, onNudgeDown: this.onNudgeDown,
     };
   }
-  _stemVals(){
-    const ids = (this.state.project.stemNames || []).filter(id => STEM_DEF[id]), v = this._stemView(), mix = this._mix();
+  _dockVals(){
     const notes = this.state.dockNotes || [], note = notes[0] || null;
-    const chip = (c, on) => `cursor:pointer;flex:none;box-sizing:border-box;height:28px;min-width:28px;display:flex;align-items:center;justify-content:center;background:${on ? c + '77' : c + '30'};border:1px solid ${c};color:${on ? '#130F17' : c};box-shadow:0 0 ${on ? 10 : 6}px ${c}8F;border-radius:6px;padding:2px 6px;font-size:13px;font-weight:700;font-family:'JetBrains Mono';white-space:nowrap;line-height:1;` + (on ? `background:${c};` : '');
-    const n = v.lanes.length, rowH = 176 / (n + 1);
-    const mini = (c, on) => `cursor:pointer;width:18px;height:${Math.max(12, Math.min(18, rowH - 6))}px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid ${c};background:${on ? c : c + '24'};color:${on ? '#130F17' : c};font-size:9px;font-weight:800;line-height:1;padding:0;`;
-    const row = (id, c, name) => ({ id, name, closable: id !== 'master',
-      rowStyle: `height:${rowH}px;flex:none;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:2px;padding:0 3px;border-top:${id === 'master' ? 'none' : '1px solid ' + c + '8F'};`,
-      xStyle: mini(c, false), spkStyle: mini(c, !!mix[id] && !(v.off[id])), soloStyle: mini(c, v.solo === id),
-      spk: (mix[id] ? '🔊' : '🔇'), spkTitle: (mix[id] ? 'Playing — click to turn ' : 'Silent — click to turn ') + name + (mix[id] ? ' off' : ' on'), soloTitle: (v.solo === id ? 'Un-solo ' : 'Solo ') + name });
-    const wait = this._stemsWaiting();
     return {
-      stemsWait: !!wait, stemsWaitText: wait ? wait.n + ' stem' + (wait.n === 1 ? '' : 's') + ' for this song ' + (wait.n === 1 ? 'is' : 'are') + ' on your computer' + (wait.dir ? ' in ' + wait.dir : '') + '. The browser needs you to pick the files once.' : '',
-      onStemsBarClose: this.onStemsBarClose, stemPickOn: this._localPrep() || !!wait,
-      hasStems: ids.length > 0,
-      stemChips: ids.map(id => { const d = STEM_DEF[id]; return { id, sym: d.sym, name: d.name + (v.lanes.includes(id) ? ' — in view (click to hide)' : ' — click to show under the waveform'), style: chip(d.color, v.lanes.includes(id)) }; }),
-      hasStemStrip: n > 0,
-      stemRows: n ? [row('master', '#F06CB5', 'Master'), ...v.lanes.map(id => row(id, STEM_DEF[id].color, STEM_DEF[id].name))] : [],
-      dockNote: note ? note.text : '', hasDockNote: !!note, dockNoteIsStems: !!(note && note.kind === 'stems'),
+      dockNote: note ? note.text : '', hasDockNote: !!note,
       dockNoteTitle: note ? (note.kind === 'lyrics' ? 'Open the lyric sheet to review the transcription' : 'Click to dismiss') + (notes.length > 1 ? ' (' + (notes.length - 1) + ' more)' : '') : '',
       dockNoteStyle: 'flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:10.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap;background:rgba(61,255,176,.16);border:1px solid #3DFFB0;color:#8FFFD4;' + (note && note.kind === 'lyrics' ? 'animation:mvppulse 1.2s ease-in-out infinite;background:rgba(183,125,255,.21);border-color:#B77DFF;color:#E0C8FF;' : ''),
       lyricsBtnFlash: this.state.flashLyrics ? 'animation:mvpblinkwave 1s ease-in-out infinite;box-shadow:0 0 0 3px rgba(183,125,255,.72);' : '',
@@ -10129,15 +10224,12 @@ this.setState({ stemsBarOff: false });
     // the lyrics notice can't be clicked away: it clears when the lyric sheet is reviewed
     if(cur && cur.kind === 'lyrics'){ return { showLyricsModal: true }; }
     if(cur && cur.kind === 'prepold'){ this._notice(this._prepOldText()); return { dockNotes: q }; }
-    if(cur && cur.kind === 'stemfail' && this._stemFail) return { dockNotes: q, measureWarn: this._stemFail };
     return { dockNotes: q };
   });
-  // closing the lyric sheet after a transcription = reviewed → show the stems notice
+  // closing the lyric sheet after a transcription = reviewed
   _afterLyricReview(){
     if(!this.state.flashLyrics) return;
-    this.setState(st => ({ flashLyrics: false, dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'lyrics') }), () => {
-      if(this.state.project.stemNames && this.state.project.stemNames.length) this._pushDock('STEM SEPARATION COMPLETE:', 'stems');
-    });
+    this.setState(st => ({ flashLyrics: false, dockNotes: (st.dockNotes || []).filter(n => n.kind !== 'lyrics') }));
   }
   // ✴ LYRA — load word timing: prep.json / words.json from tools/prep, or a WhisperX /
   // stable-ts JSON. Feeds Method C of the section detector and auto-populates card
@@ -10446,7 +10538,7 @@ this.setState({ stemsBarOff: false });
     if(st.lbMode || st.mbMode || st.cardMode) return KEYS;
     const c = tab === 1 ? (st.subStep || 1) : ((st.subStepT||{})[tab] || 1);
     return (({
-      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._srvOn() && this._localPrep() ? 'Press ✦ Prep. ' + (this._cloudOn() ? 'Hosted Auto prep' : 'Your server') + ' splits the stems and times the words; the stem chips appear here when it finishes. You can close the tab and come back.' : this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Stem chips appear here when it finishes.' : 'Optional: Auto prep finds word timing and stems on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
+      1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._srvOn() && this._localPrep() ? 'Press ✦ Prep. ' + (this._cloudOn() ? 'Hosted Auto prep' : 'Your server') + ' times the words and opens Lyric Transcription when it finishes. You can close the tab and come back.' : this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Lyric Transcription opens when it finishes.' : 'Optional: Auto prep finds word timing on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections: auto from word timing, or MANUAL CREATE and draw each one.', 2: 'Play each micro section, check it fits its lyrics, lock it, then send to shot cards.', 3: 'Macro sections are made for you. Edit or draw them by hand if needed.', 4: 'Check the macro edges, lock them, then send to shot cards.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
       4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
@@ -10463,6 +10555,15 @@ this.setState({ stemsBarOff: false });
   }
   // sheet words ↔ timed words. Words marked extra (sung, not on the sheet) never pair up.
   _pairSheet(tokens, ws){
+    // hand timing: every word knows which sheet word it is (tk), so a repeated word is never mixed up
+    const al = this._alignment;
+    if(this._handOn() && ws === al.words && Array.isArray(al.sheet)){
+      const same = al.sheet.length === tokens.length && tokens.every((t, k) => t.text === al.sheet[k]), by = {}, at = new Array(tokens.length).fill(-1), real = new Array(tokens.length).fill(false);
+      const from = same ? null : matchLyricWords(tokens, al.sheet.map((word, i) => ({ word, start: i * 0.3, end: i * 0.3 + 0.2 })));   // the sheet was edited since
+      ws.forEach((w, i) => { if(w.tk != null) by[w.tk] = i; });
+      tokens.forEach((t, k) => { const o = !from ? k : from.real[k] ? from.at[k] : -1; if(o >= 0 && by[o] != null){ at[k] = by[o]; real[k] = true; } });
+      return { at, real };
+    }
     const on = ws.map((w, i) => i).filter(i => !ws[i].extra), r = matchLyricWords(tokens, on.map(i => ws[i]));
     return { at: r.at.map(i => i < 0 ? -1 : on[i]), real: r.real };
   }
@@ -10478,9 +10579,10 @@ this.setState({ stemsBarOff: false });
     ws.forEach((w, j) => { if(blkOf[j] >= 0 || w.extra) return; if(j && blkOf[j-1] >= 0 && w.start - ws[j-1].end < 0.3) blkOf[j] = blkOf[j-1]; });
     for(let j = ws.length - 2; j >= 0; j--) if(blkOf[j] < 0 && !ws[j].extra && blkOf[j+1] >= 0 && ws[j+1].start - ws[j].end < 0.3) blkOf[j] = blkOf[j+1];
     ws.forEach((w, j) => { if(blkOf[j] >= 0) own[blkOf[j]].push(w); });
-    const bar = this._barSeconds(), GAP = bar ? Math.max(2 * bar, 2.5) : 4;
+    const bar = this._barSeconds(), GAP = bar ? Math.max(2 * bar, 2.5) : 4, hand = this._handOn();
     return blocks.map((b, i) => {
       const part = own[i], q = info[i];
+      if(hand && !(q.first && q.last)) return null;   // half set by hand: where it ends isn't known yet
       if(!part.length || !q.real || q.real < q.n * (q.first || q.last ? 0.2 : 0.5)) return null;   // too few of this block's words to say where it is
       // a detached bit of this header's vocals (a long rest first) is its own micro section
       const parts = [[part[0]]];
@@ -10507,7 +10609,7 @@ this.setState({ stemsBarOff: false });
   _syncMicroToWords(fill){
     const p = this.state.project;
     if(this.state.lbMode || !(p.lyricGroups || []).length || !this._alignment) return 0;   // drawing by hand: Done syncs
-    { const M = this._lyricMatch(); if(M.real.filter(Boolean).length < M.tokens.length * 0.3) return 0; }   // timing for another sheet, or only a scrap of it
+    if(!this._handOn()){ const M = this._lyricMatch(); if(M.real.filter(Boolean).length < M.tokens.length * 0.3) return 0; }   // timing for another sheet, or only a scrap of it
     const spans = this._wordBlockSpans(); if(!spans || !spans.some(x => x)) return 0;
     const before = this._pinBlocks(p.lyricGroups), sung0 = before.filter(g => g.blk != null);
     const isEnd = (g) => g.blk == null && /^(intro|outro)\b/i.test(g.nameOverride || '');
@@ -10557,7 +10659,7 @@ this.setState({ stemsBarOff: false });
   }
   _microFromWords(quiet){
     const spans = this._wordBlockSpans();
-    if(!spans || !spans.some(s => s)){
+    if(!spans || !spans.some(s => s) || (this._handOn() && this._lyricMatch().blocks.some((b, i) => b.lines.length && !spans[i]))){
       if(!quiet) this._notice(spans ? 'Some lyric sections have no timed words yet. Check the Lyric Transcription page, or use Manual create micro sections.' : 'Micro sections need word timing: upload the audio with the prep service running, save the lyric sheet, then try again.');
       return false;
     }
@@ -10657,11 +10759,16 @@ this.setState({ stemsBarOff: false });
     const onBar = (t) => !bar || Math.abs(this._snapBarIn(t, b1, end) - t) < 0.002;
     items.forEach((x, i) => {
       const o = had[i], q = had[i-1], rule = x.at; if(!o || !o.auto || (!i && x.at <= b1)) return;
-      if(o.hand) x.at = this._snapBarIn(o.start, b1, end);
+      if(o.hand){ x.at = this._snapBarIn(o.start, b1, end); x.pin = true; }
       else if((o.locked || o.auto.split('|')[0] !== String(o.start)) && onBar(o.start)) x.at = o.start;
       else if(q && q.locked && q.auto && onBar(q.end)) x.at = q.end;
-      x.hand = Math.abs(x.at - rule) > 0.002;
+      x.hand = x.pin || Math.abs(x.at - rule) > 0.002;
     });
+    // a line moved by hand never gives way: the ones around it fit in between
+    if(bar) items.forEach((x, i) => { if(x.pin) return;
+      if(i && x.at < items[i-1].at + bar - 0.002) x.at = round3(items[i-1].at + bar);
+      const j = items.findIndex((y, k) => k > i && y.pin); if(j < 0) return;
+      const top = this._snapBarIn(items[j].at - (j - i) * bar, b1, end); if(x.at > top + 0.002) x.at = top; });
     // at least one bar each, from Beat 1 to the last full bar
     if(bar) items.forEach((x, i) => { if(i && x.at < items[i-1].at + bar - 0.002) x.at = round3(items[i-1].at + bar); });
     if(bar && end - b1 > items.length * bar - 0.002) for(let i = items.length - 1; i >= 0; i--){ const top = this._snapBarIn(end - (items.length - i) * bar, b1, end); if(items[i].at > top + 0.002) items[i].at = top; }
@@ -10770,7 +10877,7 @@ this.setState({ stemsBarOff: false });
         const ov = Math.min(m.end, g.end) - Math.max(m.start, g.start);
         if(ov > bestOv){ bestOv = ov; best = g; }
       });
-      if(m.named) return m.label;
+      if(m.named || m.blank) return m.label;
       if(m.fixedName) return this._normSecName(m.label);
       const own = fromMicro(m); if(own) return own;          // made from a micro section → its exact name
       if(best && bestOv > 0.02) return this._cleanSecName(best.name || '');
@@ -10786,6 +10893,7 @@ this.setState({ stemsBarOff: false });
     return ordered.map((m, i) => {
       const base = bases[i];
       let nm = base;
+      if(m.blank && !nm) return m;
       // no a / b / c lettering — a repeated section keeps the sheet's plain name
       const t = (SECTION_TYPES.find(x => base.toLowerCase().includes(x.type.toLowerCase())) || {}).type
         || (base === 'Interlude' ? 'Interlude' : 'Verse');
@@ -11028,7 +11136,7 @@ this.setState({ stemsBarOff: false });
     this.logEvent('set_macro_start');
     this.seek(0);
     this._setMacroFollow = true;
-    this.setState({ setMacroActive: true, setMacroNames: names, setMacroBounds: [0], setMacroIdx: 0, zoom: Math.max(this.state.zoom, 6) }, () => { this._measure(); this._draw(); });
+    this.setState({ setMacroActive: true, setMacroNames: names, setMacroBounds: [0], setMacroIdx: 0 }, () => { this._measure(); this._draw(); });
   }
   // called on double-space (or double-click) while the mode is active — records the
   // END of the current section at the playhead, snapped to the nearest measure mark
@@ -11365,9 +11473,9 @@ Return ONLY a JSON array like:
     const al = this._alignment; if(!al || !al.words || !al.words.length) return null;
     const p = this.state.project, lyr = (p.meta.lyrics || '').trim() || al.formatted_text || '', m = al.meta || {};
     const words = al.words.map(w => ({ word: w.word, start: round3(w.start), end: round3(w.end), score: w.conf == null ? null : w.conf,
-      ...(w.approved ? { approved: true } : {}), ...(w.edited ? { edited: true } : {}), ...(w.est ? { est: w.est } : {}), ...(w.raw ? { raw: w.raw } : {}), ...(w.extra ? { extra: true } : {}) }));
+      ...(w.approved ? { approved: true } : {}), ...(w.edited ? { edited: true } : {}), ...(w.est ? { est: w.est } : {}), ...(w.raw ? { raw: w.raw } : {}), ...(w.extra ? { extra: true } : {}), ...(w.tk != null ? { tk: w.tk } : {}), ...(w.guess ? { guess: true } : {}), ...(w.seed ? { seed: true } : {}) }));
     const grid = this._prepGrid();
-    return { version: 1, song: p.audioName || al.song || '', stems: al.stems || {}, words,
+    return { version: 1, song: p.audioName || al.song || '', stems: al.stems || {}, words, ...(isHandTiming(al) && al.sheet ? { sheet: al.sheet } : {}),
       meta: { ...m, model: m.model || 'unknown', mode: m.mode || 'align', source: m.source || p.audioName || '', tool: m.tool || 'shotcaller' },
       ...(lyr ? { formatted_text: lyr } : {}), ...(grid ? { grid } : {}) };
   }
@@ -11392,7 +11500,7 @@ Return ONLY a JSON array like:
   _saveParts(){
     const p = this.state.project, al = this._alignment, nW = al && al.words ? al.words.length : 0, ok = nW ? al.words.filter(w => w.approved).length : 0;
     const lists = this._tabs().map(t => ({ t, n: this._cardsOfTab(t).length })).filter(x => x.n), nC = lists.reduce((s, x) => s + x.n, 0);
-    const lines = (p.meta.lyrics || '').split('\n').filter(l => l.trim()).length, nMi = (p.lyricGroups || []).length, nMa = (p.macro || []).length, stems = (p.stemNames || []).filter(id => STEM_DEF[id]);
+    const lines = (p.meta.lyrics || '').split('\n').filter(l => l.trim()).length, nMi = (p.lyricGroups || []).length, nMa = (p.macro || []).length;
     const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
     return [
       { id: 'timing', name: '⏱ Word timings', n: nW, info: pl(nW, 'word') + ' · ' + ok + ' green', file: '.prep.json — same format as the auto prep file' },
@@ -11400,7 +11508,6 @@ Return ONLY a JSON array like:
       { id: 'sections', name: '▤ Micro + macro sections', n: nMi + nMa, info: nMi + ' micro · ' + nMa + ' macro', file: '.sections.json' },
       { id: 'cards', name: '▦ Shot cards', n: nC, info: pl(nC, 'card') + (lists.length > 1 ? ' in ' + lists.length + ' lists' : ''), file: '.cards.json' },
       { id: 'audio', name: '♫ Song audio', n: this.state.hasAudio ? 1 : 0, info: p.audioName || 'audio', file: 'the file you uploaded' },
-      { id: 'stems', name: '◉ Stems', n: stems.length, info: pl(stems.length, 'stem'), file: '.wav files' },
     ];
   }
   onSaveOpen = () => {
@@ -11430,7 +11537,6 @@ Return ONLY a JSON array like:
           ...Object.fromEntries(SECTION_KEYS.map(k => [k, p[k]])) }, 2);
         if(id === 'cards') this._tabs().filter(t => this._cardsOfTab(t).length).forEach((t, i, all) => json(base + (all.length > 1 ? '.' + (i + 1) + '-' + (clean(t.name) || 'list') : '') + '.cards.json', this._cardPack(t), 2));
         if(id === 'audio'){ const b = await idbGet('current'); if(b) files.push({ name: p.audioName && /\.[a-z0-9]+$/i.test(p.audioName) ? p.audioName : base + '.' + ((/wav/.test(b.type) && 'wav') || 'mp3'), data: b }); else missing.push('the song audio'); }
-        if(id === 'stems') for(const sid of (p.stemNames || []).filter(x => STEM_DEF[x])){ const b = await idbGet('stem_' + sid); if(b) files.push({ name: 'stems/' + sid + '.wav', data: b }); else missing.push(STEM_DEF[sid].name); }
       }
       if(!files.length) throw new Error('nothing found in this browser to save');
       let out = files[0], r;
@@ -11504,9 +11610,10 @@ Return ONLY a JSON array like:
       this._novelty = payload.novelty ? payload.novelty.data : null;
       this._noveltySr = payload.novelty ? payload.novelty.sr : null;
       const proj = this._normalizeProject(payload.project);
+      if(proj.audioName !== this.state.project.audioName){ this._vocal = null; proj.vocalId = null; proj.stemNames = undefined; }   // this browser holds another song's vocal
       // word timing belongs to this project's song: load it, or drop the previous song's
       const al = payload.alignment ? normAlignment(payload.alignment) : null;
-      if(al && Array.isArray(al.words) && al.words.length) await this._storeAlignment(al, { sync: false }); else this._forgetAlignment();
+      if(al && Array.isArray(al.words) && (al.words.length || al.other || isHandTiming(al))) await this._storeAlignment(al, { sync: false }); else this._forgetAlignment();
       try {
         if(payload.novelty) localStorage.setItem('mvp_novelty_v1', JSON.stringify({ name: proj.audioName || '', dur: proj.duration || 0, sr: payload.novelty.sr, data: payload.novelty.data }));
         else localStorage.removeItem('mvp_novelty_v1');
@@ -11521,7 +11628,7 @@ Return ONLY a JSON array like:
       this.undoStack = []; this.rowDrafts = {}; this._playUntil = null; this._activeId = null;
       this._allowShrink = true;
       this.setState({ project: proj, undoCount: 0, dirtyRows: {}, currentTime: 0, playing: false, hasAudio: false, zoom: 1, mergeMode: false, oversizedIds: [], view: 'timeline' },
-        () => { this.persist(); this._allowShrink = false; this._measure(); this.restoreAudio(); this._followWords(false); });
+        () => { this.persist(); this._allowShrink = false; this._measure(); this.restoreAudio(); this._followWords(false); this._vocalFromDisk(this._alignment); });
     };
     rd.readAsText(file);
   }
@@ -11679,7 +11786,7 @@ Return ONLY a JSON array like:
     this.audio = null;
     try { idbDel('current'); } catch(e){}
     try { localStorage.removeItem('mvp_novelty_v1'); } catch(e){}
-    this._novelty = null; this._noveltySr = null;
+    this._novelty = null; this._noveltySr = null; this._vocal = null;
     this.rowDrafts = {};
     this._allowShrink = true;
     this.setState({ project: defaultProject(), dirtyRows: {}, currentTime: 0, playing: false, hasAudio: false, zoom: 1, mergeMode: false }, () => { this.persist(); this._allowShrink = false; this._measure(); });
@@ -12062,7 +12169,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       const jlBits = [];
       if(showJL && jl.inType === 'j_cut' && jl.lead > 0.02) jlBits.push('J +' + (jl.leadF || this._F(jl.lead)) + 'f');
       if(showJL && jl.outType === 'l_cut' && jl.hang > 0.02) jlBits.push('L +' + (jl.hangF || this._F(jl.hang)) + 'f');
-      return { id: mb.id, label: (mb.label || mb.type) + (jlBits.length ? '  ·  ' + jlBits.join(' ') : ''),
+      return { id: mb.id, label: (mb.label || (mb.blank ? '' : mb.type)) + (jlBits.length ? '  ·  ' + jlBits.join(' ') : ''),
         style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${mb.color}43;border-left:2px solid ${mb.color};${showJL && jl.outType === 'l_cut' && jl.hang > 0.02 ? 'border-right:2px dashed #FFB020;' : ''}${showJL && jl.inType === 'j_cut' && jl.lead > 0.02 ? 'box-shadow:inset 3px 0 0 #6E8BFF;' : ''}overflow:hidden;pointer-events:none;`,
         labelStyle: `position:absolute;top:50%;transform:translateY(-50%);left:4px;font-size:9px;font-weight:700;color:${mb.color};font-family:'JetBrains Mono';white-space:nowrap;letter-spacing:.03em;pointer-events:none;` };
     }) : [];
@@ -12118,11 +12225,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       const st = this._macroBarStats(mb);
       // odd measure counts are legitimate on the very first / very last section
       if(mi === 0 || mi === (p.macro||[]).length - 1) st.off = false;
-      return { id: mb.id, label: mb.label||mb.type, color: mb.color, locked, chk, colorOpen: this.state.macroColorFor === mb.id,
+      const bl = this._barSeconds(), canUp = !!bl && !locked && !isLeadBr(mb), canDn = canUp && (mb.end - mb.start) / bl > 1.5;
+      const stepBtn = (on) => `cursor:${on ? 'pointer' : 'default'};opacity:${on ? 1 : .3};background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:4px;width:22px;height:14px;padding:0;font-size:8px;line-height:1;display:grid;place-items:center;`;
+      return { id: mb.id, label: mb.label || (mb.blank ? '' : mb.type), color: mb.color, locked, chk, noUp: !canUp, noDn: !canDn, upStyle: stepBtn(canUp), dnStyle: stepBtn(canDn), colorOpen: this.state.macroColorFor === mb.id,
         swatches: SECTION_PALETTE.concat(['#FF4FA3', '#FFFFFF']).map(c => ({ c, id: mb.id, style: `cursor:pointer;width:18px;height:18px;border-radius:4px;padding:0;background:${c};border:2px solid ${c === mb.color ? '#FFFFFF' : 'transparent'};` })),
         durPad: fmtDurPad(mb.end - mb.start).padStart(9,' '),
-        barsVal: d.bars !== undefined ? d.bars : (st.short || ''), barStats: st.full, barShort: st.short,
-        barsStyle: `width:64px;background:transparent;border:1px solid ${st.off?'#FFB02066':'transparent'};color:${st.off?'#FFC24D':'var(--soft)'};border-radius:6px;padding:4px 5px;font-size:11px;font-family:'JetBrains Mono';text-align:right;outline:none;`,
+        barsVal: st.short || '', barStats: st.full, barShort: st.short,
+        barsStyle: `width:64px;box-sizing:border-box;white-space:nowrap;background:transparent;border:1px solid ${st.off?'#FFB02066':'transparent'};color:${st.off?'#FFC24D':'var(--soft)'};border-radius:6px;padding:4px 5px;font-size:11px;font-family:'JetBrains Mono';text-align:right;outline:none;`,
         start: d.start !== undefined ? d.start : fmtClock(mb.start),
         end: d.end !== undefined ? d.end : fmtClock(mb.end),
         startSec: mb.start, endSec: mb.end,
@@ -12675,7 +12784,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               i, id: g.id, title: g.label, color: c, locked: lk, unlocked: !lk,
               chk: !!(this.state.checked||{})[g.id],
               name: g.name,
-              titleStyle: `flex:none;min-width:90px;max-width:210px;background:transparent;border:1px solid transparent;color:${c};font-weight:700;font-size:13px;font-family:inherit;border-radius:6px;padding:3px 6px;outline:none;`,
+              titleStyle: `flex:1 1 0;width:0;min-width:0;background:transparent;border:1px solid transparent;color:${c};font-weight:700;font-size:13px;font-family:inherit;border-radius:6px;padding:3px 6px;outline:none;`,
               lyricsText: g.lyrics || '',
               lyricsRows: tr ? Math.max(1, (g.lyrics || '').split('\n').length) : Math.max(3, (g.lyrics || '').split('\n').length),
               timesRowStyle: `display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:${tr ? 5 : 7}px;`,
@@ -12691,7 +12800,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               playIcon: (this.state.playing && this.state.activePlayId === 'lb'+i) ? '❚❚ Stop' : '▶ Play',
               copyLabel: this.state.lbCopied === g.id ? '✓ copied' : '⧉ copy',
               lockIcon: lk ? '🔒' : '🔓',
-              lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
+              lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;padding:0;font-size:11px;flex:none;`,
               timeStyle: `width:96px;background:${lk ? 'var(--panel)' : 'var(--panel2)'};border:1px solid var(--line);color:${lk ? 'var(--dim)' : 'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;flex:none;`,
               copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
               copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
@@ -12803,13 +12912,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       laneTopColor: KIND_META['Lyrical'].color, laneBottomColor: KIND_META['Special'].color,
       onJumpToCarved: this.onJumpToCarved,
       onLoadAlignment: this.onLoadAlignment, onAutoFillLyrics: this.onAutoFillLyrics, onRunPrep: this.onRunPrep,
-      onStemChip: this.onStemChip, onLaneClose: this.onLaneClose, onLaneSpeaker: this.onLaneSpeaker, onLaneSolo: this.onLaneSolo, onDockNotice: this.onDockNotice, onLoadStemFiles: this.onLoadStemFiles,
+      onDockNotice: this.onDockNotice,
       onTranscribeLyrics: this.onTranscribeLyrics,
       noLyricsYet: !(p.meta.lyrics||'').trim(),
       transcribeLabel: this.state.txBusy ? '✴ Transcribing…' : '✴ Transcribe lyrics',
-      ...this._stemVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), ...this._markVals(), ...this._proVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
+      ...this._dockVals(), ...this._txVals(), ...this._grVals(), ...this._lpVals(), ...this._markVals(), ...this._proVals(), onGpToggle: this.onGpToggle, onGpUndo: this.onGpUndo, onBeatAlign: this.onBeatAlign,
       alignLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
-      prepLabel: this.state.txBusy ? '◌ Working… (stems + word timing can take several minutes)' : '✦ Prep',
+      prepLabel: this.state.txBusy ? '◌ Working… (word timing can take several minutes)' : '✦ Prep',
       prepStyle: 'flex:none;cursor:' + (this.state.txBusy ? 'progress' : 'pointer') + ';border-radius:7px;padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(183,125,255,.21);border:1.5px solid #B77DFF;color:#E0C8FF;',
       alignBtnLabel: this.state.alignInfo ? ('✓ ' + this.state.alignInfo) : '⏱ Load word timing',
       alignBtnStyle: `cursor:pointer;background:${this.state.alignInfo?'rgba(61,255,176,.18)':'var(--panel2)'};border:1px solid ${this.state.alignInfo?'#3DFFB066':'var(--line)'};color:${this.state.alignInfo?'#3DFFB0':'var(--soft)'};border-radius:8px;padding:8px 13px;font-size:12px;font-weight:600;`,
@@ -12828,7 +12937,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           }),
         };
       })(),
-      hasMacro: (p.macro||[]).length > 0, macroRows, onMacroField: this.onMacroField, onMacroDraft: this.onMacroDraft, onMacroCommit: this.onMacroCommit, onMacroBarsDraft: this.onMacroBarsDraft, onMacroBarsCommit: this.onMacroBarsCommit, onDeleteMacro: this.onDeleteMacro, onMacroColorDown: this.onMacroColorDown, onSeekMacro: this.onSeekMacro, onToggleMacroLock: this.onToggleMacroLock, onCopyMacro: this.onCopyMacro,
+      hasMacro: (p.macro||[]).length > 0, macroRows, onMacroField: this.onMacroField, onMacroDraft: this.onMacroDraft, onMacroCommit: this.onMacroCommit, onMacroBarStep: this.onMacroBarStep, onDeleteMacro: this.onDeleteMacro, onMacroColorDown: this.onMacroColorDown, onSeekMacro: this.onSeekMacro, onToggleMacroLock: this.onToggleMacroLock, onCopyMacro: this.onCopyMacro,
       macroAddLabel: this.state.macroAddLabel, macroAddStart: this.state.macroAddStart, macroAddEnd: this.state.macroAddEnd, onMacroAddField: this.onMacroAddField, onMacroAdd: this.onMacroAdd,
       // floating transport + create-slice
       showTransport: view === 'timeline',
@@ -12904,7 +13013,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // KEYS — mouse & keyboard commands only
       keyRows: [
         {k: "Space",v: "Play / pause"},
-        {k: "Space ×2",v: "Back to your last marker while sectioning — otherwise restart the section you’re in"},
+        {k: "Space ×2",v: "Back to the last place you clicked on the waveform or dropped a marker"},
         {k: "Space ×3",v: "Skip to the next section ahead"},
         {k: "Ctrl/⌘-click, then click",v: "Start a section, then end it (while a Begin / Manual create mode is on)"},
         {k: "Esc",v: "Cancel a section you’ve started but not ended"},
@@ -13043,7 +13152,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const done = [hasAud && hasLyr, false, b1, nGuides > 0];
         const defs = [
           ['Upload audio & lyrics', (hasAud ? fmtClock(p.duration) : 'No track') + ' · ' + (hasLyr ? (p.meta.lyrics||'').split('\n').filter(l=>l.trim()).length + ' lines' : 'no lyrics'), 'Load the master audio file, then paste or import the lyric sheet'],
-          ['Stems + word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : (this._localPrep() ? 'Optional · Auto prep on' : 'Optional · skip it')), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
+          ['Word timing', this.state.txBusy ? 'Working…' : (this.state.alignInfo ? this.state.alignInfo.split(' · ').slice(0, 2).join(' · ') : (this._localPrep() ? 'Optional · Auto prep on' : 'Optional · skip it')), 'Split the song into drums, bass, other and a dry lead vocal, time every lyric word on it, and detect the beat grid (runs tools/prep on this computer)'],
           ['Beat 1 placement', b1 ? ('Beat 1 @ ' + fmtMs(p.beatOffset)) : (p.bpm ? 'Estimated grid — set it' : 'Set the BPM first'), 'Drop the downbeat; Verse 1 starts there and everything before it is the Intro'],
           ['Beat markers', nGuides ? (nGuides + ' marker set' + (nGuides>1?'s':'')) : 'None added', 'Add marker lines by measures or by time'],
         ];
@@ -13301,7 +13410,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       waveHintText: this._waveHint(), hasWaveHint: !!String(this._waveHint() || '').trim(),
       _waveHintOld: this.state.pendingStart != null
         ? ('● Section armed at ' + fmtMs(this.state.pendingStart) + ' — play, scrub, take your time, then click the waveform where it ends. Esc cancels.')
-        : 'Ctrl-click — start\u2003\u2003Click — end\u2003\u2003Spacebar — play/pause\u2003\u2003Double-tap — last marker\u2003\u2003Triple-tap — next section',
+        : 'Ctrl-click — start\u2003\u2003Click — end\u2003\u2003Spacebar — play/pause\u2003\u2003Double-tap — last marker or click\u2003\u2003Triple-tap — next section',
       lyricsModalNote: (() => { const n = (p.meta.lyrics||'').split('\n').filter(l => l.trim()).length; return n ? (n + ' lines') : 'paste your lyric sheet with [Section] headers'; })(),
       showLyricsModal: !!this.state.showLyricsModal,
       paneShift: this._paneNow() === 'cards' ? '-66.6667%' : (this._paneNow() === 'macro' ? '-33.3333%' : '0%'),

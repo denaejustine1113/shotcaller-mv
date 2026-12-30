@@ -45,7 +45,7 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   await pg.evaluate(() => { const m = __inst.state.project.macro.find(x => x.label === 'Chorus'); __inst.macroDrafts[m.id] = { start: '00:14:900' }; __inst.onMacroCommit({ target: { dataset: { id: m.id, field: 'start' } } }); }); await pg.waitForTimeout(200);
   { const t = await rule('typed macro start'); check('typed start went to the nearest bar and stays', t.some(x => x.startsWith('Chorus 14.5')), t); }
   await upd(p => ({ ...p, lyricGroups: p.lyricGroups.map(g => ({ ...g })) })); { const t = await look(); check('hand-moved line survives a relayout', t.t.some(x => x.startsWith('Chorus 14.5')), t.t); }
-  await pg.evaluate(() => { const m = __inst.state.project.macro.find(x => x.label === 'Verse 1'); __inst.onMacroBarsCommit({ target: { value: '3.4', dataset: { id: m.id } } }); }); await pg.waitForTimeout(200); await rule('typed 3.4 bars');
+  await pg.evaluate(() => { const m = __inst.state.project.macro.find(x => x.label === 'Verse 1'); __inst.onMacroBarStep({ currentTarget: { dataset: { id: m.id, d: '-1' } } }); }); await pg.waitForTimeout(200); await rule('one measure shorter');
   // title and Tab 4 pattern survive a relayout
   await pg.evaluate(() => { const m = __inst.state.project.macro.find(x => x.label === 'Verse 2'); __inst.onMacroField({ target: { value: 'My part', dataset: { id: m.id, field: 'label' } } }); }); await upd(p => ({ ...p, macro: p.macro.map(m => m.label === 'My part' ? { ...m, editPattern: 'x' } : m), duration: 59.9 }));
   check('typed title and cut pattern kept', await pg.evaluate(() => __inst.state.project.macro.some(m => m.label === 'My part' && m.editPattern === 'x')), (await look()).t); await rule('song length changed');

@@ -31,10 +31,10 @@ print('[prep] stems: go', file=sys.stderr, flush=True)
 while os.path.exists(${JSON.stringify(HOLD)}): time.sleep(.05)
 if 'BOOM' in r['lyrics']: (runs / (run + '.error')).write_text('This file could not be read as audio.'); sys.exit(1)
 s = Path(data) / 'songs' / r['song'] / 'stems'; s.mkdir(parents=True, exist_ok=True)
-for n in ('drums', 'vocals'): shutil.copy(r['upload'], s / (n + '.wav'))
+for n in ('vocals',): shutil.copy(r['upload'], s / (n + '.wav'))
 words = [{'word': w, 'start': 1 + i * .5, 'end': 1.4 + i * .5, 'score': .9} for i, w in enumerate(r['lyrics'].split() or ['heard', 'this'])] if r['words'] else []
 (runs / (run + '.result.json')).write_text(json.dumps({'version': 1, 'words': words, 'meta': {'model': 'whisper-medium', 'mode': 'align'}, 'grid': {'bpm': 96.5, 'beat_offset': .84} if r['grid'] else None,
-  'song': r['name'], 'job': r['song'], 'stems': {n: 'x' for n in ('drums', 'vocals')}, 'stem_urls': {n: '/pro/stem?job=' + r['song'] + '&name=' + n for n in ('drums', 'vocals')}}))
+  'song': r['name'], 'job': r['song'], 'stems': {n: 'x' for n in ('vocals',)}, 'stem_urls': {n: '/pro/stem?job=' + r['song'] + '&name=' + n for n in ('vocals',)}}))
 `;
 (async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-cloud-')); fs.writeFileSync(data + '/fake.py', FAKE); fs.writeFileSync(data + '/srv.py', PY);
@@ -80,13 +80,13 @@ words = [{'word': w, 'start': 1 + i * .5, 'end': 1.4 + i * .5, 'score': .9} for 
   if(process.env.SHOT) await pg.screenshot({ path: process.env.SHOT });
   await st(() => __inst.onCloseLocalPrep());
 
-  // 3. upload: sent in pieces, the page reloads halfway, words + grid + stems still arrive
+  // 3. upload: sent in pieces, the page reloads halfway, words + grid + the separated vocal still arrive
   await lyrics('[Verse 1]\nhello there'); fs.writeFileSync(HOLD, '');
   await st(() => __inst.setState({ view: 'timeline', wfStep: 1, subStep: 1 })); await pg.waitForTimeout(200); await song(path.resolve(__dirname, 'media/song.wav'));
-  check('step shows on the button', await until(() => __inst.renderVals().prepBtnShort === '◌ Splitting stems…'), await st(() => [__inst.renderVals().prepBtnShort, __inst.state.dockNotes]));
+  check('step shows on the button', await until(() => __inst.renderVals().prepBtnShort === '◌ Separating the vocal…'), await st(() => [__inst.renderVals().prepBtnShort, __inst.state.dockNotes]));
   const sent = pieces; check('sent in pieces', sent === Math.ceil(fs.statSync(path.resolve(__dirname, 'media/song.wav')).size / 100000) && sent > 1, sent);
   await load(); await until(() => __inst.state.txBusy); fs.unlinkSync(HOLD);
-  check('finishes after a reload', await until(() => (__inst.state.project.stemNames || []).length === 2 && !__inst.state.txBusy), await st(() => [__inst.state.prepStep, __inst.state.dockNotes]));
+  check('finishes after a reload', await until(() => __inst.state.project.vocalId === 'vocals' && !__inst.state.txBusy), await st(() => [__inst.state.prepStep, __inst.state.dockNotes]));
   check('one run, one song counted', runs === 1 && songs.length === 1, [runs, songs.length]);
 
   // 4. second pass: nothing sent again, nothing counted again

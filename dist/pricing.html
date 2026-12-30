@@ -21,7 +21,7 @@
       <li>The full Phase 1 planner: sections, lip sync, special and B-roll shot cards, beat snapping</li>
       <li>Up to 3 songs, each with full PDF and shot list exports</li>
       <li>The same song never uses a second slot</li>
-      <li>Optional Auto prep on your own computer (word timing and stems)</li>
+      <li>Optional Auto prep on your own computer (word timing)</li>
       <li>Autosave in your browser and project files</li>
     </ul>
     <a class="btn btn-ghost" href="/">Open the app</a>
@@ -50,7 +50,7 @@
 <p>See the <a href="/refunds">refund policy</a> and the <a href="/privacy">privacy policy</a>.</p>
 <script>
 fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-  if (j && j.prep) document.getElementById('prep').textContent = 'Hosted Auto prep: stems and word timing for ' + j.prep.songs + ' songs a month, nothing to install';
+  if (j && j.prep) document.getElementById('prep').textContent = 'Hosted Auto prep: word timing for ' + j.prep.songs + ' songs a month, nothing to install';
   if (j && j.checkout) return;
   document.querySelectorAll('#buy button').forEach(function (b) { b.disabled = true; });
   document.getElementById('soon').hidden = false;

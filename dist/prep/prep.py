@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""ShotCaller MV audio prep: stems, word timing and beat grid for one song.
+"""ShotCaller MV audio prep: word timing and beat grid for one song.
 
 The browser app can't run the ML models, so this script does the heavy audio work
 and hands the app one file it already knows how to load.
 
-    # one song, offline  ->  out/<song>/prep.json (+ stems/, words.json, grid.json)
+    # one song, offline  ->  out/<song>/prep.json (+ words.json, grid.json)
     python tools/prep/prep.py run song.wav --lyrics lyrics.txt
 
-    # or keep it running and use the app's "Stems + word timing" button
+    # or keep it running and use the app's ✦ Prep button
     python tools/prep/prep.py serve
 
 Pipeline (each step can be skipped):
-  1. stems   audio-separator: Demucs htdemucs -> drums / bass / other / vocals,
-             then lead vs backing vocals (karaoke model) and de-reverb of the lead
-             -> stems/vocals_dry.wav
+  1. vocal   audio-separator: Demucs htdemucs takes the vocal out of the mix, then the
+             backing vocals (karaoke model) and the reverb come off the lead
+             -> stems/vocals_dry.wav, the only stem kept. Word timing runs on it.
   2. words   stable-ts (Whisper). With a lyric sheet it ALIGNS your words to the
              dry vocal (it never rewrites them); without one it transcribes. With a
              start mark per section it aligns one section at a time. Aligned edges are
@@ -22,7 +22,7 @@ Pipeline (each step can be skipped):
   3. grid    BPM, beats, downbeats (Beat 1 = first downbeat, after any pickup) and the
              time signature from beat_this on the full mix (MIT, CPU), counted bar by
              bar into meter segments; also grid.beats (Sonic Visualiser). Falls back to
-             allin1 (adds verse/chorus sections) or librosa on the drum stem.
+             allin1 (adds verse/chorus sections) or librosa.
 """
 import argparse
 import email.parser
@@ -34,7 +34,7 @@ import shutil
 import sys
 import tempfile
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 DEFAULT_OUT = Path.home() / 'shotcaller-prep'
@@ -42,9 +42,8 @@ FEATURES = ['sections', 'extras']      # what this copy of the script can do; th
 MODEL_DIR = Path(os.environ.get('SHOTCALLER_MODELS', Path.home() / '.cache' / 'shotcaller-prep' / 'models'))
 
 # audio-separator model files (downloaded on first use, cached by audio-separator)
-STEM_MODEL = 'htdemucs.yaml'                                   # drums / bass / other / vocals (fast)
-STEM_MODEL_BEST = 'htdemucs_ft.yaml'                           # fine-tuned, ~4x slower (--quality best)
-VOCAL_MODEL = 'model_bs_roformer_ep_317_sdr_12.9755.ckpt'      # cleaner vocal (--quality best)
+STEM_MODEL = 'htdemucs.yaml'                                   # takes the vocal out of the mix (fast)
+VOCAL_MODEL = 'model_bs_roformer_ep_317_sdr_12.9755.ckpt'      # the same, cleaner and several times slower (--quality best)
 KARAOKE_MODEL = 'UVR_MDXNET_KARA_2.onnx'                       # lead vs backing vocals
 DEREVERB_MODEL = 'UVR-DeEcho-DeReverb.pth'                     # strips reverb / echo from the lead
 
@@ -71,7 +70,7 @@ def sung_lines(text):
     return out
 
 
-# ---------------------------------------------------------------- 1. stems
+# ---------------------------------------------------------------- 1. the vocal
 
 def _pick(files, outdir, tag):
     """Find the output file whose name carries '(tag)', case-insensitive."""
@@ -85,57 +84,53 @@ def _pick(files, outdir, tag):
     return None
 
 
-def _run_model(model, src, outdir, fmt='WAV'):
+def _run_model(model, src, outdir, only=None):
+    """only = the one track to write; the rest is never made into a file."""
     from audio_separator.separator import Separator
     MODEL_DIR.mkdir(parents=True, exist_ok=True)   # keep downloads (audio-separator's default is /tmp)
-    sep = Separator(output_dir=str(outdir), output_format=fmt, model_file_dir=str(MODEL_DIR), log_level=30)
+    sep = Separator(output_dir=str(outdir), output_format='WAV', model_file_dir=str(MODEL_DIR), log_level=30, output_single_stem=only,
+                    # one pass instead of the default two: the second only polishes, and takes as long again
+                    demucs_params={'segment_size': 'Default', 'shifts': 1, 'overlap': 0.25, 'segments_enabled': True})
     sep.load_model(model_filename=model)
     return sep.separate(str(src))
 
 
 def separate(audio, outdir, quality='fast', dry=True):
-    """Returns {name: path} for drums, bass, other, vocals, and (if dry) vocals_lead,
-    vocals_backing, vocals_dry."""
+    """Makes the vocal that word timing runs on. Returns {name: path} with one entry: vocals_dry,
+    or the best that could be made (vocals_lead, vocals)."""
     outdir = Path(outdir)
     stems_dir = outdir / 'stems'
     work = outdir / '_work'
     stems_dir.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
-    stems = {}
 
-    model = STEM_MODEL_BEST if quality == 'best' else STEM_MODEL
-    log('stems: splitting drums / bass / other / vocals with', model)
-    files = _run_model(model, audio, work)
-    for name, tag in (('drums', 'Drums'), ('bass', 'Bass'), ('other', 'Other'), ('vocals', 'Vocals')):
-        p = _pick(files, work, tag)
-        if p:
-            stems[name] = shutil.move(str(p), stems_dir / (name + '.wav'))
-
-    if quality == 'best':
-        log('stems: cleaner vocal with', VOCAL_MODEL)
-        files = _run_model(VOCAL_MODEL, audio, work)
-        p = _pick(files, work, 'Vocals')
-        if p:
-            stems['vocals'] = shutil.move(str(p), stems_dir / 'vocals.wav')
-
-    if dry and stems.get('vocals'):
-        log('stems: lead vs backing vocals with', KARAOKE_MODEL)
-        files = _run_model(KARAOKE_MODEL, stems['vocals'], work)
-        lead = _pick(files, work, 'Vocals')
-        backing = _pick(files, work, 'Instrumental')
+    model = VOCAL_MODEL if quality == 'best' else STEM_MODEL
+    log('stems: separating the vocal with', model)
+    name, best = 'vocals', _pick(_run_model(model, audio, work, 'Vocals'), work, 'Vocals')
+    if dry and best:
+        log('stems: taking out the backing vocals with', KARAOKE_MODEL)
+        lead = _pick(_run_model(KARAOKE_MODEL, best, work, 'Vocals'), work, 'Vocals')
         if lead:
-            stems['vocals_lead'] = shutil.move(str(lead), stems_dir / 'vocals_lead.wav')
-        if backing:
-            stems['vocals_backing'] = shutil.move(str(backing), stems_dir / 'vocals_backing.wav')
-        if stems.get('vocals_lead'):
+            name, best = 'vocals_lead', lead
             log('stems: removing reverb from the lead with', DEREVERB_MODEL)
-            files = _run_model(DEREVERB_MODEL, stems['vocals_lead'], work)
+            files = _run_model(DEREVERB_MODEL, lead, work)
             p = _pick(files, work, 'No Echo') or _pick(files, work, 'No Reverb') or _pick(files, work, 'noreverb')
             if p:
-                stems['vocals_dry'] = shutil.move(str(p), stems_dir / 'vocals_dry.wav')
-
+                name, best = 'vocals_dry', p
+    out = {}
+    if best:
+        out[name] = str(shutil.move(str(best), str(stems_dir / (name + '.wav'))))
     shutil.rmtree(work, ignore_errors=True)
-    return {k: str(v) for k, v in stems.items()}
+    return out
+
+
+def best_vocal(stems_dir):
+    """The vocal of an earlier run in this folder (older runs kept every stem) -> {name: path}."""
+    for name in ('vocals_dry', 'vocals_lead', 'vocals'):
+        f = Path(stems_dir) / (name + '.wav')
+        if f.is_file():
+            return {name: str(f)}
+    return {}
 
 
 # ---------------------------------------------------------------- 2. words
@@ -704,9 +699,9 @@ def write_beats_tsv(grid, path):
     Path(path).write_text('\n'.join(lines) + ('\n' if lines else ''))
 
 
-def beat_grid(audio, meter=None, drums=None, grid_model='final0'):
+def beat_grid(audio, meter=None, grid_model='final0'):
     """Beats + downbeats. beat_this (MIT, CPU) on the full mix first; then allin1; then
-    librosa on the drum stem. meter=None lets the downbeats decide beats per bar."""
+    librosa. meter=None lets the downbeats decide beats per bar."""
     try:
         from beat_this.inference import File2Beats
         log('grid: beat_this (%s, CPU) on' % grid_model, Path(audio).name)
@@ -724,7 +719,6 @@ def beat_grid(audio, meter=None, drums=None, grid_model='final0'):
     except ImportError:
         pass
     meter = meter or 4
-    audio = drums or audio
     try:
         import allin1  # optional: beats + downbeats + sections in one model
         log('grid: allin1 on', Path(audio).name)
@@ -790,12 +784,12 @@ def run(audio, lyrics_text='', out=None, stems=True, dry=True, quality='fast',
     t0 = time.time()
     if stems:
         st = separate(audio, out, quality=quality, dry=dry)
-    else:   # re-use stems from an earlier run in this folder (e.g. the second, lyric-aligned pass)
-        st = {f.stem: str(f) for f in sorted((out / 'stems').glob('*.wav'))} if (out / 'stems').is_dir() else {}
+    else:   # re-use the vocal from an earlier run in this folder (e.g. the second, lyric-aligned pass)
+        st = best_vocal(out / 'stems')
     bundle = {'version': 1, 'song': audio.name, 'stems': st}
 
     if words:
-        vocal = st.get('vocals_dry') or st.get('vocals_lead') or st.get('vocals') or str(audio)
+        vocal = next(iter(st.values()), str(audio))
         wd = align_words(vocal, lyrics_text, model=model, device=device, language=language, sections=sections, extras=extras)
         bundle.update(wd)
         if lyrics_text.strip():
@@ -805,7 +799,7 @@ def run(audio, lyrics_text='', out=None, stems=True, dry=True, quality='fast',
         log('words: %d timed, %d shaky (score < 0.5)' % (len(wd['words']), shaky))
 
     if grid:
-        g = beat_grid(audio, meter=meter, drums=st.get('drums'), grid_model=grid_model)
+        g = beat_grid(audio, meter=meter, grid_model=grid_model)
         bundle['grid'] = g
         (out / 'grid.json').write_text(json.dumps(g, indent=1))
         write_beats_tsv(g, out / 'grid.beats')
@@ -844,7 +838,7 @@ DEPS = [
     ('soundfile', ['soundfile'], 'reading audio'),
     ('audioread', ['audioread'], 'reading audio'),
     ('librosa', ['librosa>=0.10'], 'audio analysis'),
-    ('audio_separator.separator', ['audio-separator[cpu]>=0.49'], 'stems'),
+    ('audio_separator.separator', ['audio-separator[cpu]>=0.49'], 'separating the vocal'),
     ('stable_whisper', ['stable-ts>=2.19'], 'word timing'),
     ('beat_this.inference', ['beat-this>=1.1'], 'beat grid'),
 ]
@@ -943,8 +937,18 @@ def _preflight():
 
 
 def serve(port=8766, **opts):
+    import hashlib
+    import queue
+    import threading
     import traceback
     libs = {}
+    # One song at a time, on the main thread. Requests get threads of their own, so the health check
+    # and the vocal still answer during a run that takes many minutes.
+    todo, lock, now = queue.Queue(), threading.Lock(), {'job': None, 'last': None}
+
+    def busy():
+        j = now['job']
+        return {'song': j['song'], 'minutes': int((time.time() - j['t0']) / 60)} if j else None
 
     def recheck():
         libs['err'], libs['missing'] = _preflight()
@@ -978,9 +982,9 @@ def serve(port=8766, **opts):
             u = urlparse(self.path)
             if u.path.rstrip('/') in ('/pro/health', '/health'):
                 return self._json(200, {'ok': True, 'service': 'shotcaller-prep', 'python': sys.executable,
-                                       'features': FEATURES, 'import_error': libs['err'], 'missing': libs['missing']})
+                                       'features': FEATURES, 'busy': busy(), 'import_error': libs['err'], 'missing': libs['missing']})
             if u.path.rstrip('/') == '/pro/stem':
-                # stem audio for the app's stem lanes; only files inside DEFAULT_OUT/<job>/stems
+                # the separated vocal, for the app's word editor; only files inside DEFAULT_OUT/<job>/stems
                 q = parse_qs(u.query)
                 job, name = (q.get('job') or [''])[0], (q.get('name') or [''])[0]
                 if not re.fullmatch(r'[\w\-]+', job or '') or not re.fullmatch(r'[\w]+', name or ''):
@@ -1001,42 +1005,29 @@ def serve(port=8766, **opts):
         def do_POST(self):
             if self.path.rstrip('/') != '/pro/transcribe':
                 return self._json(404, {'error': 'not found'})
-            if libs['err']:
-                recheck()   # libraries installed while the service runs count without a restart
-            if libs['err']:
-                return self._json(500, {'error': libs['err'], 'missing': libs['missing']})
             try:
                 n = int(self.headers.get('Content-Length') or 0)
-                fields, files = _multipart(self.headers, self.rfile.read(n))
+                fields, files = _multipart(self.headers, self.rfile.read(n))   # read it all first: answering early drops the connection
                 if 'audio' not in files:
                     return self._json(400, {'error': 'send the song as the "audio" field'})
                 fname, data = files['audio']
-                stem = Path(fname).stem or 'song'
-                o = dict(opts)
-                job = fields.get('job', '')
-                if job and re.fullmatch(r'[\w\-]+', job) and (DEFAULT_OUT / job / 'stems').is_dir():
-                    out = DEFAULT_OUT / job       # second pass: same song, keep its stems
-                    o['stems'] = False
-                else:
-                    out = DEFAULT_OUT / ('%s-%s' % (re.sub(r'[^\w\-]+', '_', stem), time.strftime('%Y%m%d-%H%M%S')))
-                out.mkdir(parents=True, exist_ok=True)
-                src = out / ('source' + (Path(fname).suffix or '.wav'))
-                src.write_bytes(data)
-                if fields.get('stems') == '0':
-                    o['stems'] = False
-                if fields.get('grid') == '0':
-                    o['grid'] = False
-                if fields.get('words') == '0':
-                    o['words'] = False
-                if fields.get('sections'):
-                    o['sections'] = json.loads(fields['sections'])
-                bundle = run(src, fields.get('lyrics', ''), out=out, **o)
-                bundle['song'] = fname
-                bundle['out_dir'] = str(out)
-                bundle['job'] = out.name
-                bundle['stem_urls'] = {k: 'http://127.0.0.1:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
-                                       for k in bundle.get('stems', {})}
-                self._json(200, bundle)
+                key = hashlib.sha256(json.dumps(sorted(fields.items())).encode() + b'\0' + data).hexdigest()
+                with lock:
+                    job, last = now['job'], now['last']
+                    if not job and last and last['key'] == key and Path(last['answer'][1]['out_dir']).is_dir():
+                        job = last       # finished while the page was closed or reloading
+                    elif job and job['key'] != key:
+                        b = busy()
+                        return self._json(409, {'busy': b, 'error': 'still working on "%s" (%d min so far). Wait for it to finish, then press ✦ Prep again. To drop that song, press Ctrl+C in the prep window and start it again.' % (b['song'], b['minutes'])})
+                    elif not job:
+                        job = {'key': key, 'song': fname, 'fields': fields, 'data': data, 't0': time.time(),
+                               'done': threading.Event(), 'answer': None}
+                        now['job'] = job
+                        todo.put(job)
+                job['done'].wait()       # the same song asked for again (page reloaded) waits for the run already going
+                self._json(*job['answer'])
+            except (ConnectionError, TimeoutError):
+                log('the page closed before the answer was sent; the results are saved')
             except Exception as e:  # report to the app instead of dropping the connection
                 log('error:', repr(e))
                 log(traceback.format_exc().rstrip())
@@ -1045,11 +1036,62 @@ def serve(port=8766, **opts):
         def log_message(self, fmt, *a):
             log(fmt % a)
 
-    srv = HTTPServer(('127.0.0.1', port), H)
+    def work(job):
+        if libs['err']:
+            recheck()   # libraries installed while the service runs count without a restart
+        if libs['err']:
+            return 500, {'error': libs['err'], 'missing': libs['missing']}
+        try:
+            fields, fname = job['fields'], job['song']
+            o = dict(opts)
+            old = fields.get('job', '')
+            if old and re.fullmatch(r'[\w\-]+', old) and (DEFAULT_OUT / old / 'stems').is_dir():
+                out = DEFAULT_OUT / old       # second pass: same song, keep its vocal
+                o['stems'] = False
+            else:
+                out = DEFAULT_OUT / ('%s-%s' % (re.sub(r'[^\w\-]+', '_', Path(fname).stem or 'song'), time.strftime('%Y%m%d-%H%M%S')))
+            out.mkdir(parents=True, exist_ok=True)
+            src = out / ('source' + (Path(fname).suffix or '.wav'))
+            src.write_bytes(job['data'])
+            for k in ('stems', 'grid', 'words'):
+                if fields.get(k) == '0':
+                    o[k] = False
+            if fields.get('sections'):
+                o['sections'] = json.loads(fields['sections'])
+            bundle = run(src, fields.get('lyrics', ''), out=out, **o)
+            bundle['song'] = fname
+            bundle['out_dir'] = str(out)
+            bundle['job'] = out.name
+            bundle['stem_urls'] = {k: 'http://127.0.0.1:%d/pro/stem?job=%s&name=%s' % (port, out.name, k)
+                                   for k in bundle.get('stems', {})}
+            return 200, bundle
+        except Exception as e:  # report to the app
+            log('error:', repr(e))
+            log(traceback.format_exc().rstrip())
+            return 500, {'error': str(e)}
+
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = os.name != 'nt'   # on Windows it would let two copies share the port
+
+    try:
+        srv = Server(('127.0.0.1', port), H)
+    except OSError as e:
+        sys.exit('Port %d is already in use (%s). The prep is probably running in another window: use that one, or close it first.' % (port, e))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
     log('listening on http://127.0.0.1:%d  (POST /pro/transcribe, GET /pro/health). Ctrl+C to stop.' % port)
     log('results are saved under', DEFAULT_OUT)
     try:
-        srv.serve_forever()
+        while True:
+            try:
+                job = todo.get(timeout=0.5)   # a short wait, so Ctrl+C works on Windows
+            except queue.Empty:
+                continue
+            job['answer'] = work(job)
+            with lock:
+                job['data'] = None
+                now['last'], now['job'] = (job if job['answer'][0] == 200 else None), None
+            job['done'].set()
     except KeyboardInterrupt:
         pass
 
@@ -1061,10 +1103,10 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
 
     def common(p):
-        p.add_argument('--no-stems', action='store_true', help='skip stem separation (align on the full mix)')
-        p.add_argument('--no-dry', action='store_true', help='keep the plain vocal stem; skip lead/backing split and de-reverb')
+        p.add_argument('--no-stems', action='store_true', help='skip separating the vocal (align on the full mix)')
+        p.add_argument('--no-dry', action='store_true', help='keep the plain vocal; skip taking out backing vocals and reverb')
         p.add_argument('--quality', choices=['fast', 'best'], default='fast',
-                       help='best = fine-tuned Demucs + a BS-RoFormer vocal pass (several times slower, cleaner)')
+                       help='best = BS-RoFormer takes the vocal out (several times slower, cleaner)')
         p.add_argument('--model', default='auto',
                        help='Whisper model: tiny, base, small, medium, large-v3 (auto = medium when timing your lyrics; to transcribe, small on CPU and large-v3 on a GPU)')
         p.add_argument('--device', default='auto', help='auto, cuda, cpu or mps')

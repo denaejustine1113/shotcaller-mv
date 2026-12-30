@@ -97,10 +97,10 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   await pg.locator('button[data-d="1"][title="Next word"]').click(); await pg.waitForTimeout(150);
   check('next word: moves on and stops the sound', await pg.evaluate(() => __inst.state.wordEdit === 4 && !__inst._wfP && !__inst.state.wfPlaying), null);
 
-  // with a vocal stem loaded, the editor uses it instead of the mix
-  await pg.evaluate(() => { const sr = 8000, n = sr * 14, d = new DataView(new ArrayBuffer(44 + n * 2)), s = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0))); s(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, 'data'); d.setUint32(40, n * 2, true); for(let i = 0; i < n; i++) d.setInt16(44 + i * 2, 12000 * Math.sin(2 * Math.PI * 400 * i / sr), true); return __inst._initStem('vocals_lead', new Blob([d.buffer], { type: 'audio/wav' })); });
+  // with the separated vocal loaded, the editor uses it instead of the mix
+  await pg.evaluate(() => { const sr = 8000, n = sr * 14, d = new DataView(new ArrayBuffer(44 + n * 2)), s = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0))); s(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, 'data'); d.setUint32(40, n * 2, true); for(let i = 0; i < n; i++) d.setInt16(44 + i * 2, 12000 * Math.sin(2 * Math.PI * 400 * i / sr), true); return __inst._setVocal('vocals_lead', new Blob([d.buffer], { type: 'audio/wav' })); });
   await pick(3); await pg.waitForTimeout(400); await pg.locator('[data-wfplay="word"]').click(); await pg.waitForTimeout(300); o = await last();
-  check('vocal stem is what plays', near(hz(o), 400, 10) && /Vocal only/.test(await pg.locator('[data-wfsrc]').innerText()), hz(o));
+  check('the separated vocal is what plays', near(hz(o), 400, 10) && /Vocal only/.test(await pg.locator('[data-wfsrc]').innerText()), hz(o));
   await pg.locator('[data-wfsrc]').click(); await pg.waitForTimeout(150); await pg.locator('[data-wfplay="word"]').click(); await pg.waitForTimeout(300); o = await last();
   check('switch to the full song', near(hz(o), 260, 8), hz(o));
   await pg.evaluate(() => __inst._closeLyricsModal()); await pg.waitForTimeout(150);
