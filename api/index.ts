@@ -8,11 +8,15 @@
 //   POST /api/license/validate         { key, instance } → { valid, error? }
 //   POST /api/license/deactivate       { key, instance } → { ok }
 //   POST /api/stripe-webhook           Stripe events → issues the key on payment; a full refund cancels the subscription
-//   GET  /api/config                   { checkout } → the app greys out Get Pro until STRIPE_CHECKOUT=1 (runtime, no rebuild)
+//   POST /api/prep                     { key, instance, song? } → { ticket, url, used, limit, resets } for hosted Auto prep; a song counts once a month
+//   POST /api/prep/refund              { key, instance, refund } → { used } gives a song back when its run failed
+//   GET  /api/config                   { checkout, prep } → the app greys out Get Pro until STRIPE_CHECKOUT=1, and shows hosted
+//                                      Auto prep once PREP_CLOUD_URL + PREP_TICKET_SECRET are set (runtime, no rebuild)
 import {
   PRODUCT_TAG, actsOf, cfg, cleanInstance, keyObject, makeKey, payingProblem, stripe, verifyWebhook,
   type StripeObj,
 } from '../server/licence';
+import { packSongs, prepCfg, prepOn, refundedSong, resets, songsUsed, ticket } from '../server/prep';
 
 /** Get Pro is live only when STRIPE_CHECKOUT=1 and the Stripe settings are present. */
 const checkoutOn = () => (process.env.STRIPE_CHECKOUT || '').trim() === '1' && !!cfg().secret && !!cfg().prices.monthly && !!cfg().prices.annual;
@@ -131,6 +135,34 @@ async function licence(action: string, req: Request): Promise<Response> {
   return json({ valid: true });
 }
 
+/** Hosted Auto prep: a ticket for the prep server. With a song (SHA-256 of the file) it is counted first. */
+async function prepTicket(req: Request, refund: boolean): Promise<Response> {
+  if (!prepOn() || !cfg().secret || !cfg().signing) return json({ error: 'Hosted Auto prep isn’t open yet.' }, 503);
+  let body: { key?: string; instance?: string; song?: string; refund?: string };
+  try { body = (await req.json()) as typeof body; } catch { return json({ error: 'Bad request.' }, 400); }
+  const song = String(body.song || '');
+  if (song && !/^[a-f0-9]{64}$/.test(song)) return json({ error: 'Bad request.' }, 400);
+  const found = await lookup(body.key || '');
+  if ('error' in found) return json({ error: found.error }, 403);
+  if (!actsOf(found.obj.metadata).includes(cleanInstance(body.instance))) return json({ error: 'This browser was removed from the key.' }, 403);
+  const { url, songs: limit } = prepCfg();
+  let used = songsUsed(found.obj.metadata);
+  const save = (list: string[]) => { used = list; return stripe('POST', found.path, { 'metadata[scm_prep]': packSongs(list) }); };
+  if (refund) {
+    const back = refundedSong(body.refund || '', found.obj.id).slice(0, 8);
+    if (back && used.includes(back)) await save(used.filter((s) => s !== back));
+    return json({ used: used.length, limit, resets: resets() });
+  }
+  const id = song.slice(0, 8);
+  if (id && !used.includes(id)) {
+    if (used.length >= limit) {
+      return json({ error: `You’ve used all ${limit} songs for this month. The count starts over on ${resets()}.`, limitReached: true, used: used.length, limit, resets: resets() }, 429);
+    }
+    await save([...used, id]);
+  }
+  return json({ ticket: ticket(found.obj.id, song), url, used: used.length, limit, resets: resets() });
+}
+
 /** A fully refunded subscription payment: cancel that subscription now, so its key stops working. */
 async function cancelRefunded(charge: StripeObj): Promise<void> {
   if (!charge.refunded || typeof charge.payment_intent !== 'string') return;
@@ -172,9 +204,10 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, '');
     try {
-      if (req.method === 'GET' && path === '/api/config') return json({ checkout: checkoutOn() });
+      if (req.method === 'GET' && path === '/api/config') return json({ checkout: checkoutOn(), prep: prepOn() ? { songs: prepCfg().songs } : null });
       if (req.method === 'POST' && path === '/api/checkout') return await checkout(req);
       if (req.method === 'GET' && path === '/api/license') return await keyForSession(url);
+      if (req.method === 'POST' && (path === '/api/prep' || path === '/api/prep/refund')) return await prepTicket(req, path.endsWith('refund'));
       const m = /^\/api\/license\/(activate|validate|deactivate)$/.exec(path);
       if (req.method === 'POST' && m) return await licence(m[1], req);
       if (req.method === 'POST' && path === '/api/stripe-webhook') return await webhook(req);

@@ -12,7 +12,7 @@
 <header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="ShotCaller MV" /></a><nav><a href="/">Open the app</a><a href="/pricing">Pricing</a><a href="/refunds">Refunds</a><a href="/privacy">Privacy</a></nav></header>
 <main>
 <h1>Pricing</h1>
-<p class="muted">ShotCaller MV runs in your browser. Your songs and shot plans stay on your computer.</p>
+<p class="muted">ShotCaller MV runs in your browser. Your songs and shot plans stay on your computer, unless you choose hosted Auto prep.</p>
 <div class="plans">
   <section class="plan">
     <h2>Free</h2>
@@ -34,7 +34,7 @@
       <li>Unlimited songs</li>
       <li>Unlimited PDF and shot list exports</li>
       <li>Everything in Free</li>
-      <li>Hosted auto prep when it launches</li>
+      <li id="prep">Hosted Auto prep when it launches</li>
     </ul>
     <div class="buy-row" id="buy">
       <form method="post" action="/api/checkout"><input type="hidden" name="plan" value="annual" /><button class="btn" type="submit">Get Pro yearly</button></form>
@@ -50,6 +50,7 @@
 <p>See the <a href="/refunds">refund policy</a> and the <a href="/privacy">privacy policy</a>.</p>
 <script>
 fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+  if (j && j.prep) document.getElementById('prep').textContent = 'Hosted Auto prep: word timing for ' + j.prep.songs + ' songs a month, nothing to install';
   if (j && j.checkout) return;
   document.querySelectorAll('#buy button').forEach(function (b) { b.disabled = true; });
   document.getElementById('soon').hidden = false;
