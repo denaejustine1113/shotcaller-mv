@@ -769,7 +769,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <sc-if value="{{ hasDockNote }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onDockNotice }}" title="{{ dockNoteTitle }}" style="{{ dockNoteStyle }}">{{ dockNote }}</button></sc-if>
             </sc-if>
             <sc-if value="{{ su3 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onStartBeat1 }}" title="Zooms to the 1/16 grid at the top of the song, then waits for your downbeat" style="{{ setB1Style }}">{{ setB1Label }}</button>
+              <button sc-camel-on-click="{{ onStartBeat1 }}" title="Click this, then click your downbeat on the waveform" style="{{ setB1Style }}">{{ setB1Label }}</button>
               <span style="{{ b1HintStyle }}">{{ b1Hint }}</span>
               <span style="flex:none;display:flex;gap:4px;align-items:center;margin-left:auto;" data-tempofix="1">
                 <button data-f="x2" sc-camel-on-click="{{ onTempoScale }}" title="Double the tempo (the grid was half-time)" style="{{ fixBtnStyle }}">×2</button>
@@ -811,7 +811,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <button sc-camel-on-click="{{ onDockLock }}" title="Lock (or unlock) every macro section once you've checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#FFC24D;color:#130F17;border:none;">🔒 Lock all macro sections</button>
             </sc-if>
             <sc-if value="{{ t2Mac }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onGoMacroBounds }}" title="Span each macro section on the waveform by hand — edges snap to the 16th" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#FFC24D;color:#130F17;border:none;">{{ mbGoLabel }}</button>
+              <button sc-camel-on-click="{{ onGoMacroBounds }}" title="Span each macro section on the waveform by hand, or drag a line: it moves one measure at a time" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#FFC24D;color:#130F17;border:none;">{{ mbGoLabel }}</button>
               <sc-if value="{{ mbMode }}" hint-placeholder-val="{{ false }}">
                 <button sc-camel-on-click="{{ onDoneMacroBounds }}" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#0F0C14;border:none;">✓ Done</button>
               </sc-if>
@@ -1184,27 +1184,26 @@ Hook line here
                   </sc-if>
                   <sc-if value="{{ lc.dated }}" hint-placeholder-val="{{ true }}">
                   <sc-if value="{{ lc.titled }}" hint-placeholder-val="{{ true }}">
-                  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;">
                     <input type="checkbox" data-id="{{ lc.id }}" checked="{{ lc.chk }}" sc-camel-on-change="{{ onRowCheck }}" title="Check to include this section in Lock all / Clear all / Create-from actions" style="{{ checkBoxStyle }}">
                     <button data-i="{{ lc.i }}" data-id="{{ lc.id }}" sc-camel-on-click="{{ onLbDot }}" title="Show this micro section on the waveform" style="cursor:pointer;width:9px;height:9px;border-radius:50%;background:{{ lc.color }};border:none;padding:0;flex:none;"></button>
                     <span style="font-family:'JetBrains Mono';font-size:12px;font-weight:800;color:{{ lc.color }};flex:none;">{{ lc.num }}</span>
                     <input data-id="{{ lc.id }}" sc-camel-default-value="{{ lc.name }}" sc-camel-on-change="{{ onLbTitle }}" title="Rename this lyrical section — clear it to go back to the automatic name" placeholder="Section name" style="{{ lc.titleStyle }}" style-hover="border-color:var(--line);" style-focus="border-color:{{ lc.color }};background:var(--panel);">
-                    <div style="flex:1;"></div>
                     <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onRestartLb }}" title="Back to the start of this micro section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 8px;font-size:11px;flex:none;">⏮</button>
-                    <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onLbPlay }}" title="Play this lyrical section — if the lyrics aren't fully inside, realign it" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 11px;font-size:11px;min-width:56px;flex:none;">{{ lc.playIcon }}</button>
+                    <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onLbPlay }}" title="Play this lyrical section — if the lyrics aren't fully inside, realign it" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 0;font-size:11px;width:66px;white-space:nowrap;flex:none;">{{ lc.playIcon }}</button>
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onToggleLbLock }}" title="Lock this lyrical section" style="{{ lc.lockStyle }}">{{ lc.lockIcon }}</button>
-                    <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;">✕</button>
+                    <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;padding:0;font-size:11px;flex:none;">✕</button>
+                    <button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button>
                   </div>
-                  <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button></div>
                   </sc-if>
                   <sc-if value="{{ lc.trailing }}" hint-placeholder-val="{{ false }}">
                   <div title="Trailing lines after a music break: no title, same bracket and macro section as the card above, its own lip sync card later" style="display:flex;align-items:center;gap:8px;">
                     <input type="checkbox" data-id="{{ lc.id }}" checked="{{ lc.chk }}" sc-camel-on-change="{{ onRowCheck }}" title="Check to include this section in Lock all / Clear all / Create-from actions" style="{{ checkBoxStyle }}">
                     <div style="flex:1;"></div>
                     <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onRestartLb }}" title="Back to the start of this micro section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 8px;font-size:11px;flex:none;">⏮</button>
-                    <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onLbPlay }}" title="Play this lyrical section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 11px;font-size:11px;min-width:56px;flex:none;">{{ lc.playIcon }}</button>
+                    <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onLbPlay }}" title="Play this lyrical section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 0;font-size:11px;width:66px;white-space:nowrap;flex:none;">{{ lc.playIcon }}</button>
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onToggleLbLock }}" title="Lock this lyrical section" style="{{ lc.lockStyle }}">{{ lc.lockIcon }}</button>
-                    <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;">✕</button>
+                    <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onDeleteLyricGroup }}" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:26px;height:26px;padding:0;font-size:11px;flex:none;">✕</button>
                     <button data-kind="micro" data-id="{{ lc.id }}" sc-camel-on-click="{{ onSendOneToCards }}" title="Make this micro section a shot card (cards already there adapt around it)" style="cursor:pointer;background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;white-space:nowrap;flex:none;">→ Send to shot cards</button>
                   </div>
                   </sc-if>
@@ -1261,14 +1260,20 @@ Hook line here
                 <span data-id="{{ mb.id }}" sc-camel-on-pointer-down="{{ onMacroColorDown }}" title="Click to change colour · click-drag to reorder up/down" style="width:14px;height:14px;border-radius:3px;background:{{ mb.color }};flex:none;cursor:pointer;"></span>
                 <sc-if value="{{ mb.colorOpen }}" hint-placeholder-val="{{ false }}"><span style="display:flex;align-items:center;gap:4px;flex:none;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;"><sc-for list="{{ mb.swatches }}" as="sw"><button data-id="{{ sw.id }}" data-c="{{ sw.c }}" sc-camel-on-click="{{ onPickMacroColor }}" title="{{ sw.c }}" style="{{ sw.style }}"></button></sc-for><input type="color" data-id="{{ mb.id }}" value="{{ mb.color }}" sc-camel-on-change="{{ onPickMacroColor }}" title="Any colour" style="width:22px;height:20px;padding:0;border:none;background:transparent;cursor:pointer;"><button sc-camel-on-click="{{ onCloseMacroColor }}" title="Close" style="cursor:pointer;background:transparent;border:none;color:var(--dim);font-size:11px;padding:0 2px;">✕</button></span></sc-if>
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onJumpToMacroWave }}" title="Show this macro section on the waveform" style="cursor:pointer;width:8px;height:8px;border-radius:50%;background:{{ mb.color }};border:none;padding:0;flex:none;"></button>
-                <input data-id="{{ mb.id }}" data-field="label" sc-camel-on-change="{{ onMacroField }}" value="{{ mb.label }}" disabled="{{ mb.locked }}" style="{{ mb.labelStyle }}">
+                <input data-id="{{ mb.id }}" data-field="label" sc-camel-on-change="{{ onMacroField }}" value="{{ mb.label }}" placeholder="No title" disabled="{{ mb.locked }}" style="{{ mb.labelStyle }}">
                 <input data-tmask="1" data-id="{{ mb.id }}" data-field="start" sc-camel-on-input="{{ onMacroDraft }}" sc-camel-on-blur="{{ onMacroCommit }}" sc-camel-on-key-down="{{ onTimeSetKey }}" value="{{ mb.start }}" disabled="{{ mb.locked }}" style="{{ mb.timeStyle }}">
                 <button data-t="{{ mb.startSec }}" data-k="{{ mb.id }}s" sc-camel-on-click="{{ onCopyTime }}" title="Copy start time" style="{{ mb.copyStartStyle }}">⧉</button>
                 <span style="color:var(--dim);flex:none;">→</span>
                 <input data-tmask="1" data-id="{{ mb.id }}" data-field="end" sc-camel-on-input="{{ onMacroDraft }}" sc-camel-on-blur="{{ onMacroCommit }}" sc-camel-on-key-down="{{ onTimeSetKey }}" value="{{ mb.end }}" disabled="{{ mb.locked }}" style="{{ mb.timeStyle }}">
                 <button data-t="{{ mb.endSec }}" data-k="{{ mb.id }}e" sc-camel-on-click="{{ onCopyTime }}" title="Copy stop time" style="{{ mb.copyEndStyle }}">⧉</button>
                 <span title="{{ mb.barStats }}" style="font-family:'JetBrains Mono';font-size:11px;color:var(--soft);white-space:pre;flex:none;text-align:right;font-variant-numeric:tabular-nums;cursor:help;">{{ mb.durPad }}</span>
-                <span data-id="{{ mb.id }}" title="Length in measures" style="{{ mb.barsStyle }}">{{ mb.barsVal }}</span>
+                <span data-macrobars="{{ mb.id }}" style="display:inline-flex;align-items:center;gap:4px;flex:none;">
+                  <span title="Length in measures" style="{{ mb.barsStyle }}">{{ mb.barsVal }}</span>
+                  <span style="display:flex;flex-direction:column;gap:2px;">
+                    <button data-id="{{ mb.id }}" data-d="1" sc-camel-on-click="{{ onMacroBarStep }}" disabled="{{ mb.noUp }}" title="One measure longer. The section after it gives up a measure; locked sections never move" style="{{ mb.upStyle }}">▲</button>
+                    <button data-id="{{ mb.id }}" data-d="-1" sc-camel-on-click="{{ onMacroBarStep }}" disabled="{{ mb.noDn }}" title="One measure shorter. The section after it takes the measure; if that one is locked, an untitled section fills the space" style="{{ mb.dnStyle }}">▼</button>
+                  </span>
+                </span>
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onRestartMacro }}" title="Back to the start of this macro section" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;width:28px;height:28px;font-size:11px;padding:0;">⏮</button>
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onSeekMacro }}" title="Play / pause this macro-section" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;width:28px;height:28px;font-size:11px;">{{ mb.playIcon }}</button>
                 <button data-id="{{ mb.id }}" sc-camel-on-click="{{ onToggleMacroLock }}" title="Lock this macro-section in place" style="{{ mb.lockStyle }}">{{ mb.lockIcon }}</button>

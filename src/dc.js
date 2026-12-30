@@ -875,6 +875,7 @@ class Component extends DCLogic {
         // Mapping page: SPACE does nothing — sectioning there is mouse-driven
         if(this.state.view === 'mapping') return;
         if(this.state.view !== 'timeline' && this.state.view !== 'lyricbounds') return;
+        if(e.repeat) return;   // held down is one press, not many taps
         const now = e.timeStamp || performance.now();   // when the key went down, not when a busy page got to it (two slow taps read as a double-tap)
         // Set-macro mode: single space = play/pause; DOUBLE-tap = set the section end here
         if(this.state.setMacroActive){
@@ -891,7 +892,7 @@ class Component extends DCLogic {
           this._doubleSpace();
         } else {
           // remember where this burst of taps began, so a triple-tap measures from there
-          this._tapOrigin = { t: this.state.currentTime || 0, playing: !!(this.audio && !this.audio.paused) };
+          this._tapOrigin = this._tapFrom();
           this._lastSpace = now; this.onTogglePlay();
         }
       }
@@ -2077,45 +2078,30 @@ class Component extends DCLogic {
     if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t);
     this.setState({ currentTime: t });
   }
-  // Spacebar double-tap: stop and reset the playhead to the marker (or the start)
-  // triple-tap SPACE: jump to the next section start ahead of where the taps began
-  _tripleSpace(){
-    const o = this._tapOrigin || { t: this.state.currentTime || 0, playing: false };
-    const nxt = this._sectionStops().find(x => x > o.t + 0.05);
-    if(nxt == null) return;                                   // nothing ahead — stay put
+  // SPACE taps (Denae, 2026-12-30): 1 = play / pause · 2 = back to the last place you clicked on
+  // the waveform or dropped a marker (_spot) · 3 = the next section ahead of where the taps began.
+  // The first tap already toggled playback, so both go by how things were before it.
+  _tapFrom(){ return { t: this._ws ? this._wsTime() : this.audio ? this.audio.currentTime : (this.state.currentTime || 0), playing: !!(this.state.playing || (this.audio && !this.audio.paused)) }; }
+  _tapJump(t, play){
     if(this.audio) this.audio.pause();
-    this._playUntil = null;
-    this.marker = nxt; this.seek(nxt);
-    if(o.playing && this.audio){ const pr = this.audio.play(); if(pr && pr.catch) pr.catch(() => {}); this.setState({ playing: true }); }
-    else this.setState({ playing: false });
+    this._playUntil = null; this._activeId = null; this._liveSecId = null;
+    this.marker = t; this.seek(t);
+    this.setState({ playing: false, activePlayId: null });
+    if(play) this.onTogglePlay();
+  }
+  _tripleSpace(){
+    const o = this._tapOrigin || this._tapFrom(), nxt = this._sectionStarts().find(x => x > o.t + 0.05);
+    this._tapJump(nxt == null ? o.t : nxt, o.playing);        // nothing ahead: stay where you were
   }
   _doubleSpace(){
-    const wasPlaying = !!(this.audio && !this.audio.paused);
-    if(this._sectioningActive() && this._lastDropT != null){
-      if(this.audio) this.audio.pause();
-      this._playUntil = null;
-      this.marker = this._lastDropT; this.seek(this._lastDropT);
-      if(wasPlaying && this.audio){ const pr = this.audio.play(); if(pr && pr.catch) pr.catch(() => {}); this.setState({ playing: true }); }
-      else this.setState({ playing: false });
-      return;
-    }
-    if(this.audio) this.audio.pause();
-    this._playUntil = null;
-    const t = this.state.currentTime || 0;
-    const stops = this._sectionStops();
-    if(wasPlaying){
-      // restart the section we're inside
-      let start = 0;
-      for(const x of stops){ if(x <= t + 0.02) start = x; else break; }
-      this.marker = start; this.seek(start);
-      this.setState({ playing: false });
-    } else {
-      // paused → jump to the next section start
-      const nxt = stops.find(x => x > t + 0.05);
-      const target = nxt != null ? nxt : t;
-      this.marker = target; this.seek(target);
-      this.setState({ playing: false });
-    }
+    const o = this._tapOrigin || this._tapFrom();
+    this._tapJump(Math.min(this._spot || 0, this.state.project.duration || 0), o.playing);
+  }
+  // starts of the kind of section you're looking at: micro, macro or shot cards
+  _sectionStarts(){
+    const st = this.state, p = st.project, w = st.wfStep || 1, mi = p.lyricGroups || [], ma = p.macro || [], ca = (p.sections || []).filter(c => !c.undated);
+    const want = st.lbMode ? [mi, ma] : st.mbMode ? [ma, mi] : st.cardMode || w > 2 ? [ca, ma, mi] : w === 2 && st.activePane === 'lyricbounds' ? [mi, ma] : [ma, mi, ca];
+    return (want.find(l => l.length) || []).map(x => x.start).sort((a, b) => a - b);
   }
 
   // ---------- snapping ----------
@@ -2218,7 +2204,7 @@ class Component extends DCLogic {
     if(!dur) return;
     const rect = this.overlayRef.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    if(this._marking() && !this.state.armBeat1){ const m = x / rect.width * dur; this.marker = m; this.seek(m); this._setMark(m); return; }
+    if(this._marking() && !this.state.armBeat1){ const m = x / rect.width * dur; this.marker = m; this._spot = m; this.seek(m); this._setMark(m); return; }
     const t = this.snapTime(x / rect.width * dur);
     if(this.state.armBeat1 && this.state.project.bpm){
       // Beat 1 is the ORIGIN, not just a phase: the point you click becomes the start of
@@ -2243,7 +2229,7 @@ class Component extends DCLogic {
           ? (afterVocals ? 'Beat 1 lands after the vocals have already begun.' : 'Beat 1 lands more than a quarter of the way into the song.')
           : null });
       }
-      this.setState(st => ({ armBeat1: false, zoom: 10, b1Waiting: false }), () => {
+      this.setState(st => ({ armBeat1: false, b1Waiting: false }), () => {
         this._measure();
         // Beat 1 is also the top of Verse 1 — everything before it is the Intro.
         if((this.state.wfStep||1) === 1 && (this.state.subStep||1) === 3) this._advanceSub(4);
@@ -2257,7 +2243,7 @@ class Component extends DCLogic {
       this._selAnchor = t;
       this._selEndT = t;
       this._updateSel(t, t);
-      this.marker = t; this.seek(t);
+      this.marker = t; this._spot = t; this.seek(t);
       this.setState({ pendingStart: t });
       this._armHover(true);
       window.addEventListener('pointermove', this._onSelMove);
@@ -2274,11 +2260,11 @@ class Component extends DCLogic {
           this._clearSel();
           this._spawnFromRange(lo, hi);
         });
-        this.marker = t; this.seek(t);
+        this.marker = t; this._spot = t; this.seek(t);
         return;
       }
     }
-    this.marker = t; this._clickStart = t;
+    this.marker = t; this._clickStart = t; this._spot = t;
     this.seek(t);
   }
   // double-click = drop a persistent individual beat marker (snapped to the nearest beat)
@@ -2366,7 +2352,7 @@ class Component extends DCLogic {
   _clearSel(){ const el = this.selectionRef.current; if(el) el.style.display = 'none'; }
   _sectioningActive(){ const st = this.state; return !!(st.lbMode || st.mbMode || st.cardMode); }
   _spawnFromRange(lo, hi){
-    this._lastDropT = round3(hi);                // double-tap SPACE returns here while sectioning
+    this._spot = round3(hi);                     // double-tap SPACE returns here
     if(this.state.lbMode){ this._addLyricGroup(lo, hi); return; }
     if(this.state.mbMode){ this._addMacroSpan(lo, hi); return; }
     this.logEvent('wave_ctrl_drag_card');
@@ -2462,6 +2448,7 @@ class Component extends DCLogic {
     e.stopPropagation(); e.preventDefault();
     const id = e.currentTarget.dataset.id, edge = e.currentTarget.dataset.edge, kind = e.currentTarget.dataset.kind;
     if(this.state.mergeMode && kind === 'card') return; // merge mode: barriers are for merging, not moving
+    if(kind === 'macro' && this._macroEdgeDown(e, id, edge)) return;
     const list = kind === 'macro' ? this.state.project.macro : this.state.project.sections;
     const me = list.find(x => x.id === id);
     // locked sections can't be resized, but pressing their barrier still arms playback
@@ -2476,6 +2463,28 @@ class Component extends DCLogic {
     this._edgeDownX = e.clientX; this._edgeDownY = e.clientY; this._edgeMoved = false;
     window.addEventListener('pointermove', this._onEdgeMove);
     window.addEventListener('pointerup', this._onEdgeUp);
+  }
+  // Dragging a macro line (Denae, 2026-12-30: a line moved by hand goes where it's put and stays).
+  // The line between two sections belongs to both; next to a locked section only the unlocked side
+  // moves and the space it leaves is filled (_settleMacros). Each side keeps at least one measure.
+  _macroEdgeDown(e, id, edge){
+    const bar = this._barSeconds(); if(!bar) return false;
+    const { b1, end } = this._barRange(), at = (o, k) => { const bn = this.boundaryNeighbor('macro', o, k); return bn && bn.nb; };
+    let me = (this.state.project.macro || []).find(x => x.id === id); if(!me) return false;
+    let nb = at(id, edge);
+    if((isLeadBr(me) || me.locked) && nb && !isLeadBr(nb) && !nb.locked){ const t = me; me = nb; nb = t; edge = edge === 'start' ? 'end' : 'start'; }
+    if(isLeadBr(me)) return true;                       // the lead-in ends at Beat 1, the lead-out starts after the last measure
+    const pair = nb && !nb.locked && !isLeadBr(nb) ? nb : null, room = pair && pair.blank ? 0 : bar;
+    const others = this.state.project.macro.filter(x => x.id !== me.id && !isLeadBr(x));
+    let lo, hi;
+    if(edge === 'start'){ hi = me.end - bar; lo = pair ? pair.start + room : Math.max(b1, ...others.filter(x => x.start < me.start).map(x => x.end)); }
+    else { lo = me.start + bar; hi = pair ? pair.end - room : Math.min(end, ...others.filter(x => x.start > me.start).map(x => x.start)); }
+    lo = this._snapToBar(lo); hi = this._snapToBar(hi);
+    this._edge = { id: me.id, edge, kind: 'macro', locked: !!me.locked || lo > hi + 0.002, nbId: pair ? pair.id : null, bn: null, lo, hi, before: this.state.project.macro };
+    this._edgeDownX = e.clientX; this._edgeDownY = e.clientY; this._edgeMoved = false;
+    window.addEventListener('pointermove', this._onEdgeMove);
+    window.addEventListener('pointerup', this._onEdgeUp);
+    return true;
   }
   // merge mode (max zoom): HOLD a touching barrier ~½s to merge · tap it TWICE to split
   onToggleMergeMode = () => {}; // merge mode removed — Merge next is the only merge
@@ -2634,7 +2643,9 @@ class Component extends DCLogic {
     const rect = el.getBoundingClientRect();
     const dur = this.state.project.duration || 0;
     let x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    this._edgeT = this.snapTime(x / rect.width * dur, this._edge.id);
+    const d = this._edge;
+    // a macro line moves in whole measures while you drag it, so where you see it is where it stays
+    this._edgeT = d.lo != null ? Math.max(d.lo, Math.min(d.hi, this._snapToBar(x / rect.width * dur))) : this.snapTime(x / rect.width * dur, d.id);
     if(!this._edgeRAF) this._edgeRAF = requestAnimationFrame(() => { this._edgeRAF = null; this._applyEdge(); });
   }
   _applyEdge(){
@@ -2664,7 +2675,7 @@ class Component extends DCLogic {
     window.removeEventListener('pointerup', this._onEdgeUp);
     const d = this._edge;
     if(this._edgeRAF){ cancelAnimationFrame(this._edgeRAF); this._edgeRAF = null; this._applyEdge(); }
-    if(d && d.kind === 'macro' && this._edgeMoved && this._barSeconds()){ this._edgeT = this._snapToBar(this._edgeT); this._applyEdge(); }
+    if(d && d.before && this._edgeMoved) this.updateProject(p => ({ ...p, macro: this._settleMacros(d.before, p.macro) }), () => this._draw());
     const wasCard = d && d.kind === 'card';
     // drop any stale typed drafts for the dragged row so the list shows the new times
     if(d && d.kind === 'macro'){ delete this.macroDrafts[d.id]; if(d.nbId) delete this.macroDrafts[d.nbId]; }
@@ -3047,12 +3058,12 @@ class Component extends DCLogic {
     if(/\.json$/i.test(f.name)){ try { const j = JSON.parse(txt); txt = j.lyrics || j.text || txt; } catch(err){} }
     this.updateProject(p => ({ ...p, meta: { ...p.meta, lyrics: txt } }), () => { this._mapModel = null; this.setState({ showLyricsModal: true }); });
   }
-  // Step 3 · Beat 1: zoom to the 1/16 grid at the head of the song and wait for the downbeat
+  // Step 3 · Beat 1: wait for the downbeat to be clicked, at the zoom you're at
   onStartBeat1 = () => {
     if(!this.state.project.duration){ alert('Upload the audio first.'); return; }
     if(this.state.armBeat1){ this.onArmBeat1(); return; }
     this.onArmBeat1();
-    this.setState({ b1Waiting: true }, () => { const el = this.scrollRef.current; if(el) el.scrollLeft = 0; });
+    this.setState({ b1Waiting: true });
   }
   onToggleJL = () => this.setState(s => ({ showJL: !s.showJL }));
   // Zero-drift conform: the measure grid's theoretical frame count is rounded to an
@@ -4421,12 +4432,12 @@ class Component extends DCLogic {
         snapped = Math.max(snapped, me.start + 0.05);
       }
       snapped = round3(snapped);
-      return { ...p, macro: p.macro.map(m => {
+      return { ...p, macro: this._settleMacros(p.macro, p.macro.map(m => {
         if(m.id === id) return { ...m, [f]: snapped };
         if(f === 'start' && prev && m.id === prev.id && !prev.locked && Math.abs(prev.end - me.start) < tol) return { ...m, end: snapped };
         if(f === 'end' && next && m.id === next.id && !next.locked && Math.abs(next.start - me.end) < tol) return { ...m, start: snapped };
         return m;
-      }) };
+      })) };
     });
   }
   onToggleMacroLock = (e) => {
@@ -4570,35 +4581,63 @@ class Component extends DCLogic {
     }
     return out;
   }
-  onMacroBarsDraft = (e) => { const id = e.target.dataset.id; (this.macroDrafts[id] = this.macroDrafts[id] || {}).bars = e.target.value; this.forceUpdate(); }
-  onMacroBarsCommit = (e) => {
-    const id = e.target.dataset.id;
-    const d = this.macroDrafts[id]; if(d) delete d.bars;
-    const bars = parseFloat(String(e.target.value).replace(/[^0-9.]/g,''));
-    const barSec = this._barSeconds();
-    if(isNaN(bars) || bars <= 0 || !barSec){ this.forceUpdate(); return; }
-    this.updateProject(p => {
-      const sorted = [...p.macro].sort((a,b)=>a.start-b.start);
-      const idx = sorted.findIndex(m => m.id === id);
-      const me = sorted[idx]; if(!me) return p;
-      const newEnd = round3(me.start + Math.max(1, Math.round(bars)) * barSec);
-      const moved = { ...me, end: newEnd };
-      const next = sorted[idx+1];
-      const touching = next && Math.abs(next.start - me.end) < 0.06;
-      // shrinking with a LOCKED next section (or none) leaves a hole — fill it with a
-      // new macro-section carrying the leftover duration
-      const leftover = (newEnd < me.end - 0.05) && (!next || next.locked)
-        ? { id: uid(), label: 'Section', type: 'Verse', color: COLOR_BY_TYPE['Verse'] || '#9C90A6', start: newEnd, end: round3(me.end), locked: false }
-        : null;
-      let macro = this._carveMacroOverlap(p.macro, moved).map(m => {
-        if(m.locked) return m;
-        if(next && m.id === next.id && touching) return { ...m, start: newEnd };
-        return m;
-      });
-      macro = [...macro, moved].sort((x, y) => x.start - y.start);   // the carve leaves the edited one out
-      if(leftover){ const at = macro.findIndex(m => m.id === id); macro.splice(at+1, 0, leftover); }
-      return { ...p, macro };
+  // ▲ ▼ next to a macro section's measures: one measure more or less (Denae, 2026-12-30)
+  onMacroBarStep = (e) => { const d = e.currentTarget.dataset; this._stepMacroBars(d.id, Number(d.d)); }
+  // The section after it gives or takes the measure. Down to one measure, that one is pushed along
+  // and the next gives. A locked section never moves: growing then takes from the section before,
+  // shrinking opens a space that an untitled section fills (_settleMacros).
+  _stepMacroBars(id, dir){
+    const bar = this._barSeconds(), p = this.state.project; if(!bar) return;
+    const { b1, end } = this._barRange(), eps = 0.003, len = (m) => m.end - m.start, to = (t) => this._snapToBar(t);
+    const S = (p.macro || []).filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start).map(m => ({ ...m })), i = S.findIndex(m => m.id === id), me = S[i];
+    if(!me || me.locked) return;
+    const gone = new Set();
+    // moves this section's end (s = 1) or start (s = -1) one measure outwards, if there is room that way
+    const grow = (s) => {
+      const near = s > 0 ? 'start' : 'end', far = s > 0 ? 'end' : 'start', push = []; let edge = me[far], j = i + s;
+      for(; S[j]; j += s){
+        if((S[j][near] - edge) * s > bar - eps) break;            // an open space takes it
+        if(S[j].locked) return false;
+        if(S[j].blank && !S[j].label && len(S[j]) < 2 * bar - eps){ gone.add(S[j].id); break; }
+        if(len(S[j]) > 2 * bar - eps){ S[j][near] = to(S[j][near] + s * bar); break; }
+        push.push(S[j]); edge = S[j][far];
+      }
+      if(!S[j] && ((s > 0 ? end : b1) - edge) * s < bar - eps) return false;
+      push.forEach(m => { m.start = to(m.start + s * bar); m.end = to(m.end + s * bar); });
+      me[far] = to(me[far] + s * bar); return true;
+    };
+    if(dir > 0){
+      if(!grow(1) && !grow(-1)){ this.setState({ measureWarn: '⚠ No room to add a measure to ' + (me.label || 'this section') + ': the sections around it are locked or already one measure long.' }); return; }
+    } else {
+      if(len(me) < 2 * bar - eps) return;
+      const nx = S[i + 1], was = me.end; me.end = to(me.end - bar);
+      if(nx && !nx.locked && Math.abs(nx.start - was) < 0.06) nx.start = me.end;
+    }
+    const by = {}; S.forEach(m => { by[m.id] = m; });
+    this.logEvent('macro_bar_step');
+    delete this.macroDrafts[id];
+    this.updateProject(pr => ({ ...pr, macro: this._settleMacros(pr.macro, pr.macro.filter(m => !gone.has(m.id)).map(m => by[m.id] || m)) }), () => this._draw());
+  }
+  // Beat 1 → the last full bar line: where whole-measure sections can be
+  _barRange(){
+    const p = this.state.project, bar = this._barSeconds(), off = p.beatOffset || 0, b1 = off > 0.01 ? round3(off) : 0;
+    const songEnd = round3(p.duration || Math.max(0, ...(p.macro || []).map(m => m.end))), last = bar ? round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar) : songEnd;
+    return { b1, end: songEnd - last > 0.002 ? last : songEnd };
+  }
+  // After macro lines were moved by hand: the moved ones are marked (hand), so no rule moves them
+  // again, and space that a section used to cover gets an untitled section of its own (blank).
+  _settleMacros(before, after){
+    const bar = this._barSeconds(); if(!bar) return after;
+    const was = {}; before.forEach(m => { was[m.id] = m; });
+    const list = after.filter(m => !(m.blank && !m.label && m.end - m.start < bar / 2))
+      .map(m => was[m.id] && !isLeadBr(m) && Math.abs(was[m.id].start - m.start) > 0.002 ? { ...m, hand: true } : m).sort((x, y) => x.start - y.start);
+    const { b1, end } = this._barRange(), body = list.filter(m => !isLeadBr(m)), add = []; let cur = b1;
+    [...body, { start: end, end }].forEach(m => {
+      const a = cur, z = m.start; cur = Math.max(cur, m.end);
+      if(z - a < bar / 2 || !before.some(o => !isLeadBr(o) && Math.min(o.end, z) - Math.max(o.start, a) > bar / 2)) return;
+      add.push({ id: uid(), label: '', type: 'Interlude', color: '#8B7E93', colorSet: true, start: a, end: z, locked: false, blank: true, named: true, hand: true });
     });
+    return [...list, ...add].sort((x, y) => x.start - y.start);
   }
   // ✴ Local prep service (tools/prep/prep.py serve). The browser can't run Whisper or
   // the vocal separation, so this posts the song (and the sung lines of the lyric sheet, when
@@ -7855,14 +7894,14 @@ class Component extends DCLogic {
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     if(!this.state.lbMode) alert('You are now setting lyrical boundaries.\n\nSet each start time at the very first utterance of the first word, and each stop time at the very last utterance of the last word, of every section of your song.\n\nFor ad-libs between sections that aren\'t in the provided lyrics, please return to the lyrics and add them after a space/break at the end of the macro (section header) they belong to. If more trailing vocals are sung, always separate them with another break when instrumental bars are present.');
     this.logEvent('lyric_bounds_open');
-    this.setState({ lbMode: true, mbMode: false, zoom: 10 }, () => { this._measure(); this._draw();
+    this.setState({ lbMode: true, mbMode: false }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   // ---------- Begin macro sectioning (same recording flow as lyrical boundaries) ----------
   onGoMacroBounds = () => {
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     this.logEvent('macro_bounds_open');
-    this.setState({ mbMode: true, lbMode: false, zoom: 10 }, () => { this._measure(); this._draw();
+    this.setState({ mbMode: true, lbMode: false }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   // Tab 3 · manual vocal / special shot cards: same recording flow as micro & macro
@@ -7870,7 +7909,7 @@ class Component extends DCLogic {
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     const kind = e.currentTarget.dataset.kind === 'Special' ? 'Special' : 'Lyrical';
     this.logEvent('card_mode_' + kind);
-    this.setState({ cardMode: kind, waveKind: kind, newSectionKind: kind, lbMode: false, mbMode: false, zoom: 10 }, () => { this._measure(); this._draw();
+    this.setState({ cardMode: kind, waveKind: kind, newSectionKind: kind, lbMode: false, mbMode: false }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   onDoneCardMode = () => {
@@ -7949,7 +7988,7 @@ class Component extends DCLogic {
     const at = (cx) => this._snapToBeat(Math.max(0, Math.min(rect.width, cx - rect.left)) / rect.width * dur);
     const t0 = at(e.clientX);
     // plain click seeks and drops the marker — same as the main waveform
-    if(!(e.ctrlKey || e.metaKey)){ this.marker = t0; this._clickStart = t0; this.seek(t0); return; }
+    if(!(e.ctrlKey || e.metaKey)){ this.marker = t0; this._clickStart = t0; this._spot = t0; this.seek(t0); return; }
     e.preventDefault();
     // track the span in a local (setState is async — reading it back on pointerup raced)
     let cur = { a: t0, b: t0 };
@@ -8068,10 +8107,8 @@ class Component extends DCLogic {
   _zoomCap(){ return Math.max(60, Math.ceil(this._zoomForDiv('16th') * 2.5)); }
   onZoom16 = () => this._zoomTo(() => ({ zoom: this._zoomForDiv('16th') }));
   onZoom8 = () => this._zoomTo(() => ({ zoom: this._zoomForDiv(this._meter().unit === 'e' ? 'beat' : '8th') }));
-  onArmBeat1 = () => this.setState(st => {
-    if(st.armBeat1) return { armBeat1: false, zoom: st._preB1Zoom || st.zoom };   // cancel → restore
-    return { armBeat1: true, _preB1Zoom: st.zoom, zoom: 24 };                      // arm → 1/16
-  }, () => this._measure());
+  // zoom and scroll never change on their own while editing (Denae, 2026-12-30)
+  onArmBeat1 = () => this.setState(st => ({ armBeat1: !st.armBeat1 }), () => this._measure());
   // seek from a title lane — ignored when the press is on an edge handle or the ✕
   onLaneSeek = (e) => {
     const d = e.target && e.target.dataset ? e.target.dataset : {};
@@ -8080,7 +8117,7 @@ class Component extends DCLogic {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
     const t = this.snapTime(x / rect.width * dur);
-    this.marker = t; this._clickStart = t;
+    this.marker = t; this._clickStart = t; this._spot = t;
     this.seek(t);
   }
   onPlaySpan = (e) => {
@@ -10668,11 +10705,16 @@ class Component extends DCLogic {
     const onBar = (t) => !bar || Math.abs(this._snapBarIn(t, b1, end) - t) < 0.002;
     items.forEach((x, i) => {
       const o = had[i], q = had[i-1], rule = x.at; if(!o || !o.auto || (!i && x.at <= b1)) return;
-      if(o.hand) x.at = this._snapBarIn(o.start, b1, end);
+      if(o.hand){ x.at = this._snapBarIn(o.start, b1, end); x.pin = true; }
       else if((o.locked || o.auto.split('|')[0] !== String(o.start)) && onBar(o.start)) x.at = o.start;
       else if(q && q.locked && q.auto && onBar(q.end)) x.at = q.end;
-      x.hand = Math.abs(x.at - rule) > 0.002;
+      x.hand = x.pin || Math.abs(x.at - rule) > 0.002;
     });
+    // a line moved by hand never gives way: the ones around it fit in between
+    if(bar) items.forEach((x, i) => { if(x.pin) return;
+      if(i && x.at < items[i-1].at + bar - 0.002) x.at = round3(items[i-1].at + bar);
+      const j = items.findIndex((y, k) => k > i && y.pin); if(j < 0) return;
+      const top = this._snapBarIn(items[j].at - (j - i) * bar, b1, end); if(x.at > top + 0.002) x.at = top; });
     // at least one bar each, from Beat 1 to the last full bar
     if(bar) items.forEach((x, i) => { if(i && x.at < items[i-1].at + bar - 0.002) x.at = round3(items[i-1].at + bar); });
     if(bar && end - b1 > items.length * bar - 0.002) for(let i = items.length - 1; i >= 0; i--){ const top = this._snapBarIn(end - (items.length - i) * bar, b1, end); if(items[i].at > top + 0.002) items[i].at = top; }
@@ -10781,7 +10823,7 @@ class Component extends DCLogic {
         const ov = Math.min(m.end, g.end) - Math.max(m.start, g.start);
         if(ov > bestOv){ bestOv = ov; best = g; }
       });
-      if(m.named) return m.label;
+      if(m.named || m.blank) return m.label;
       if(m.fixedName) return this._normSecName(m.label);
       const own = fromMicro(m); if(own) return own;          // made from a micro section → its exact name
       if(best && bestOv > 0.02) return this._cleanSecName(best.name || '');
@@ -10797,6 +10839,7 @@ class Component extends DCLogic {
     return ordered.map((m, i) => {
       const base = bases[i];
       let nm = base;
+      if(m.blank && !nm) return m;
       // no a / b / c lettering — a repeated section keeps the sheet's plain name
       const t = (SECTION_TYPES.find(x => base.toLowerCase().includes(x.type.toLowerCase())) || {}).type
         || (base === 'Interlude' ? 'Interlude' : 'Verse');
@@ -11039,7 +11082,7 @@ class Component extends DCLogic {
     this.logEvent('set_macro_start');
     this.seek(0);
     this._setMacroFollow = true;
-    this.setState({ setMacroActive: true, setMacroNames: names, setMacroBounds: [0], setMacroIdx: 0, zoom: Math.max(this.state.zoom, 6) }, () => { this._measure(); this._draw(); });
+    this.setState({ setMacroActive: true, setMacroNames: names, setMacroBounds: [0], setMacroIdx: 0 }, () => { this._measure(); this._draw(); });
   }
   // called on double-space (or double-click) while the mode is active — records the
   // END of the current section at the playhead, snapped to the nearest measure mark
@@ -12072,7 +12115,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       const jlBits = [];
       if(showJL && jl.inType === 'j_cut' && jl.lead > 0.02) jlBits.push('J +' + (jl.leadF || this._F(jl.lead)) + 'f');
       if(showJL && jl.outType === 'l_cut' && jl.hang > 0.02) jlBits.push('L +' + (jl.hangF || this._F(jl.hang)) + 'f');
-      return { id: mb.id, label: (mb.label || mb.type) + (jlBits.length ? '  ·  ' + jlBits.join(' ') : ''),
+      return { id: mb.id, label: (mb.label || (mb.blank ? '' : mb.type)) + (jlBits.length ? '  ·  ' + jlBits.join(' ') : ''),
         style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${mb.color}43;border-left:2px solid ${mb.color};${showJL && jl.outType === 'l_cut' && jl.hang > 0.02 ? 'border-right:2px dashed #FFB020;' : ''}${showJL && jl.inType === 'j_cut' && jl.lead > 0.02 ? 'box-shadow:inset 3px 0 0 #6E8BFF;' : ''}overflow:hidden;pointer-events:none;`,
         labelStyle: `position:absolute;top:50%;transform:translateY(-50%);left:4px;font-size:9px;font-weight:700;color:${mb.color};font-family:'JetBrains Mono';white-space:nowrap;letter-spacing:.03em;pointer-events:none;` };
     }) : [];
@@ -12128,11 +12171,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       const st = this._macroBarStats(mb);
       // odd measure counts are legitimate on the very first / very last section
       if(mi === 0 || mi === (p.macro||[]).length - 1) st.off = false;
-      return { id: mb.id, label: mb.label||mb.type, color: mb.color, locked, chk, colorOpen: this.state.macroColorFor === mb.id,
+      const bl = this._barSeconds(), canUp = !!bl && !locked && !isLeadBr(mb), canDn = canUp && (mb.end - mb.start) / bl > 1.5;
+      const stepBtn = (on) => `cursor:${on ? 'pointer' : 'default'};opacity:${on ? 1 : .3};background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:4px;width:22px;height:14px;padding:0;font-size:8px;line-height:1;display:grid;place-items:center;`;
+      return { id: mb.id, label: mb.label || (mb.blank ? '' : mb.type), color: mb.color, locked, chk, noUp: !canUp, noDn: !canDn, upStyle: stepBtn(canUp), dnStyle: stepBtn(canDn), colorOpen: this.state.macroColorFor === mb.id,
         swatches: SECTION_PALETTE.concat(['#FF4FA3', '#FFFFFF']).map(c => ({ c, id: mb.id, style: `cursor:pointer;width:18px;height:18px;border-radius:4px;padding:0;background:${c};border:2px solid ${c === mb.color ? '#FFFFFF' : 'transparent'};` })),
         durPad: fmtDurPad(mb.end - mb.start).padStart(9,' '),
-        barsVal: d.bars !== undefined ? d.bars : (st.short || ''), barStats: st.full, barShort: st.short,
-        barsStyle: `width:64px;background:transparent;border:1px solid ${st.off?'#FFB02066':'transparent'};color:${st.off?'#FFC24D':'var(--soft)'};border-radius:6px;padding:4px 5px;font-size:11px;font-family:'JetBrains Mono';text-align:right;outline:none;`,
+        barsVal: st.short || '', barStats: st.full, barShort: st.short,
+        barsStyle: `width:64px;box-sizing:border-box;white-space:nowrap;background:transparent;border:1px solid ${st.off?'#FFB02066':'transparent'};color:${st.off?'#FFC24D':'var(--soft)'};border-radius:6px;padding:4px 5px;font-size:11px;font-family:'JetBrains Mono';text-align:right;outline:none;`,
         start: d.start !== undefined ? d.start : fmtClock(mb.start),
         end: d.end !== undefined ? d.end : fmtClock(mb.end),
         startSec: mb.start, endSec: mb.end,
@@ -12685,7 +12730,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               i, id: g.id, title: g.label, color: c, locked: lk, unlocked: !lk,
               chk: !!(this.state.checked||{})[g.id],
               name: g.name,
-              titleStyle: `flex:none;min-width:90px;max-width:210px;background:transparent;border:1px solid transparent;color:${c};font-weight:700;font-size:13px;font-family:inherit;border-radius:6px;padding:3px 6px;outline:none;`,
+              titleStyle: `flex:1 1 0;width:0;min-width:0;background:transparent;border:1px solid transparent;color:${c};font-weight:700;font-size:13px;font-family:inherit;border-radius:6px;padding:3px 6px;outline:none;`,
               lyricsText: g.lyrics || '',
               lyricsRows: tr ? Math.max(1, (g.lyrics || '').split('\n').length) : Math.max(3, (g.lyrics || '').split('\n').length),
               timesRowStyle: `display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:${tr ? 5 : 7}px;`,
@@ -12701,7 +12746,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               playIcon: (this.state.playing && this.state.activePlayId === 'lb'+i) ? '❚❚ Stop' : '▶ Play',
               copyLabel: this.state.lbCopied === g.id ? '✓ copied' : '⧉ copy',
               lockIcon: lk ? '🔒' : '🔓',
-              lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;font-size:11px;flex:none;`,
+              lockStyle: `cursor:pointer;background:${lk ? 'rgba(61,255,176,.21)' : 'var(--panel)'};border:1px solid ${lk ? LOCK_GREEN : 'var(--line)'};color:${lk ? LOCK_GREEN : 'var(--dim)'};border-radius:6px;width:26px;height:26px;padding:0;font-size:11px;flex:none;`,
               timeStyle: `width:96px;background:${lk ? 'var(--panel)' : 'var(--panel2)'};border:1px solid var(--line);color:${lk ? 'var(--dim)' : 'var(--soft)'};border-radius:6px;padding:5px 7px;font-size:12px;font-family:'JetBrains Mono';outline:none;flex:none;`,
               copyStartStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'s'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
               copyEndStyle: `cursor:pointer;background:transparent;border:none;color:${this.state.copiedTimeKey===g.id+'e'?LOCK_GREEN:'var(--dim)'};font-size:11px;padding:0 2px;flex:none;`,
@@ -12838,7 +12883,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           }),
         };
       })(),
-      hasMacro: (p.macro||[]).length > 0, macroRows, onMacroField: this.onMacroField, onMacroDraft: this.onMacroDraft, onMacroCommit: this.onMacroCommit, onMacroBarsDraft: this.onMacroBarsDraft, onMacroBarsCommit: this.onMacroBarsCommit, onDeleteMacro: this.onDeleteMacro, onMacroColorDown: this.onMacroColorDown, onSeekMacro: this.onSeekMacro, onToggleMacroLock: this.onToggleMacroLock, onCopyMacro: this.onCopyMacro,
+      hasMacro: (p.macro||[]).length > 0, macroRows, onMacroField: this.onMacroField, onMacroDraft: this.onMacroDraft, onMacroCommit: this.onMacroCommit, onMacroBarStep: this.onMacroBarStep, onDeleteMacro: this.onDeleteMacro, onMacroColorDown: this.onMacroColorDown, onSeekMacro: this.onSeekMacro, onToggleMacroLock: this.onToggleMacroLock, onCopyMacro: this.onCopyMacro,
       macroAddLabel: this.state.macroAddLabel, macroAddStart: this.state.macroAddStart, macroAddEnd: this.state.macroAddEnd, onMacroAddField: this.onMacroAddField, onMacroAdd: this.onMacroAdd,
       // floating transport + create-slice
       showTransport: view === 'timeline',
@@ -12914,7 +12959,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // KEYS — mouse & keyboard commands only
       keyRows: [
         {k: "Space",v: "Play / pause"},
-        {k: "Space ×2",v: "Back to your last marker while sectioning — otherwise restart the section you’re in"},
+        {k: "Space ×2",v: "Back to the last place you clicked on the waveform or dropped a marker"},
         {k: "Space ×3",v: "Skip to the next section ahead"},
         {k: "Ctrl/⌘-click, then click",v: "Start a section, then end it (while a Begin / Manual create mode is on)"},
         {k: "Esc",v: "Cancel a section you’ve started but not ended"},
@@ -13311,7 +13356,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       waveHintText: this._waveHint(), hasWaveHint: !!String(this._waveHint() || '').trim(),
       _waveHintOld: this.state.pendingStart != null
         ? ('● Section armed at ' + fmtMs(this.state.pendingStart) + ' — play, scrub, take your time, then click the waveform where it ends. Esc cancels.')
-        : 'Ctrl-click — start\u2003\u2003Click — end\u2003\u2003Spacebar — play/pause\u2003\u2003Double-tap — last marker\u2003\u2003Triple-tap — next section',
+        : 'Ctrl-click — start\u2003\u2003Click — end\u2003\u2003Spacebar — play/pause\u2003\u2003Double-tap — last marker or click\u2003\u2003Triple-tap — next section',
       lyricsModalNote: (() => { const n = (p.meta.lyrics||'').split('\n').filter(l => l.trim()).length; return n ? (n + ' lines') : 'paste your lyric sheet with [Section] headers'; })(),
       showLyricsModal: !!this.state.showLyricsModal,
       paneShift: this._paneNow() === 'cards' ? '-66.6667%' : (this._paneNow() === 'macro' ? '-33.3333%' : '0%'),
