@@ -906,7 +906,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <canvas ref="{{ waveCanvas }}" style="display:block;width:100%;height:176px;"></canvas>
               <div ref="{{ overlayRef }}" sc-camel-on-pointer-down="{{ onWaveDown }}" sc-camel-on-double-click="{{ onWaveDouble }}" style="position:absolute;inset:0;cursor:pointer;touch-action:pan-y;">
                 <div ref="{{ selectionRef }}" style="position:absolute;top:0;bottom:0;left:0;width:0;display:none;background:rgba(255,255,255,.18);border-left:2px solid #fff;border-right:2px solid #fff;pointer-events:none;"></div>
-                <div ref="{{ playheadRef }}" style="position:absolute;top:0;bottom:0;left:0;width:2px;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.7);pointer-events:none;"></div>
+                <div ref="{{ playheadRef }}" style="position:absolute;top:0;bottom:0;left:0;width:2px;will-change:transform;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.7);pointer-events:none;"></div>
                 <sc-for list="{{ markLines }}" as="ml" hint-placeholder-count="0"><div data-markline="1" style="{{ ml.style }}"><span style="{{ ml.tag }}">{{ ml.label }}</span></div></sc-for>
                 <sc-for list="{{ placedPins }}" as="pin" hint-placeholder-count="0">
                   <button data-t="{{ pin.t }}" sc-camel-on-pointer-down="{{ onPinDown }}" sc-camel-on-click="{{ onRemovePin }}" title="{{ pin.title }}" style="{{ pin.style }}" style-hover="background:#FFB020;color:#fff;opacity:1;">✕</button>
@@ -1165,7 +1165,7 @@ Hook line here
               <button sc-camel-on-click="{{ onOpenBulkDl }}" title="Download the checked cards' audio (or every card in this list) — MP3 or WAV" style="{{ clearBtnStyle }};color:var(--txt);border-color:var(--line);">⬇</button>
               <button sc-camel-on-click="{{ onClearCards }}" title="Remove the checked shot cards" style="{{ clearBtnStyle }}">✕ Clear</button>
             </sc-if>
-          </div><div style="overflow:hidden;">
+          </div><div style="overflow:clip;">
           <div style="display:flex;width:300%;transition:transform .32s cubic-bezier(.4,0,.2,1);transform:translateX({{ paneShift }});">
         <div style="width:33.3333%;flex:none;padding-right:8px;box-sizing:border-box;">
           <sc-if value="{{ hasLyricCards }}" hint-placeholder-val="{{ false }}">
@@ -1188,7 +1188,7 @@ Hook line here
                     <input type="checkbox" data-id="{{ lc.id }}" checked="{{ lc.chk }}" sc-camel-on-change="{{ onRowCheck }}" title="Check to include this section in Lock all / Clear all / Create-from actions" style="{{ checkBoxStyle }}">
                     <button data-i="{{ lc.i }}" data-id="{{ lc.id }}" sc-camel-on-click="{{ onLbDot }}" title="Show this micro section on the waveform" style="cursor:pointer;width:9px;height:9px;border-radius:50%;background:{{ lc.color }};border:none;padding:0;flex:none;"></button>
                     <span style="font-family:'JetBrains Mono';font-size:12px;font-weight:800;color:{{ lc.color }};flex:none;">{{ lc.num }}</span>
-                    <input data-id="{{ lc.id }}" sc-camel-default-value="{{ lc.name }}" sc-camel-on-change="{{ onLbTitle }}" title="Rename this lyrical section — clear it to go back to the automatic name" placeholder="Section name" style="{{ lc.titleStyle }}" style-hover="border-color:var(--line);" style-focus="border-color:{{ lc.color }};background:var(--panel);">
+                    <input data-id="{{ lc.id }}" data-sync="1" data-v="{{ lc.name }}" sc-camel-default-value="{{ lc.name }}" sc-camel-on-change="{{ onLbTitle }}" title="Rename this lyrical section — clear it to go back to the automatic name" placeholder="Section name" style="{{ lc.titleStyle }}" style-hover="border-color:var(--line);" style-focus="border-color:{{ lc.color }};background:var(--panel);">
                     <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onRestartLb }}" title="Back to the start of this micro section" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 8px;font-size:11px;flex:none;">⏮</button>
                     <button data-i="{{ lc.i }}" sc-camel-on-click="{{ onLbPlay }}" title="Play this lyrical section — if the lyrics aren't fully inside, realign it" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 0;font-size:11px;width:66px;white-space:nowrap;flex:none;">{{ lc.playIcon }}</button>
                     <button data-id="{{ lc.id }}" sc-camel-on-click="{{ onToggleLbLock }}" title="Lock this lyrical section" style="{{ lc.lockStyle }}">{{ lc.lockIcon }}</button>
@@ -1218,7 +1218,7 @@ Hook line here
                     <button data-t="{{ lc.durSec }}" data-k="{{ lc.id }}d" sc-camel-on-click="{{ onCopyTime }}" title="Copy length" style="{{ lc.copyDurStyle }}">⧉</button>
                   </div>
                   <sc-if value="{{ lc.unlocked }}" hint-placeholder-val="{{ true }}">
-                    <textarea data-id="{{ lc.id }}" sc-camel-on-change="{{ onLbLyrics }}" sc-camel-default-value="{{ lc.lyricsText }}" placeholder="Lyrics for this section — type or paste. A section with no lyrics can't be locked." rows="{{ lc.lyricsRows }}" sc-camel-on-input="{{ onLyricBoxGrow }}" style="{{ lc.lyricsBoxStyle }}"></textarea>
+                    <textarea data-id="{{ lc.id }}" sc-camel-on-change="{{ onLbLyrics }}" data-sync="1" data-v="{{ lc.lyricsText }}" sc-camel-default-value="{{ lc.lyricsText }}" placeholder="Lyrics for this section — type or paste. A section with no lyrics can't be locked." rows="{{ lc.lyricsRows }}" sc-camel-on-input="{{ onLyricBoxGrow }}" style="{{ lc.lyricsBoxStyle }}"></textarea>
                   </sc-if>
                   <sc-if value="{{ lc.locked }}" hint-placeholder-val="{{ false }}">
                     <div style="margin-top:7px;font-size:12.5px;color:var(--soft);line-height:1.55;white-space:pre-wrap;font-style:italic;">{{ lc.lyrics }}</div>
@@ -1268,7 +1268,10 @@ Hook line here
                 <button data-t="{{ mb.endSec }}" data-k="{{ mb.id }}e" sc-camel-on-click="{{ onCopyTime }}" title="Copy stop time" style="{{ mb.copyEndStyle }}">⧉</button>
                 <span title="{{ mb.barStats }}" style="font-family:'JetBrains Mono';font-size:11px;color:var(--soft);white-space:pre;flex:none;text-align:right;font-variant-numeric:tabular-nums;cursor:help;">{{ mb.durPad }}</span>
                 <span data-macrobars="{{ mb.id }}" style="display:inline-flex;align-items:center;gap:4px;flex:none;">
-                  <span title="Length in measures" style="{{ mb.barsStyle }}">{{ mb.barsVal }}</span>
+                  <sc-if value="{{ mb.noBars }}" hint-placeholder-val="{{ false }}"><span title="Length in measures" style="{{ mb.barsStyle }}">{{ mb.barsVal }}</span></sc-if>
+                  <sc-if value="{{ mb.canBars }}" hint-placeholder-val="{{ true }}"><sc-raw-select value="{{ mb.barsN }}" data-id="{{ mb.id }}" data-barpick="1" sc-camel-on-change="{{ onMacroBarPick }}" title="Length in measures: pick one. The sections next to it make room; locked sections never move" style="width:64px;height:32px;box-sizing:border-box;background:var(--panel2);border:1px solid #FF4FA3;color:var(--txt);border-radius:6px;padding:0 4px;font-size:12px;font-weight:700;font-family:'JetBrains Mono';outline:none;cursor:pointer;">
+                    <sc-for list="{{ barOpts }}" as="bo"><option value="{{ bo }}">{{ bo }}</option></sc-for>
+                  </sc-raw-select></sc-if>
                   <span style="display:flex;flex-direction:column;gap:2px;">
                     <button data-id="{{ mb.id }}" data-d="1" sc-camel-on-click="{{ onMacroBarStep }}" disabled="{{ mb.noUp }}" title="One measure longer. The section after it gives up a measure; locked sections never move" style="{{ mb.upStyle }}">▲</button>
                     <button data-id="{{ mb.id }}" data-d="-1" sc-camel-on-click="{{ onMacroBarStep }}" disabled="{{ mb.noDn }}" title="One measure shorter. The section after it takes the measure; if that one is locked, an untitled section fills the space" style="{{ mb.dnStyle }}">▼</button>
