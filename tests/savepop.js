@@ -53,7 +53,7 @@ const shot = (n) => path.join(process.env.SHOT_DIR || '/tmp', n);
   // several = one zip
   await open(); check('ticks are remembered', await part('timing').getAttribute('aria-checked') === 'true', null);
   await pg.locator('[data-savepickall]').click(); await pg.waitForTimeout(150);
-  check('check every box', await pg.locator('[data-savepart][aria-checked="true"]').count() === 5 && await part('stems').getAttribute('aria-checked') === 'false', null);
+  check('check every box', await pg.locator('[data-savepart][aria-checked="true"]').count() === 5 && await part('stems').count() === 0, null);
   await pg.screenshot({ path: shot('sc-save-popup-all.png') });
   f = await grab(go); const zip = shot('sc-save-test.zip'); fs.writeFileSync(zip, f.buf);
   const list = require('child_process').execFileSync('python3', ['-I', '-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print("|".join(z.namelist()))', zip]).toString().trim();

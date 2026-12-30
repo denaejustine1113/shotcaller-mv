@@ -1,4 +1,4 @@
-# Audio prep: stems, word timing, beat grid
+# Audio prep: word timing, beat grid
 
 The app can't run audio ML in the browser, so `prep.py` does it on your computer and
 hands the app one file. It runs on the CPU by default; a GPU just makes it faster.
@@ -7,9 +7,7 @@ What one run produces (in `~/shotcaller-prep/<song>/`):
 
 | File | What it is |
 |---|---|
-| `stems/drums.wav`, `bass.wav`, `other.wav`, `vocals.wav` | Demucs split |
-| `stems/vocals_lead.wav`, `vocals_backing.wav` | lead vs backing vocals (karaoke model) |
-| `stems/vocals_dry.wav` | lead vocal with reverb / echo removed (what word timing runs on) |
+| `stems/vocals_dry.wav` | the lead vocal on its own, without backing vocals or reverb: word timing runs on it, and the app's word editor plays it. The only stem kept. |
 | `words.json` | every word with start, end and a 0–1 confidence `score` |
 | `grid.json` | BPM, beats, downbeats, Beat 1, time signature, meter segments, pickup, per-beat bar/beat numbers (beat_this; sections with allin1) |
 | `grid.beats` | The same beats as a `.beats` file (time, beat number; 1 = downbeat) for Sonic Visualiser |
@@ -74,16 +72,16 @@ Lyric sheet headers like `[Chorus]` or `Verse 2:` are skipped automatically.
 | Flag | Default | Notes |
 |---|---|---|
 | `--model` | `auto` | Whisper size. `auto` = `medium` to time your lyrics. To write lyrics down when there are none, `small` on CPU and `large-v3` on a GPU. |
-| `--quality best` | `fast` | Fine-tuned Demucs + BS-RoFormer vocal pass. Cleaner, several times slower on CPU. |
+| `--quality best` | `fast` | BS-RoFormer takes the vocal out instead of Demucs. Cleaner, several times slower on CPU. |
 | `--no-stems` | | Align on the full mix (fast, less accurate under loud music). |
-| `--no-dry` | | Skip lead/backing split and de-reverb. |
+| `--no-dry` | | Skip taking out backing vocals and reverb. |
 | `--meter 3` | `4` | Beats per bar for downbeats. |
 | `--no-words`, `--no-grid` | | Skip a step. |
 | `--meter N` | from the downbeats | Force N beats per bar. |
 | `--grid-model` | `final0` | beat_this model: `final0` (78 MB) or `small0` (8 MB, faster on old CPUs). |
 | `--language` | `en` when aligning | Lyric language code. |
 
-Speed on CPU: stems are the slow part. Expect several minutes per song with the default
+Speed on CPU: separating the vocal is the slow part. Expect several minutes per song with the default
 `fast` settings on a typical laptop, and much longer with `--quality best`.
 
 ## Section marks and timing corrections

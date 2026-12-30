@@ -500,9 +500,8 @@ def warmup():
     from audio_separator.separator import Separator
     from beat_this.inference import File2Beats
     prep.MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    names = [prep.STEM_MODEL, prep.KARAOKE_MODEL, prep.DEREVERB_MODEL]
-    if os.environ.get('STEM_QUALITY') == 'best':
-        names = [prep.STEM_MODEL_BEST, prep.VOCAL_MODEL] + names[1:]
+    best = os.environ.get('STEM_QUALITY') == 'best'
+    names = [prep.VOCAL_MODEL if best else prep.STEM_MODEL, prep.KARAOKE_MODEL, prep.DEREVERB_MODEL]
     for name in names:
         log('model', name)
         Separator(output_dir='/tmp', model_file_dir=str(prep.MODEL_DIR), log_level=30).load_model(model_filename=name)
