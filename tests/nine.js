@@ -29,6 +29,10 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   check('4 whole measures before Beat 1 are the Intro; Lead-in is the bit before them', J(m) === J([['Lead-in', 0, 0.25], ['Intro', 0.25, 4.25], ['Verse 1', 4.25, 8.25], ['Chorus', 8.25, 15.25], ['Verse 2', 15.25, 17.25], ['Outro', 17.25, 24.25], ['Lead-out', 24.25, 24.6]]), m);
   check('4 Beat 1 itself did not move', await pg.evaluate(() => __inst.state.project.beatOffset) === 2.25); await shot('4-lead-in');
 
+  // a project saved before: Lead-in up to Beat 1, the Intro's line moved by hand
+  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, macro: p.macro.map(m => m.label === 'Lead-in' ? { ...m, end: 2.25 } : m.label === 'Intro' ? { ...m, start: 2.25, end: 5.25, hand: true } : m.label === 'Verse 1' ? { ...m, start: 5.25, hand: true } : m) }), r))); await pg.waitForTimeout(500); m = await macs();
+  check('4 an older project: its Lead-in measures go to the Intro, hand-moved lines stay', J(m.slice(0, 3)) === J([['Lead-in', 0, 0.25], ['Intro', 0.25, 5.25], ['Verse 1', 5.25, 8.25]]), m); await fresh();
+
   // 1
   const box = async (l) => { const c = (await row(l)).locator('input[type="checkbox"], [data-mbcheck]').first(); await c.click(); await pg.waitForTimeout(150); };
   await box('Chorus'); await pg.locator('button:visible', { hasText: '✕ Clear' }).first().click(); await pg.waitForTimeout(300); await ok(); await pg.waitForTimeout(800); m = await macs();
@@ -68,6 +72,16 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
     for(const [a, z] of [[0, 1], [4, 7]]){ await pg.mouse.move(...await wb(a)); await pg.mouse.down(); await pg.mouse.move(...await wb(z), { steps: 8 }); await pg.mouse.up(); await pg.waitForTimeout(300); }
     await shot('6-create-from-lyrics'); await pg.locator('button[title^="Populate the cards"]').click(); await pg.waitForTimeout(300); await ok(); await pg.waitForTimeout(800);
     const c = await pg.evaluate(() => __inst.state.project.sections.map(s => [s.start, s.end, (s.lyrics || '').replace(/\s+/g, ' ').trim(), s.type])); check('6 highlighted words become lip sync cards at their word times', c.length === 2 && Math.abs(c[0][0] - 4.4) <= 0.081 && Math.abs(c[0][1] - 5) < 0.05 && c[0][2] === 'slow boats' && Math.abs(c[1][0] - 8.6) <= 0.081 && Math.abs(c[1][1] - 10) < 0.05 && c[1][2] === 'sing it out loud', c); }
+
+  // 6 again with cards already there, side by side: only the touched one changes (Denae's Count Down, 63 cards)
+  { await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, sections: [['a', 4.3, 5.5, 0, 1, 'slow boats'], ['b', 5.5, 8, 2, 3, 'go by'], ['c', 8.5, 10.2, 4, 7, 'sing it out loud']].map(([id, start, end, w0, w1, lyrics]) => ({ ...p.sections[0], id, start, end, w0, w1, lyrics, moodNotes: 'mine ' + id, locked: false })) }), r))); await pg.waitForTimeout(300);
+    const go = async (a, z) => { await pg.locator('button:visible', { hasText: /^Create from Lyrics$/ }).first().click(); await pg.waitForTimeout(600); const at = async (i) => { const r = await spans.nth(i).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+      if(a != null){ await pg.mouse.move(...await at(a)); await pg.mouse.down(); await pg.mouse.move(...await at(z), { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(200); } await pg.locator('button[title^="Populate the cards"]').click(); await pg.waitForTimeout(300); await ok(); await pg.waitForTimeout(500);
+      return pg.evaluate(() => [...__inst.state.project.sections].sort((a, b) => a.start - b.start).map(s => [s.id, s.start, s.end, s.lyrics, s.moodNotes])); };
+    const c0 = await go(); check('6 opened and closed: every card exactly as it was', J(c0) === J([['a', 4.3, 5.5, 'slow boats', 'mine a'], ['b', 5.5, 8, 'go by', 'mine b'], ['c', 8.5, 10.2, 'sing it out loud', 'mine c']]), c0);
+    const c1 = await go(6, 7); check('6 two words taken from a card: a new shot, the rest untouched', c1.length === 4 && J(c1.slice(0, 2)) === J(c0.slice(0, 2)) && J(c1[2]) === J(['c', 8.5, 9.2, 'sing it', 'mine c']) && c1[3][1] === 9.2 && c1[3][2] === 10 && c1[3][3] === 'out loud', c1);
+    const c2 = await go(6, 7); check('6 the same words again: that shot is gone', c2.length === 3 && !c2.some(x => /out/.test(x[3])), c2);
+    await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, sections: p.sections.filter(s => s.id !== 'b') }), r))); await pg.waitForTimeout(300); }
 
   // 7
   const plus = () => pg.evaluate(() => [...document.querySelectorAll('[data-plus]')].filter(e => e.offsetParent).map(e => [+e.dataset.from, +e.dataset.to])); let ps = await plus();

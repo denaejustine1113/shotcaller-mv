@@ -1167,8 +1167,10 @@ class Component extends DCLogic {
       // selectable word indices in the drag (locked words can never change)
       const ids = []; for(let i=r.i0;i<=r.i1;i++) if(!lockedIdx.has(i)) ids.push(i);
       if(!ids.length) return {};
-      // every selectable word already this colour → the pass un-highlights (toggle off)
-      const allSame = ids.every(i => carves.some(c => c.kind === kind && i >= c.i0 && i <= c.i1));
+      // the same words again (or a click on one highlighted word) → un-highlight; any other pass
+      // makes a shot of exactly those words, also over ones that are in a shot already
+      const on = carves.filter(c => c.kind === kind && c.i0 <= r.i1 && c.i1 >= r.i0), one = r.i0 === r.i1;
+      const allSame = on.length === 1 && on[0].i0 <= r.i0 && on[0].i1 >= r.i1 && (one || (on[0].i0 === ids[0] && on[0].i1 === ids[ids.length-1]));
       // carves under the drag are trimmed/split either way — words are re-taken in
       // the new colour, or freed entirely on a toggle-off
       const next = [];
@@ -1177,28 +1179,18 @@ class Component extends DCLogic {
         if(c.i0 < r.i0) next.push({ ...c, i1: r.i0 - 1 });
         if(c.i1 > r.i1) next.push({ ...c, i0: r.i1 + 1 });
       }
-      if(!allSame) next.push({ i0: ids[0], i1: ids[ids.length-1], kind });
-      return { carves: this.coalesceCarves(next) };
+      if(!allSame){
+        // clicking word after word grows the shot being made; a drag is always its own shot
+        const nb = one && next.find(c => !c.srcId && c.kind === kind && (c.i1 === r.i0 - 1 || c.i0 === r.i0 + 1));
+        if(nb) next.splice(next.indexOf(nb), 1, { ...nb, i0: Math.min(nb.i0, r.i0), i1: Math.max(nb.i1, r.i0) });
+        else next.push({ i0: ids[0], i1: ids[ids.length-1], kind });
+      }
+      return { carves: next.filter(c => c.i1 >= c.i0).sort((x, y) => x.i0 - y.i0) };
     });
   }
   _wordsBetween(a, b){
     return this.mappingWordModel().lines.flatMap(l => l.words)
       .filter(w => { const mid = (w.t0+w.t1)/2; return mid >= a && mid < b; });
-  }
-  // same-colour runs of CONSECUTIVE words collapse into ONE carve (= one card),
-  // so word-by-word highlighting builds the same card as one long drag
-  coalesceCarves(list){
-    const sorted = [...list].filter(c => c.i1 >= c.i0).sort((x,y)=>x.i0-y.i0);
-    const out = [];
-    for(const c of sorted){
-      const last = out[out.length-1];
-      if(last && last.kind === c.kind && c.i0 <= last.i1 + 1){
-        last.i1 = Math.max(last.i1, c.i1);
-        continue;
-      }
-      out.push({ ...c });
-    }
-    return out;
   }
   // Real per-word timing for sheet words i0..i1 (numbered like the word model), paired by text.
   // Null when no timing is loaded or either end word has no time of its own.
@@ -1218,21 +1210,20 @@ class Component extends DCLogic {
     const words = _model.lines.flatMap(l => l.words);
     // a card the editor shows as words (same test the editor used to seed its highlights)
     const seeded = (s) => (s.w0 != null && s.w1 != null) || words.some(w => { const mid = (w.t0+w.t1)/2; return mid >= s.start && mid < s.end; });
-    // cards whose times you set by hand stay EXACTLY as they are when their words weren't
-    // changed here; cards with no words at all (special shots over instrumental) are not
+    // cards whose words weren't changed here stay EXACTLY as they are; cards with no words at all (special shots over instrumental) are not
     // the lyric editor's to touch
     const keepIds = new Set();
     for(const c of (this.state.carves||[])){
       if(!c.srcId) continue;
       const s0 = p.sections.find(x => x.id === c.srcId);
-      if(s0 && s0.timeSet && !s0.locked && s0.kind === c.kind && c.seedI0 === c.i0 && c.seedI1 === c.i1) keepIds.add(s0.id);
+      if(s0 && !s0.locked && s0.kind === c.kind && c.seedI0 === c.i0 && c.seedI1 === c.i1) keepIds.add(s0.id);
     }
     const isManaged = (s) => !s.locked && !s.pending && (s.kind === 'Lyrical' || s.kind === 'Special') && seeded(s) && !keepIds.has(s.id);
     const hadPrev = p.sections.some(isManaged);
     const blockOf = {}; _model.lines.forEach(l => l.words.forEach(w => { blockOf[w.idx] = l.bi; }));
     // split any carve that crosses a micro-section (lyric block) boundary
     const carves = [];
-    [...(this.state.carves||[])].filter(c => !(c.srcId && keepIds.has(c.srcId))).sort((x,y)=>x.i0-y.i0).forEach(c => {
+    [...(this.state.carves||[])].filter(c => !(c.srcId && keepIds.has(c.srcId) && c.seedI0 === c.i0 && c.seedI1 === c.i1)).sort((x,y)=>x.i0-y.i0).forEach(c => {
       let a = c.i0;
       for(let k = c.i0 + 1; k <= c.i1 + 1; k++){
         if(k > c.i1 || blockOf[k] !== blockOf[a]){ carves.push({ ...c, i0: a, i1: k - 1 }); a = k; }
@@ -1256,6 +1247,10 @@ class Component extends DCLogic {
       // lyric slice a user carves gets the exact start/stop of those spoken words
       const al = this._alignedSpan(raw.i0, raw.i1);
       let a = round3(al ? al.start : wa.t0), b = round3(al ? al.end : wb.t1);
+      // a card that only lost words at one end keeps its other edge, and its settings (below)
+      const src = raw.srcId && p.sections.find(x => x.id === raw.srcId);
+      if(src && raw.i0 === raw.seedI0 && src.start < b) a = src.start;
+      if(src && raw.i1 === raw.seedI1 && src.end > a) b = src.end;
       // exact word-division slice of its micro section — not clamped to the macro
       // word-anchored locked cards: a locked card whose words END before this carve
       // floors our start at its end time; one whose words START after ceilings our end
@@ -1289,7 +1284,9 @@ class Component extends DCLogic {
         // highlighted index range itself
         if(!wIn.length) wIn = words.slice(raw.i0, raw.i1 + 1);
         const w0 = wIn.length ? wIn[0].idx : raw.i0, w1 = wIn.length ? wIn[wIn.length-1].idx : raw.i1;
-        cards.push({ id: uid(), kind: raw.kind, title: this._macroTitleAt(sa, sb), type: raw.kind === 'Special' ? 'Drop' : 'Verse', label: raw.kind,
+        const base = src && src.kind === raw.kind ? { ...src } : null;
+        if(base) cards.push({ ...base, id: cards.some(c => c.id === src.id) ? uid() : src.id, start: round3(sa), end: round3(sb), lyrics: this.lyricsFromIdxRange(raw.i0, raw.i1), w0: raw.i0, w1: raw.i1 });
+        else cards.push({ id: uid(), kind: raw.kind, title: this._macroTitleAt(sa, sb), type: raw.kind === 'Special' ? 'Drop' : 'Verse', label: raw.kind,
           start: round3(sa), end: round3(sb), color: meta.color, lyrics: this.lyricsFromIdxRange(w0, w1), moodNotes: '',
           w0: w0, w1: w1,
           lane: meta.pos === 'bottom' ? 'bottom' : 'top', locked: false, pending: false, fromLyrics: true });
@@ -3846,7 +3843,7 @@ class Component extends DCLogic {
     this.updateProject(p => ({ ...p, cardTabs: [...(p.cardTabs||[]),
       { id: uid(), letter, name: pv.name.slice(0,28) || ('Tab ' + letter), origin: pv.name, cards }] }),
       () => this.setState({ importPreview: null,
-        measureWarn: 'Imported ' + cards.length + ' card(s) into Tab ' + letter + '. Select that tab to work on them.' }));
+        measureWarn: 'Imported ' + cards.length + ' card(s) into the tab "' + (pv.name.slice(0,28) || ('Tab ' + letter)) + '". Select that tab to work on them.' }));
   }
 
   // ---------- merge ----------
@@ -7608,15 +7605,15 @@ class Component extends DCLogic {
     // where the + was, so it just flashes without yanking the page anywhere
     // the card list only scrolls itself when it actually has its own scrollbar; otherwise
     // scroll the PAGE to the row (measuring the whole list would land on its top edge)
-    const listEl = row.closest('[data-cardlist]');
+    const listEl = row.closest('[data-cardlist]'), go = (d) => Math.abs(d) > 1500 ? 'auto' : 'smooth';   // a long glide takes seconds and gets cut off
     const list = (listEl && listEl.scrollHeight > listEl.clientHeight + 4) ? listEl : null;
     if(list){
       const lr = list.getBoundingClientRect();
-      if(r.top < lr.top + 10 || r.bottom > lr.bottom - 10) list.scrollTo({ top: list.scrollTop + (r.top - lr.top) - 60, behavior: 'smooth' });
+      if(r.top < lr.top + 10 || r.bottom > lr.bottom - 10) list.scrollTo({ top: list.scrollTop + (r.top - lr.top) - 60, behavior: go(r.top - lr.top) });
       const vr = list.getBoundingClientRect();
       if(vr.top < 90 || vr.bottom > window.innerHeight - 30) window.scrollTo({ top: window.scrollY + vr.top - 110, behavior: 'smooth' });
     } else if(r.top < 90 || r.bottom > window.innerHeight - 30){
-      window.scrollTo({ top: window.scrollY + r.top - 120, behavior: 'smooth' });
+      window.scrollTo({ top: window.scrollY + r.top - 120, behavior: go(r.top) });
     }
     this.setState({ flashCardId: id });
     clearTimeout(this._flashT); this._flashT = setTimeout(() => this.setState({ flashCardId: null }), 1400);
@@ -10939,14 +10936,23 @@ class Component extends DCLogic {
     if(songEnd - outFrom > 0.002 && !no.leadout && (tail || cur === outFrom)) out.push(lead(tail, 'Lead-out', outFrom, songEnd));
     return out;
   }
+  // Projects saved before 2026-12-31 have a Lead-in that runs to Beat 1, whole measures included.
+  // Those belong to the first section now, also when it was edited by hand or locked.
+  _oldLeadIn(list){
+    const bar = this._barSeconds(), first = this._firstBarLine(); if(!bar) return list;
+    const S = [...list].sort((a, b) => a.start - b.start), [inn, a] = S;
+    if(!inn || !a || !isLeadBr(inn) || isLeadBr(a) || inn.start > 0.002 || inn.end - first < bar - 0.002 || a.start - inn.end > 0.06) return list;
+    return list.filter(m => m !== inn || first > 0.002).map(m => m === inn ? { ...m, end: first } : m === a ? { ...m, start: first } : m);
+  }
   // THE macro rules, applied: returns true when the set is the app's own (laid out again)
   _relayMacros(){
     const cur = this.state.project.macro || []; if(!cur.length) return false;
-    const gs = this._macroSources(), own = gs.length > 0 && this._macrosAreAuto();
-    const next = own ? this._buildMacros(gs, cur).macro : this._barMacros(cur);
+    const gs = this._macroSources(), own = gs.length > 0 && this._macrosAreAuto(), from = this._oldLeadIn(cur);
+    const next = own ? this._buildMacros(gs, from).macro : this._barMacros(from);
     const key = (l) => JSON.stringify([...l].sort((a, b) => a.start - b.start).map(m => [m.id, m.label, m.start, m.end, m.auto, !!m.hand]));
     // not an undo step of its own: it belongs to the change that caused it
-    if(key(next) !== key(cur)) this.setState(s => ({ project: { ...s.project, macro: next } }), () => { this.persist(); this._draw(); });
+    const intro = from !== cur && gs[0], b = this.state.project.beatOffset, first = this._firstBarLine(), mic = intro && !(intro.lyrics || '').trim() && !intro.ws && Math.abs(intro.start - b) < 0.002 ? intro.id : null;   // the micro Intro goes with it
+    if(key(next) !== key(cur)) this.setState(s => ({ project: { ...s.project, macro: next, ...(mic ? { lyricGroups: s.project.lyricGroups.map(g => g.id === mic ? { ...g, start: first } : g) } : {}) } }), () => { this.persist(); this._draw(); });
     return own;
   }
   // Runs after every change (componentDidUpdate): whatever moved Beat 1, the tempo, the meter, the
@@ -12145,8 +12151,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const cv = !lockedSec && (this.state.carves||[]).find(c => w.idx >= c.i0 && w.idx <= c.i1);
         if(cv){ const km = KIND_META[cv.kind] || KIND_META['Lyrical']; color = km.color; weight = '700'; bg = km.color + '40'; }
         if(dr && !lockedSec && w.idx >= dr.i0 && w.idx <= dr.i1){ color = '#130F17'; weight = '700'; bg = mode === 'special' ? '#FFB020' : '#6E8BFF'; }
+        const edge = cv && cv.i0 === w.idx ? 'border-left:3px solid ' + color + ';margin-left:5px;' : '';   // where each shot starts
         return { text: w.text, idx: w.idx, t0: round3(w.t0), t1: round3(w.t1),
-          style: `cursor:${carve && !lockedSec ?'crosshair':'default'};color:${color};font-weight:${weight};background:${bg};text-decoration:${deco};border-radius:4px;padding:1px 3px;user-select:none;` };
+          style: `cursor:${carve && !lockedSec ?'crosshair':'default'};color:${color};font-weight:${weight};background:${bg};text-decoration:${deco};border-radius:4px;padding:1px 3px;user-select:none;${edge}` };
       });
       return { idx: li, words: ws, lineT: ws.length ? ws[0].t0 : 0,
         hasHead: mode !== 'check' && !!ln.secLabel, headLabel: ln.secLabel || '',
