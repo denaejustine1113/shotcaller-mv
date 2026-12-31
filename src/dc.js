@@ -201,7 +201,7 @@ function fmtDurPad(t){ t = Math.max(0, t||0); const whole = Math.floor(t); const
 // aligner could not time are counted in `untimed` instead of vanishing silently.
 const SHAKY_CONF = 0.5;
 // what the "sections" portion of the 💾 Save popup holds
-const SECTION_KEYS = ['macro', 'macroMerges', 'macroSaved', 'macrosComplete', 'lyricGroups', 'lyricSpans', 'lyricBoundsSet'];
+const SECTION_KEYS = ['macro', 'macroNoEnds', 'macroPins', 'macroOwn', 'macroGone', 'macroMerges', 'macroSaved', 'macrosComplete', 'lyricGroups', 'lyricSpans', 'lyricBoundsSet'];
 const NUDGE_MS = 10;   // word editor: one nudge click
 const WF_SPEEDS = [{ v: 0.25, label: '\u00bc\u00d7' }, { v: 0.5, label: '\u00bd\u00d7' }, { v: 0.75, label: '\u00be\u00d7' }, { v: 1, label: '1\u00d7' }];
 const HAND_LEN = 0.25;   // hand timing: how long a word is until you set its end
@@ -833,6 +833,8 @@ class Component extends DCLogic {
     this._measure();
     this._ro = new ResizeObserver(() => this._measure());
     if(this.scrollRef.current) this._ro.observe(this.scrollRef.current);
+    document.addEventListener('pointerover', this._onBarHover);
+    document.addEventListener('scroll', this._onAnyScroll = (e) => { if(e.target === this.scrollRef.current) this._waveView(); }, { capture: true, passive: true });
     this._raf = requestAnimationFrame(this._tick);
     // seed each card's boundary anchor once, so existing projects start tracking too
     setTimeout(() => { try { this._followBoundaries(); } catch(e){} try { this._migrateTabs(); } catch(e){} try { this._cleanStoredNames(); } catch(e){} try { this._migrateNoSync(); } catch(e){} }, 400);
@@ -962,12 +964,14 @@ class Component extends DCLogic {
       this._mwShown = this.state.measureWarn; clearTimeout(this._mwT);
       this._mwT = setTimeout(() => { this._mwShown = null; this.setState({ measureWarn: '' }); }, /^\u26a0|^⚠/.test(this.state.measureWarn) ? 12000 : 7000);
     }
+    // the tabs, the waveform and the cards all belong to 'timeline': in the shipping build no button may leave it
+    if(!SHOW_PHASES && this.state.view !== 'timeline' && this.state.view !== 'mapping'){ this.setState({ view: 'timeline' }); return; }
     this._keepMacroRules();
     this._bindVideoSrc();
     this._handTidy();
     this._wfPaint();
     // uncontrolled time boxes (data-sync): follow the stored value whenever you're not typing in them
-    document.querySelectorAll('input[data-sync]').forEach(el => { if(document.activeElement !== el && el.dataset.v != null && el.value !== el.dataset.v) el.value = el.dataset.v; });
+    document.querySelectorAll('input[data-sync], textarea[data-sync]').forEach(el => { if(document.activeElement !== el && el.dataset.v != null && el.value !== el.dataset.v) el.value = el.dataset.v; });
     if(this.state.view === 'timeline') this._draw();
     if(this.state.view === 'timeline'){ cancelAnimationFrame(this._waveRAF2); this._waveRAF2 = requestAnimationFrame(this._positionWave); }
     if(prevState && prevState.view !== 'timeline' && this.state.view === 'timeline') this._measure();
@@ -1010,7 +1014,7 @@ class Component extends DCLogic {
   componentWillUnmount(){ window.removeEventListener('beforeunload', this._onBeforeUnload);
     this._armHover(false); this._wfStop(true);
     cancelAnimationFrame(this._raf); clearInterval(this._interval);
-    window.removeEventListener('scroll', this._onScrollWave);
+    window.removeEventListener('scroll', this._onScrollWave); document.removeEventListener('scroll', this._onAnyScroll, true); document.removeEventListener('pointerover', this._onBarHover);
     window.removeEventListener('resize', this._onScrollWave);
     window.removeEventListener('keydown', this._onKey);
     document.removeEventListener('input', this._tmIn, true); document.removeEventListener('keydown', this._tmKey, true); document.removeEventListener('change', this._tmChg, true); document.removeEventListener('focusin', this._tmFocus, true);
@@ -1163,8 +1167,10 @@ class Component extends DCLogic {
       // selectable word indices in the drag (locked words can never change)
       const ids = []; for(let i=r.i0;i<=r.i1;i++) if(!lockedIdx.has(i)) ids.push(i);
       if(!ids.length) return {};
-      // every selectable word already this colour → the pass un-highlights (toggle off)
-      const allSame = ids.every(i => carves.some(c => c.kind === kind && i >= c.i0 && i <= c.i1));
+      // the same words again (or a click on one highlighted word) → un-highlight; any other pass
+      // makes a shot of exactly those words, also over ones that are in a shot already
+      const on = carves.filter(c => c.kind === kind && c.i0 <= r.i1 && c.i1 >= r.i0), one = r.i0 === r.i1;
+      const allSame = on.length === 1 && on[0].i0 <= r.i0 && on[0].i1 >= r.i1 && (one || (on[0].i0 === ids[0] && on[0].i1 === ids[ids.length-1]));
       // carves under the drag are trimmed/split either way — words are re-taken in
       // the new colour, or freed entirely on a toggle-off
       const next = [];
@@ -1173,28 +1179,18 @@ class Component extends DCLogic {
         if(c.i0 < r.i0) next.push({ ...c, i1: r.i0 - 1 });
         if(c.i1 > r.i1) next.push({ ...c, i0: r.i1 + 1 });
       }
-      if(!allSame) next.push({ i0: ids[0], i1: ids[ids.length-1], kind });
-      return { carves: this.coalesceCarves(next) };
+      if(!allSame){
+        // clicking word after word grows the shot being made; a drag is always its own shot
+        const nb = one && next.find(c => !c.srcId && c.kind === kind && (c.i1 === r.i0 - 1 || c.i0 === r.i0 + 1));
+        if(nb) next.splice(next.indexOf(nb), 1, { ...nb, i0: Math.min(nb.i0, r.i0), i1: Math.max(nb.i1, r.i0) });
+        else next.push({ i0: ids[0], i1: ids[ids.length-1], kind });
+      }
+      return { carves: next.filter(c => c.i1 >= c.i0).sort((x, y) => x.i0 - y.i0) };
     });
   }
   _wordsBetween(a, b){
     return this.mappingWordModel().lines.flatMap(l => l.words)
       .filter(w => { const mid = (w.t0+w.t1)/2; return mid >= a && mid < b; });
-  }
-  // same-colour runs of CONSECUTIVE words collapse into ONE carve (= one card),
-  // so word-by-word highlighting builds the same card as one long drag
-  coalesceCarves(list){
-    const sorted = [...list].filter(c => c.i1 >= c.i0).sort((x,y)=>x.i0-y.i0);
-    const out = [];
-    for(const c of sorted){
-      const last = out[out.length-1];
-      if(last && last.kind === c.kind && c.i0 <= last.i1 + 1){
-        last.i1 = Math.max(last.i1, c.i1);
-        continue;
-      }
-      out.push({ ...c });
-    }
-    return out;
   }
   // Real per-word timing for sheet words i0..i1 (numbered like the word model), paired by text.
   // Null when no timing is loaded or either end word has no time of its own.
@@ -1214,21 +1210,20 @@ class Component extends DCLogic {
     const words = _model.lines.flatMap(l => l.words);
     // a card the editor shows as words (same test the editor used to seed its highlights)
     const seeded = (s) => (s.w0 != null && s.w1 != null) || words.some(w => { const mid = (w.t0+w.t1)/2; return mid >= s.start && mid < s.end; });
-    // cards whose times you set by hand stay EXACTLY as they are when their words weren't
-    // changed here; cards with no words at all (special shots over instrumental) are not
+    // cards whose words weren't changed here stay EXACTLY as they are; cards with no words at all (special shots over instrumental) are not
     // the lyric editor's to touch
     const keepIds = new Set();
     for(const c of (this.state.carves||[])){
       if(!c.srcId) continue;
       const s0 = p.sections.find(x => x.id === c.srcId);
-      if(s0 && s0.timeSet && !s0.locked && s0.kind === c.kind && c.seedI0 === c.i0 && c.seedI1 === c.i1) keepIds.add(s0.id);
+      if(s0 && !s0.locked && s0.kind === c.kind && c.seedI0 === c.i0 && c.seedI1 === c.i1) keepIds.add(s0.id);
     }
     const isManaged = (s) => !s.locked && !s.pending && (s.kind === 'Lyrical' || s.kind === 'Special') && seeded(s) && !keepIds.has(s.id);
     const hadPrev = p.sections.some(isManaged);
     const blockOf = {}; _model.lines.forEach(l => l.words.forEach(w => { blockOf[w.idx] = l.bi; }));
     // split any carve that crosses a micro-section (lyric block) boundary
     const carves = [];
-    [...(this.state.carves||[])].filter(c => !(c.srcId && keepIds.has(c.srcId))).sort((x,y)=>x.i0-y.i0).forEach(c => {
+    [...(this.state.carves||[])].filter(c => !(c.srcId && keepIds.has(c.srcId) && c.seedI0 === c.i0 && c.seedI1 === c.i1)).sort((x,y)=>x.i0-y.i0).forEach(c => {
       let a = c.i0;
       for(let k = c.i0 + 1; k <= c.i1 + 1; k++){
         if(k > c.i1 || blockOf[k] !== blockOf[a]){ carves.push({ ...c, i0: a, i1: k - 1 }); a = k; }
@@ -1252,6 +1247,10 @@ class Component extends DCLogic {
       // lyric slice a user carves gets the exact start/stop of those spoken words
       const al = this._alignedSpan(raw.i0, raw.i1);
       let a = round3(al ? al.start : wa.t0), b = round3(al ? al.end : wb.t1);
+      // a card that only lost words at one end keeps its other edge, and its settings (below)
+      const src = raw.srcId && p.sections.find(x => x.id === raw.srcId);
+      if(src && raw.i0 === raw.seedI0 && src.start < b) a = src.start;
+      if(src && raw.i1 === raw.seedI1 && src.end > a) b = src.end;
       // exact word-division slice of its micro section — not clamped to the macro
       // word-anchored locked cards: a locked card whose words END before this carve
       // floors our start at its end time; one whose words START after ceilings our end
@@ -1285,7 +1284,9 @@ class Component extends DCLogic {
         // highlighted index range itself
         if(!wIn.length) wIn = words.slice(raw.i0, raw.i1 + 1);
         const w0 = wIn.length ? wIn[0].idx : raw.i0, w1 = wIn.length ? wIn[wIn.length-1].idx : raw.i1;
-        cards.push({ id: uid(), kind: raw.kind, title: this._macroTitleAt(sa, sb), type: raw.kind === 'Special' ? 'Drop' : 'Verse', label: raw.kind,
+        const base = src && src.kind === raw.kind ? { ...src } : null;
+        if(base) cards.push({ ...base, id: cards.some(c => c.id === src.id) ? uid() : src.id, start: round3(sa), end: round3(sb), lyrics: this.lyricsFromIdxRange(raw.i0, raw.i1), w0: raw.i0, w1: raw.i1 });
+        else cards.push({ id: uid(), kind: raw.kind, title: this._macroTitleAt(sa, sb), type: raw.kind === 'Special' ? 'Drop' : 'Verse', label: raw.kind,
           start: round3(sa), end: round3(sb), color: meta.color, lyrics: this.lyricsFromIdxRange(w0, w1), moodNotes: '',
           w0: w0, w1: w1,
           lane: meta.pos === 'bottom' ? 'bottom' : 'top', locked: false, pending: false, fromLyrics: true });
@@ -1516,7 +1517,7 @@ class Component extends DCLogic {
       const t = this._wsTime();
       if(this._ws.gain){ const v = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
       if(t >= this._ws.end - 0.001) this._finishWS();
-      else { this._setPlayhead(t); if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t); }
+      else { this._setPlayhead(this._smoothT(t, this._ws, this._ws.rate || 1), this.state.followOn === false ? 0 : 1); if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t); }
     }
     if(this.audio && !this.audio.paused){
       const t = this.audio.currentTime;
@@ -1527,24 +1528,35 @@ class Component extends DCLogic {
         if(now - (this._lastMapSync || 0) > 50){ this._lastMapSync = now; this.setState({ currentTime: t }); }
       }
       if(this._playUntil != null && t >= this._playUntil){ this.audio.pause(); if(this._activeId != null) this.marks[this._activeId] = this._playUntil; this._playUntil = null; this._activeId = null; this.setState({ playing: false, activePlayId: null }); }
-      this._setPlayhead(t);
+      this._setPlayhead(this._smoothT(t, this.audio, this.audio.playbackRate || 1), (this.state.followOn !== false) || this.state.setMacroActive ? 2 : 0);
       if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t);
-      if(((this.state.followOn !== false) || this.state.setMacroActive) && this.scrollRef.current){
-        const dur = this.state.project.duration || 1;
-        const w = this.state.timelineWidth || this.scrollRef.current.scrollWidth;
-        const x = t / dur * w;
-        const sc = this.scrollRef.current;
-        // centred follow: the waveform scrolls under a playhead held mid-view; at the very
-        // start and end scrollLeft clamps, so the playhead walks the edges naturally
-        sc.scrollLeft = x - sc.clientWidth / 2;
-      }
-    }
+    } else if(!this._ws) this._ck = null;
     this._raf = requestAnimationFrame(this._tick);
   }
-  _setPlayhead(t){
+  // The player reports its time in jumps (every 10 to 40 ms, depending on the browser). For drawing,
+  // the time runs on evenly between reports and is pulled gently towards them.
+  _smoothT(raw, key, rate){
+    const now = performance.now(), c = this._ck;
+    if(!c || c.key !== key || c.rate !== rate || now - c.at > 400 || (c.wait && raw === c.raw)){ this._ck = { key, rate, raw, t: raw, at: now, wait: !c || c.key !== key || c.wait }; return raw; }
+    let t = c.t + (now - c.at) / 1000 * rate; const err = raw - t;
+    t = Math.abs(err) > 0.12 ? raw : Math.max(c.t, t + err * 0.08);
+    c.t = t; c.at = now; c.raw = raw; c.wait = false; return t;
+  }
+  // follow: 0 = the view stays · 1 = it scrolls once the playhead passes the middle or is out of view
+  // (cards) · 2 = the playhead is held in the middle (song). Held, it sits on one exact spot on
+  // screen: rounding the scroll and the playhead separately made it shiver by a pixel.
+  _setPlayhead(t, follow){
     const el = this.playheadRef.current; if(!el) return;
-    const dur = this.state.project.duration || 1;
-    el.style.left = (Math.max(0, Math.min(1, t/dur)) * 100) + '%';
+    const dur = this.state.project.duration || 1, sc = this.scrollRef.current; this._phT = t;
+    const w = this.state.timelineWidth || (sc && sc.scrollWidth) || 0; let x = Math.max(0, Math.min(1, t / dur)) * w;
+    if(follow && sc && w){
+      const cw = sc.clientWidth, max = w - cw, dpr = window.devicePixelRatio || 1;
+      if(max > 1){
+        const at = sc.scrollLeft, on = follow === 2 || x > at + cw / 2 || x < at;
+        if(on){ const to = Math.max(0, Math.min(max, Math.round((x - cw / 2) * dpr) / dpr)); if(to !== at) sc.scrollLeft = to; if(to > 0 && to < max) x = to + cw / 2; }
+      }
+    }
+    el.style.transform = 'translate3d(' + x + 'px,0,0)';
   }
 
   // ---------- audio ----------
@@ -1715,15 +1727,30 @@ class Component extends DCLogic {
   }
 
   // ---------- drawing ----------
+  // scrolled close to the end of the drawn part → draw the part around the view
+  _waveView = () => {
+    const sc = this.scrollRef.current, v = this._cv; if(!sc || !v || v.w >= v.full) return;
+    const a = sc.scrollLeft, m = sc.clientWidth * 0.25;
+    if((a < v.x + m && v.x > 0) || (a + sc.clientWidth > v.x + v.w - m && v.x + v.w < v.full - 1)) this._draw();
+  }
   _draw(){
     const c = this.canvasRef.current; if(!c) return;
+    if(this.playheadRef.current && this._phW !== this.state.timelineWidth){ this._phW = this.state.timelineWidth; this._setPlayhead(this._phT || 0); }   // zoomed
     const p = this.state.project;
     const wCss = this.state.timelineWidth || c.clientWidth || 800;
     const H = 200;
     const dpr = window.devicePixelRatio || 1;
-    if(c.width !== Math.round(wCss*dpr) || c.height !== Math.round(H*dpr)){ c.width = Math.round(wCss*dpr); c.height = Math.round(H*dpr); }
+    // Only the part around the view is drawn (three screens wide): one picture of the whole song at
+    // high zoom is wider than a graphics card takes, which made playback stutter and, further in,
+    // the waveform vanish. Scrolling near its edge draws the next part (_waveView).
+    const sc = this.scrollRef.current, vw = (sc && sc.clientWidth) || wCss, cw = Math.min(wCss, vw * 3);
+    const cx = cw >= wCss ? 0 : Math.round(Math.max(0, Math.min(wCss - cw, (sc ? sc.scrollLeft : 0) - vw)));
+    this._cv = { x: cx, w: cw, full: wCss };
+    const seen = (x, m) => x >= cx - (m || 60) && x <= cx + cw + (m || 60);
+    c.style.position = 'absolute'; c.style.top = '0'; c.style.left = cx + 'px'; c.style.width = cw + 'px';
+    if(c.width !== Math.round(cw*dpr) || c.height !== Math.round(H*dpr)){ c.width = Math.round(cw*dpr); c.height = Math.round(H*dpr); }
     const ctx = c.getContext('2d');
-    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.setTransform(dpr,0,0,dpr,-cx*dpr,0);
     ctx.clearRect(0,0,wCss,H);
     ctx.fillStyle = '#0E0B12'; ctx.fillRect(0,0,wCss,H);
     const dur = p.duration || 0;
@@ -1745,7 +1772,7 @@ class Component extends DCLogic {
         const q0 = off0 - Math.ceil(off0 / (period/4)) * (period/4);
         for(let q = q0; q <= dur; q += period/4){
           if(q < 0) continue;
-          const x = q/dur * wCss;
+          const x = q/dur * wCss; if(!seen(x)) continue;
           ctx.beginPath(); ctx.moveTo(x, H*0.25); ctx.lineTo(x, H); ctx.stroke();
         }
       }
@@ -1754,7 +1781,7 @@ class Component extends DCLogic {
       t = off0 + beat * period;
       while(t <= dur){
         if(t < -0.0001){ beat++; t = off0 + beat*period; continue; }
-        const x = t/dur * wCss;
+        const x = t/dur * wCss; if(!seen(x)){ beat++; t = off0 + beat*period; continue; }
         const downbeat = beat % this._beatsPerBar() === 0;
         // hierarchy: downbeat = thicker red anchor · beats 2/3/4 = thin white
         ctx.strokeStyle = downbeat ? 'rgba(255,51,102,.55)' : 'rgba(255,255,255,.1)';
@@ -1801,7 +1828,7 @@ class Component extends DCLogic {
       let pk = 0; for(let i=0;i<peaks.length;i++){ if(peaks[i] > pk) pk = peaks[i]; }
       const norm = pk > 0 ? (H * 0.94) / pk : H * 0.80;
       for(let i=0;i<peaks.length;i++){
-        const x = i * bw;
+        const x = i * bw; if(!seen(x, bw + 2)) continue;
         const h = Math.max(1, peaks[i] * norm);
         const t = (i + 0.5) / peaks.length * dur;
         const lv = cardIvs.some(([a,b]) => t >= a && t < b) ? 2 : (macroIvs.some(([a,b]) => t >= a && t < b) ? 1 : 0);
@@ -1846,7 +1873,7 @@ class Component extends DCLogic {
         for(let k=0, t0=start; t0<dur; k++, t0=start + k*len){
           for(const o of pt.offsets){
             const t = t0 + o; if(t >= dur) break;
-            const x = Math.round(t/dur * wCss) + 0.5;
+            const x = Math.round(t/dur * wCss) + 0.5; if(!seen(x)) continue;
             ctx.moveTo(x,y0); ctx.lineTo(x,H);
           }
         }
@@ -2408,6 +2435,8 @@ class Component extends DCLogic {
   _armNote(kind){ this.setState({ measureWarn: kind === 'lyric'
       ? '⚠ Micro sections can only be created or edited on the waveform once micro sectioning is armed — press “MANUAL CREATE MICRO SECTIONS →” in the Micro sections step of tab 2.'
       : '⚠ Macro sections can only be created or edited on the waveform once macro sectioning is armed — press “MANUAL EDIT OR CREATE MACRO SECTIONS →” in the Macro sections step of tab 2.' }); }
+  // Ctrl/⌘ on a line still draws a section, and a click that ends an armed one still ends it
+  onMacroGrip = (e) => { if(e.ctrlKey || e.metaKey || this.state.pendingStart != null) return; this.onEdgeDown(e); }
   onEdgeDown = (e) => {
     { const k = e.currentTarget.dataset.kind;
       if(k === 'lyric' && !this.state.lbMode){ e.preventDefault(); e.stopPropagation(); this._armNote('lyric'); return; }
@@ -2479,12 +2508,42 @@ class Component extends DCLogic {
     let lo, hi;
     if(edge === 'start'){ hi = me.end - bar; lo = pair ? pair.start + room : Math.max(b1, ...others.filter(x => x.start < me.start).map(x => x.end)); }
     else { lo = me.start + bar; hi = pair ? pair.end - room : Math.min(end, ...others.filter(x => x.start > me.start).map(x => x.start)); }
-    lo = this._snapToBar(lo); hi = this._snapToBar(hi);
+    const near = (t) => { const q = this._snapToBar(t); return Math.abs(q - t) < 0.003 ? q : t; }; lo = near(lo); hi = near(hi);
+    // the first section can be pulled over the Lead-in to 0:00, the last one over the Lead-out
+    const songEnd = round3(this.state.project.duration || end);
+    if(edge === 'start' && !pair && lo === b1 && !others.some(x => x.start < me.start)) lo = 0;
+    if(edge === 'end' && !pair && hi === end && !others.some(x => x.start > me.start)) hi = songEnd;
+    if(me.locked) this.setState({ measureWarn: '⚠ ' + (me.label || 'This section') + ' is locked' + (nb && nb.locked ? ', and so is ' + (nb.label || 'the one next to it') : '') + '. Unlock it (🔒 in the list) to move this line.' });
     this._edge = { id: me.id, edge, kind: 'macro', locked: !!me.locked || lo > hi + 0.002, nbId: pair ? pair.id : null, bn: null, lo, hi, before: this.state.project.macro };
     this._edgeDownX = e.clientX; this._edgeDownY = e.clientY; this._edgeMoved = false;
     window.addEventListener('pointermove', this._onEdgeMove);
     window.addEventListener('pointerup', this._onEdgeUp);
     return true;
+  }
+  // Dragging a macro section by its middle: the whole section moves, measure by measure, and keeps
+  // its length. The sections on both sides give and take the room; a locked one stops it.
+  onMacroMoveDown = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if(!this.state.mbMode){ this._armNote('macro'); return; }
+    const id = e.currentTarget.dataset.id, was = this.state.project.macro || [], bar = this._barSeconds(), me = was.find(m => m.id === id), dur = this.state.project.duration; if(!me || !bar || !dur) return;
+    if(isLeadBr(me)) return;
+    if(me.locked){ this.setState({ measureWarn: '⚠ ' + (me.label || 'This section') + ' is locked. Unlock it (🔒 in the list) to move it.' }); return; }
+    const S = was.filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start), i = S.findIndex(m => m.id === id), a = S[i - 1], b = S[i + 1], { b1, end } = this._barRange(), len = me.end - me.start;
+    const lo = a ? (a.locked ? a.end : a.start + (a.blank ? 0 : bar)) : b1, hi = b ? (b.locked ? b.start : b.end - (b.blank ? 0 : bar)) : end;
+    const w = this.overlayRef.current.getBoundingClientRect().width, x0 = e.clientX, touchA = a && !a.locked && Math.abs(a.end - me.start) < 0.06, touchB = b && !b.locked && Math.abs(b.start - me.end) < 0.06;
+    let n = 0, list = was; this._macroDrag = id;
+    const mv = (ev) => {
+      let k = Math.round((ev.clientX - x0) / w * dur / bar); const at = (q) => Math.max(0, this._snapToBar(me.start + q * bar));
+      while(k > 0 && at(k) + len > hi + 0.02) k--; while(k < 0 && at(k) < lo - 0.02) k++;
+      if(k === n) return; n = k; const st = n ? at(n) : me.start, z = round3(n ? st + len : me.end);
+      list = !n ? was : was.map(m => m.id === id ? { ...m, start: st, end: z } : a && m.id === a.id && !a.locked && (touchA || st < a.end) ? { ...m, end: st } : b && m.id === b.id && !b.locked && (touchB || z > b.start) ? { ...m, start: z } : m);
+      this.setState(s => ({ project: { ...s.project, macro: list } }), () => this._draw());
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this._macroDrag = null;
+      if(!n){ this.marker = me.start; this._spot = me.start; if(!this.audio || this.audio.paused) this.seek(me.start); return; }
+      const done = this._settleMacros(was, list);
+      this.setState(s => ({ project: { ...s.project, macro: was } }), () => { this.logEvent('macro_moved'); this._setMacros(done, { own: !a || !b }); }); };   // one undo step
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   }
   // merge mode (max zoom): HOLD a touching barrier ~½s to merge · tap it TWICE to split
   onToggleMergeMode = () => {}; // merge mode removed — Merge next is the only merge
@@ -2645,7 +2704,7 @@ class Component extends DCLogic {
     let x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
     const d = this._edge;
     // a macro line moves in whole measures while you drag it, so where you see it is where it stays
-    this._edgeT = d.lo != null ? Math.max(d.lo, Math.min(d.hi, this._snapToBar(x / rect.width * dur))) : this.snapTime(x / rect.width * dur, d.id);
+    this._edgeT = d.lo != null ? this._snapBarIn(x / rect.width * dur, d.lo, d.hi) : this.snapTime(x / rect.width * dur, d.id);
     if(!this._edgeRAF) this._edgeRAF = requestAnimationFrame(() => { this._edgeRAF = null; this._applyEdge(); });
   }
   _applyEdge(){
@@ -2675,7 +2734,9 @@ class Component extends DCLogic {
     window.removeEventListener('pointerup', this._onEdgeUp);
     const d = this._edge;
     if(this._edgeRAF){ cancelAnimationFrame(this._edgeRAF); this._edgeRAF = null; this._applyEdge(); }
-    if(d && d.before && this._edgeMoved) this.updateProject(p => ({ ...p, macro: this._settleMacros(d.before, p.macro) }), () => this._draw());
+    if(d && d.before && this._edgeMoved){ const m = this.state.project.macro.find(x => x.id === d.id), { b1, end } = this._barRange(), over0 = d.edge === 'start' && m.start < b1 - 0.002, over1 = d.edge === 'end' && m.end > end + 0.002;
+      const list = this._settleMacros(d.before, this.state.project.macro).filter(x => !isLeadBr(x) || !((over0 && x.start < 0.05) || (over1 && x.start > 0.05)));
+      this._setMacros(list, { no: { ...(over0 ? { leadin: true } : {}), ...(over1 ? { leadout: true } : {}) } }); }
     const wasCard = d && d.kind === 'card';
     // drop any stale typed drafts for the dragged row so the list shows the new times
     if(d && d.kind === 'macro'){ delete this.macroDrafts[d.id]; if(d.nbId) delete this.macroDrafts[d.nbId]; }
@@ -3782,7 +3843,7 @@ class Component extends DCLogic {
     this.updateProject(p => ({ ...p, cardTabs: [...(p.cardTabs||[]),
       { id: uid(), letter, name: pv.name.slice(0,28) || ('Tab ' + letter), origin: pv.name, cards }] }),
       () => this.setState({ importPreview: null,
-        measureWarn: 'Imported ' + cards.length + ' card(s) into Tab ' + letter + '. Select that tab to work on them.' }));
+        measureWarn: 'Imported ' + cards.length + ' card(s) into the tab "' + (pv.name.slice(0,28) || ('Tab ' + letter)) + '". Select that tab to work on them.' }));
   }
 
   // ---------- merge ----------
@@ -4409,36 +4470,32 @@ class Component extends DCLogic {
     const raw = d[f]; delete d[f];
     const v = parseClock(raw);
     if(isNaN(v)){ this.forceUpdate(); return; }
-    const nv = round3(v);
-    this.updateProject(p => {
-      const sorted = [...p.macro].sort((a,b)=>a.start-b.start);
-      const idx = sorted.findIndex(m => m.id === id);
-      const me = sorted[idx]; if(!me) return p;
-      // macro sections are whole measures (Denae, 2026-12-25): a typed time goes to the nearest one
-      const bar = this._barSeconds();
-      let snapped = bar ? this._snapToBar(nv) : nv;
-      snapped = round3(snapped);
-      // auto-align: the touching neighbour's edge follows so the pair stays gapless.
-      // Tolerance is a third of a bar (not 6ms) so a snapped/dragged boundary still
-      // counts as "touching"; a LOCKED neighbour never moves, and we clamp instead.
-      const tol = bar ? bar/3 : 0.25;
-      const prev = idx > 0 ? sorted[idx-1] : null;
-      const next = idx < sorted.length-1 ? sorted[idx+1] : null;
-      if(f === 'start'){
-        if(prev && prev.locked) snapped = Math.max(snapped, prev.end);
-        snapped = Math.min(snapped, me.end - 0.05);
-      } else {
-        if(next && next.locked) snapped = Math.min(snapped, next.start);
-        snapped = Math.max(snapped, me.start + 0.05);
-      }
-      snapped = round3(snapped);
-      return { ...p, macro: this._settleMacros(p.macro, p.macro.map(m => {
-        if(m.id === id) return { ...m, [f]: snapped };
-        if(f === 'start' && prev && m.id === prev.id && !prev.locked && Math.abs(prev.end - me.start) < tol) return { ...m, end: snapped };
-        if(f === 'end' && next && m.id === next.id && !next.locked && Math.abs(next.start - me.end) < tol) return { ...m, start: snapped };
-        return m;
-      })) };
-    });
+    this._typeMacroEdge(id, f, round3(v));
+  }
+  // A typed or pasted time stays exactly as entered (Denae, 2026-12-31). The section on that side
+  // follows, so the two stay side by side; only a lock or the far end of a neighbour stops it.
+  _typeMacroEdge(id, f, nv){
+    const was = this.state.project.macro || [], body = was.filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start); let me = was.find(m => m.id === id); if(!me || !body.length) return;
+    const songEnd = round3(this.state.project.duration || body[body.length - 1].end), warn = (t) => this.setState({ measureWarn: '⚠ ' + t });
+    if(isLeadBr(me)){   // its inner edge is the line it shares with the section next to it
+      const inn = me.start < body[0].start + 0.002;
+      if((inn && f === 'start') || (!inn && f === 'end')){ warn(inn ? 'The Lead-in always starts at 0:00.' : 'The Lead-out always runs to the end of the song.'); this.forceUpdate(); return; }
+      me = inn ? body[0] : body[body.length - 1]; f = inn ? 'start' : 'end';
+    }
+    const name = (m) => m.label || 'the untitled section', i = body.indexOf(me), bar = this._barSeconds(), first = f === 'start' && !i, last = f === 'end' && i === body.length - 1;
+    if(me.locked){ warn(name(me) + ' is locked. Unlock it to change its times.'); this.forceUpdate(); return; }
+    const b = f === 'start' ? body[i - 1] : body[i + 1], touch = b && Math.abs((f === 'start' ? b.end - me.start : b.start - me.end)) < (bar ? bar / 3 : 0.25);
+    let t = Math.max(0, Math.min(songEnd, nv)); if(bar && Math.abs(this._snapToBar(t) - t) < 0.003) t = Math.max(0, this._snapToBar(t));
+    const want = t, room = 0.25;
+    if(f === 'start'){ t = Math.min(t, me.end - room); if(b) t = Math.max(t, b.locked ? b.end : b.start + room); }
+    else { t = Math.max(t, me.start + room); if(b) t = Math.min(t, b.locked ? b.start : b.end - room); }
+    t = round3(t);
+    if(Math.abs(want - t) > 0.002){ const lock = b && b.locked && (f === 'start' ? want < b.end : want > b.start);
+      warn('That time is ' + (lock ? 'inside ' + name(b) + ', which is locked. Unlock it, or ' : b && (f === 'start' ? want < me.start : want > me.end) ? 'past the far end of ' + name(b) + '. Delete that one first, or ' : (f === 'start' ? 'after this section’s end. ' : 'before this section’s start. ') + 'Change that first, or ') + 'pick a time closer by.'); this.forceUpdate(); return; }
+    const list = was.map(m => m.id === me.id ? { ...m, [f]: t } : b && !b.locked && m.id === b.id && (touch || (f === 'start' ? t < b.end : t > b.start)) ? { ...m, [f === 'start' ? 'end' : 'start']: t } : m);
+    const { b1, end } = this._barRange(), no = {}; if(first && t < b1 - 0.002) no.leadin = t < 0.003; if(last && t > end + 0.002) no.leadout = t > songEnd - 0.003;
+    this.logEvent('macro_time_typed'); if(b) delete this.macroDrafts[b.id];
+    this._setMacros(this._settleMacros(was, list), { pins: [t], own: first || last, no });
   }
   onToggleMacroLock = (e) => {
     this.logEvent('lock_bracket_toggle');
@@ -4449,7 +4506,7 @@ class Component extends DCLogic {
       const _ms = [...(this.state.project.macro||[])].sort((x,y)=>x.start-y.start);
       const _edge = _ms.length && (_ms[0].id === cur.id || _ms[_ms.length-1].id === cur.id);
       const st = (isLeadBr(cur) || _edge) ? null : this._macroBarStats(cur);
-      if(st && st.off){
+      if(st && st.off && ![cur.start, cur.end].some(t => this._isPin(t) || t < 0.002)){   // times typed by hand are meant that way
         alert('This macro-section isn\u2019t a whole measure long (' + (st.short||'') + ').\n\nZoom in and drag its barrier onto a measure line — the red outline clears once the duration is a whole number, then it can lock.');
         return;
       }
@@ -4461,7 +4518,9 @@ class Component extends DCLogic {
       return { ...p, macro: nowLocked ? [...macro].sort((a,b)=>a.start-b.start) : macro };
     });
   }
-  onDeleteMacro = (e) => { const id = e.currentTarget.dataset.id; const m = this.state.project.macro.find(x => x.id === id); if(m && m.locked) return; this.updateProject(p => ({ ...p, macro: p.macro.filter(m => m.id !== id) })); }
+  onDeleteMacro = (e) => { const id = e.currentTarget.dataset.id; const m = this.state.project.macro.find(x => x.id === id); if(!m) return;
+    if(m.locked){ this.setState({ measureWarn: '⚠ ' + (m.label || 'This section') + ' is locked. Unlock it (🔒) to delete it.' }); return; }
+    this._dropMacros([id]); }
   // colour swatch: click cycles the bracket colour; click-and-drag reorders it up/down
   // (times auto-retile, preserving each bracket's duration, gapless).
   onMacroColorDown = (e) => {
@@ -4538,7 +4597,7 @@ class Component extends DCLogic {
   onJumpToMacroWave = (e) => {
     const id = e.currentTarget.dataset.id;
     const m = (this.state.project.macro || []).find(x => x.id === id); if(!m) return;
-    this._focusSpan(m.start, m.end, st => ({ view: 'timeline', wfStep: 2, subStepT: { ...(st.subStepT||{}), 2: 2 }, activePane: 'macro' }), id);
+    this._focusSpan(m.start, m.end, st => ({ view: 'timeline', wfStep: 2, subStepT: { ...(st.subStepT||{}), 2: Math.max(3, ((st.subStepT||{})[2]) || 1) }, activePane: 'macro' }), id);
   }
   cycleMacroColor(id){
     this.updateProject(p => ({ ...p, macro: p.macro.map(m => {
@@ -4574,7 +4633,8 @@ class Component extends DCLogic {
       if(e.locked){ out.push(e); continue; }
       if(e.end <= mb.start + 0.001 || e.start >= mb.end - 0.001){ out.push(e); continue; } // no overlap
       const leftKeep = e.start < mb.start - 0.05, rightKeep = e.end > mb.end + 0.05;
-      if(leftKeep && rightKeep){ out.push({ ...e, end: round3(mb.start) }); out.push({ ...e, id: uid(), start: round3(mb.end) }); }
+      if(leftKeep && rightKeep && e.autoEnd) out.push(/^intro/i.test(e.label || '') ? { ...e, end: round3(mb.start) } : { ...e, start: round3(mb.end) });   // one Intro, one Outro
+      else if(leftKeep && rightKeep){ out.push({ ...e, end: round3(mb.start) }); out.push({ ...e, id: uid(), start: round3(mb.end) }); }
       else if(leftKeep){ out.push({ ...e, end: round3(mb.start) }); }
       else if(rightKeep){ out.push({ ...e, start: round3(mb.end) }); }
       // else fully covered → dropped
@@ -4583,14 +4643,55 @@ class Component extends DCLogic {
   }
   // ▲ ▼ next to a macro section's measures: one measure more or less (Denae, 2026-12-30)
   onMacroBarStep = (e) => { const d = e.currentTarget.dataset; this._stepMacroBars(d.id, Number(d.d)); }
+  // the measures list: pick a length, reached one measure at a time by the same rules
+  onMacroBarPick = (e) => {
+    const id = e.target.dataset.id, n = Number(e.target.value), bar = this._barSeconds(), m = (this.state.project.macro || []).find(x => x.id === id); if(!m || !bar || !(n > 0)) return;
+    this._stepMacroBars(id, n - Math.round((m.end - m.start) / bar));
+  }
   // The section after it gives or takes the measure. Down to one measure, that one is pushed along
   // and the next gives. A locked section never moves: growing then takes from the section before,
   // shrinking opens a space that an untitled section fills (_settleMacros).
-  _stepMacroBars(id, dir){
-    const bar = this._barSeconds(), p = this.state.project; if(!bar) return;
+  _stepMacroBars(id, by){
+    const bar = this._barSeconds(); if(!bar || !by) return;
+    const was = this.state.project.macro || [], me = was.find(m => m.id === id); let list = was, k = 0; if(!me || me.locked) return;
+    for(; k < Math.abs(by); k++){ const next = this._barStepped(list, id, Math.sign(by)); if(!next) break; list = next; }
+    if(k < Math.abs(by) && by > 0) this.setState({ measureWarn: '⚠ ' + (k ? 'Only ' + k + ' more measure' + (k === 1 ? '' : 's') + ' fit' + (k === 1 ? 's' : '') + ' in ' : 'No room to add a measure to ') + (me.label || 'this section') + ': the sections around it are locked or already one measure long.' });
+    if(!k) return;
+    this.logEvent('macro_bar_step'); delete this.macroDrafts[id];
+    const chg = this._macroDiff(was, list, id);
+    this._setMacros(list, { cb: () => this._showBarHint(id, chg, 2600) });
+  }
+  // which other sections got longer or shorter, in measures (or were only pushed along: 0)
+  _macroDiff(was, now, id){
+    const bar = this._barSeconds() || 1, by = {}; was.forEach(m => { by[m.id] = m; });
+    return now.filter(m => m.id !== id && !isLeadBr(m)).map(m => { const o = by[m.id], n = Math.round((m.end - m.start - (o ? o.end - o.start : 0)) / bar);
+      return { id: m.id, n, name: m.label || 'an untitled section', moved: !!o && !n && Math.abs(o.start - m.start) > 0.01, made: !o }; }).filter(x => x.n || x.moved || x.made);
+  }
+  // what ▲ / ▼ would do, in words (their tooltip)
+  _barStepText(id, dir){
+    const was = this.state.project.macro || [], next = this._barStepped(was, id, dir); if(!next) return dir > 0 ? 'No room: the sections next to it are locked or already one measure long' : 'Already one measure long';
+    const c = this._macroDiff(was, next, id).filter(x => x.n), who = c.map(x => x.name).join(' and ');
+    return dir > 0 ? 'One measure longer' + (who ? ', taken from ' + who : ', into the open space') : 'One measure shorter' + (who ? ', given to ' + who : '');
+  }
+  // the sections that give or take a measure light up in the list: while the mouse is on ▲ ▼
+  // (what would happen) and for a moment after a press (what happened). Painted on the page, not
+  // through the template, so pointing at a button costs no redraw.
+  _showBarHint(id, chg, ms){
+    clearTimeout(this._barHintT); document.querySelectorAll('[data-barhint]').forEach(el => el.removeAttribute('data-barhint'));
+    (chg || []).forEach(c => { const el = document.querySelector('[data-macrobars="' + c.id + '"]'); if(el) el.setAttribute('data-barhint', c.moved ? 'moves' : (c.n > 0 ? '+' : '−') + Math.abs(c.n)); });
+    if(ms) this._barHintT = setTimeout(() => this._showBarHint(), ms);
+  }
+  _onBarHover = (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-macrobars] button[data-d]') : null; if(b === this._barHover) return; this._barHover = b;
+    if(!b || b.disabled){ if(!this._barHintT || !b) this._showBarHint(); return; }
+    const was = this.state.project.macro || [], next = this._barStepped(was, b.dataset.id, Number(b.dataset.d)); this._showBarHint(b.dataset.id, next ? this._macroDiff(was, next, b.dataset.id) : []);
+  }
+  // the list with one section a measure longer (dir 1) or shorter (-1); null = it can't
+  _barStepped(list, id, dir){
+    const bar = this._barSeconds();
     const { b1, end } = this._barRange(), eps = 0.003, len = (m) => m.end - m.start, to = (t) => this._snapToBar(t);
-    const S = (p.macro || []).filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start).map(m => ({ ...m })), i = S.findIndex(m => m.id === id), me = S[i];
-    if(!me || me.locked) return;
+    const S = list.filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start).map(m => ({ ...m })), i = S.findIndex(m => m.id === id), me = S[i];
+    if(!me || me.locked) return null;
     const gone = new Set();
     // moves this section's end (s = 1) or start (s = -1) one measure outwards, if there is room that way
     const grow = (s) => {
@@ -4607,22 +4708,57 @@ class Component extends DCLogic {
       me[far] = to(me[far] + s * bar); return true;
     };
     if(dir > 0){
-      if(!grow(1) && !grow(-1)){ this.setState({ measureWarn: '⚠ No room to add a measure to ' + (me.label || 'this section') + ': the sections around it are locked or already one measure long.' }); return; }
+      if(!grow(1) && !grow(-1)) return null;
     } else {
-      if(len(me) < 2 * bar - eps) return;
+      if(len(me) < 2 * bar - eps) return null;
       const nx = S[i + 1], was = me.end; me.end = to(me.end - bar);
       if(nx && !nx.locked && Math.abs(nx.start - was) < 0.06) nx.start = me.end;
     }
     const by = {}; S.forEach(m => { by[m.id] = m; });
-    this.logEvent('macro_bar_step');
-    delete this.macroDrafts[id];
-    this.updateProject(pr => ({ ...pr, macro: this._settleMacros(pr.macro, pr.macro.filter(m => !gone.has(m.id)).map(m => by[m.id] || m)) }), () => this._draw());
+    return this._settleMacros(list, list.filter(m => !gone.has(m.id)).map(m => by[m.id] || m));
   }
   // Beat 1 → the last full bar line: where whole-measure sections can be
   _barRange(){
-    const p = this.state.project, bar = this._barSeconds(), off = p.beatOffset || 0, b1 = off > 0.01 ? round3(off) : 0;
+    const p = this.state.project, bar = this._barSeconds(), off = p.beatOffset || 0, no = p.macroNoEnds || {}, r0 = this._firstBarLine(), b1 = no.leadin ? 0 : Math.min(r0, ...(p.macroPins || []));
     const songEnd = round3(p.duration || Math.max(0, ...(p.macro || []).map(m => m.end))), last = bar ? round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar) : songEnd;
-    return { b1, end: songEnd - last > 0.002 ? last : songEnd };
+    return { b1, end: !no.leadout && songEnd - last > 0.002 && last > b1 + 0.05 ? last : songEnd };
+  }
+  // The first bar line of the song. Beat 1 only says where the bar lines are: when whole measures
+  // play before it they belong to the Intro, and the Lead-in is just the bit that is shorter than
+  // a measure (Denae, 2026-12-31).
+  _firstBarLine(){
+    const bar = this._barSeconds(), off = this.state.project.beatOffset || 0; if(!(off > 0.01)) return 0;
+    if(!bar) return round3(off);
+    const t = round3(Math.max(0, off - Math.floor(off / bar + 1e-6) * bar)); return t > 0.01 && bar - t > 0.01 ? t : 0;
+  }
+  // ---- what the user did to the macro list by hand ----
+  // Every hand edit goes through here. pins = typed times that aren't on a bar line: they stay
+  // exactly as typed (_snapBarIn takes them as they are); ones no section uses any more are dropped.
+  // own = the list is the user's now: the rules no longer rebuild it, only keep its lines on bars.
+  _setMacros(list, o){
+    o = o || {};
+    const bar = this._barSeconds(), off = this.state.project.beatOffset || 0, onBar = (t) => !bar || Math.abs(off + Math.round((t - off) / bar) * bar - t) < 0.002;
+    const pins = [...(this.state.project.macroPins || []), ...(o.pins || [])].filter((t, i, a) => !onBar(t) && a.indexOf(t) === i && list.some(m => !isLeadBr(m) && (Math.abs(m.start - t) < 0.002 || Math.abs(m.end - t) < 0.002)));
+    this.updateProject(p => ({ ...p, macro: list, macroPins: pins.length ? pins : null, ...(o.own ? { macroOwn: true } : {}), ...(o.no ? { macroNoEnds: { ...(p.macroNoEnds || {}), ...o.no } } : {}), ...(o.gone ? { macroGone: [...(p.macroGone || []), ...o.gone] } : {}) }), () => { this._draw(); if(o.cb) o.cb(); });
+  }
+  _isPin(t){ return (this.state.project.macroPins || []).some(q => Math.abs(q - t) < 0.002); }
+  // Removing macro sections by hand: they stay gone and leave open space. Without the Lead-in the
+  // first section starts at 0:00, without the Lead-out the last one runs to the end of the song.
+  _dropMacros(ids, cb){
+    const all = [...(this.state.project.macro || [])].sort((a, b) => a.start - b.start), gone = all.filter(m => ids.includes(m.id)); if(!gone.length) return;
+    const body = all.filter(m => !isLeadBr(m)), { b1, end } = this._barRange(), songEnd = round3(this.state.project.duration || end), no = {};
+    let list = all.filter(m => !ids.includes(m.id));
+    gone.forEach(m => {
+      if(isLeadBr(m)) no[m.start < 0.05 ? 'leadin' : 'leadout'] = true;
+      if(m === body[0]) no.intro = true;
+      if(m === body[body.length - 1]) no.outro = true;
+    });
+    const left = list.filter(m => !isLeadBr(m)), f = left[0], l = left[left.length - 1];
+    if(no.leadin && f && f.start - b1 < 0.06) list = list.map(m => m.id === f.id ? { ...m, start: 0 } : m);
+    if(no.leadout && l && end - l.end < 0.06) list = list.map(m => m.id === l.id ? { ...m, end: songEnd } : m);
+    gone.forEach(m => { delete this.macroDrafts[m.id]; });
+    this.logEvent('delete_macro');
+    this._setMacros(list, { no, own: gone.some(m => !isLeadBr(m)), gone: gone.filter(m => m.microId).map(m => m.microId), cb });
   }
   // After macro lines were moved by hand: the moved ones are marked (hand), so no rule moves them
   // again, and space that a section used to cover gets an untitled section of its own (blank).
@@ -7403,55 +7539,41 @@ class Component extends DCLogic {
     this._copiedCard = { kind: s.kind, title: s.title, type: s.type, label: s.label, color: s.color, lyrics: s.lyrics, moodNotes: s.moodNotes, lane: s.lane, dur: Math.max(0.1, s.end - s.start) };
     this.setState({ copiedCardId: id });
   }
+  // the open stretch behind a +, as it is now (null when a card has landed in it since)
+  _plusGap(e){
+    const d = e.currentTarget.dataset, a = Number(d.from), b = Number(d.to);
+    return b - a > 0.01 && !this.state.project.sections.some(x => !x.undated && x.start < b - 0.01 && x.end > a + 0.01) ? { a, b } : null;
+  }
   onPlusDown = (e) => {
-    const after = e.currentTarget.dataset.after, before = e.currentTarget.dataset.before;
     clearTimeout(this._plusHoldT);
     this._plusPasted = false;
-    if(!this._copiedCard) return;
+    const g = this._plusGap(e);
+    if(!this._copiedCard || !g) return;
     this._plusHoldT = setTimeout(() => {
       this._plusPasted = true; // consume the upcoming click
-      const p = this.state.project;
-      const a = p.sections.find(x => x.id === after), b = before === '__end' ? { id: '__end', start: p.duration || 0 } : p.sections.find(x => x.id === before);
-      if(!a || !b) return;
-      const gap = b.start - a.end; if(gap <= 0.01) return;
-      // abort if anything already sits in this gap (stale click / double fire)
-      if(p.sections.some(x => x.id !== a.id && x.id !== b.id && x.start < b.start - 0.01 && x.end > a.end + 0.01)) return;
       this._lastPlusT = performance.now();
       const c = this._copiedCard;
-      const dur = Math.min(c.dur, gap);
-      const sec = { id: uid(), kind: c.kind, title: c.title, type: c.type, label: c.label, start: round3(a.end), end: round3(a.end + dur), color: c.color, lyrics: c.lyrics, moodNotes: c.moodNotes, lane: c.lane, locked: false, pending: false };
+      const sec = { id: uid(), kind: c.kind, title: c.title, type: c.type, label: c.label, start: g.a, end: round3(g.a + Math.min(c.dur, g.b - g.a)), color: c.color, lyrics: c.lyrics, moodNotes: c.moodNotes, lane: c.lane, locked: false, pending: false };
       this.logEvent('paste_card');
       this.updateProject(pr => ({ ...pr, sections: [...pr.sections, sec].sort((x,y)=>x.start-y.start) }), () => this._jumpToCardId(sec.id));
     }, 550);
     const up = () => { clearTimeout(this._plusHoldT); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointerup', up);
   }
+  // + between two cards → a card that fills the open stretch, with the words sung in it. In a
+  // filtered list it gets that list's kind, so it shows up where you pressed.
   onJumpToAdd = (e) => {
     if(this._plusPasted){ this._plusPasted = false; return; } // long-hold paste already handled
     // debounce: a double-click (or a click racing a re-render) must not insert twice
-    const now = performance.now();
-    if(this._lastPlusT && now - this._lastPlusT < 500) return;
+    const now = performance.now(), g = this._plusGap(e);
+    if((this._lastPlusT && now - this._lastPlusT < 500) || !g) return;
     this._lastPlusT = now;
     this.logEvent('plus_insert_card');
-    const after = e.currentTarget.dataset.after, before = e.currentTarget.dataset.before;
-    const p = this.state.project;
-    const a = p.sections.find(x => x.id === after), b = before === '__end' ? { id: '__end', start: p.duration || 0 } : p.sections.find(x => x.id === before);
-    // abort if a card already landed in this gap (stale + from before a re-render)
-    if(a && b && p.sections.some(x => x.id !== a.id && x.id !== b.id && x.start < b.start - 0.01 && x.end > a.end + 0.01)) return;
-    if(a && b && b.start - a.end > 0.01){
-      // spawn IN PLACE (sorted between its neighbours, right where the + lives)
-      const id = this.spawnCard(round3(a.end), round3(b.start), 'Undesignated', { pending: false });
-      setTimeout(() => this._jumpToCardId(id), 120);
-      return;
-    }
-    // no gap between the neighbours — fall back to the Add section box, pre-filled
-    if(a) this.setState({ quickAddText: fmtClock(a.end) + ' - ' + (b ? fmtClock(b.start) : '') });
-    const el = this.quickAddRef && this.quickAddRef.current;
-    if(el){
-      const r = el.getBoundingClientRect();
-      window.scrollBy({ top: r.top - 140, behavior: 'smooth' });
-      setTimeout(() => el.focus(), 300);
-    }
+    const kv = this.state.kindView, id = this.spawnCard(g.a, g.b, kv === 'Lyrical' || kv === 'Special' || kv === 'Gap' ? kv : 'Undesignated', { pending: false });
+    if(!id) return;
+    const lyr = this.lyricsForRange(g.a, g.b) || '';
+    if(lyr) this.updateProject(p => ({ ...p, sections: p.sections.map(x => { if(x.id !== id || (x.lyrics || '').trim()) return x; const an = this._anchorsFromLyrics(lyr, x); return { ...x, lyrics: lyr, ...(an ? { w0: an.w0, w1: an.w1 } : {}) }; }) }));
+    setTimeout(() => this._jumpToCardId(id), 120);
   }
   // dot on a card → jump back to the waveform: scroll it into view, centre on the
   // section and arm its span (marker at start, SPACE plays to the closing barrier)
@@ -7483,15 +7605,15 @@ class Component extends DCLogic {
     // where the + was, so it just flashes without yanking the page anywhere
     // the card list only scrolls itself when it actually has its own scrollbar; otherwise
     // scroll the PAGE to the row (measuring the whole list would land on its top edge)
-    const listEl = row.closest('[data-cardlist]');
+    const listEl = row.closest('[data-cardlist]'), go = (d) => Math.abs(d) > 1500 ? 'auto' : 'smooth';   // a long glide takes seconds and gets cut off
     const list = (listEl && listEl.scrollHeight > listEl.clientHeight + 4) ? listEl : null;
     if(list){
       const lr = list.getBoundingClientRect();
-      if(r.top < lr.top + 10 || r.bottom > lr.bottom - 10) list.scrollTo({ top: list.scrollTop + (r.top - lr.top) - 60, behavior: 'smooth' });
+      if(r.top < lr.top + 10 || r.bottom > lr.bottom - 10) list.scrollTo({ top: list.scrollTop + (r.top - lr.top) - 60, behavior: go(r.top - lr.top) });
       const vr = list.getBoundingClientRect();
       if(vr.top < 90 || vr.bottom > window.innerHeight - 30) window.scrollTo({ top: window.scrollY + vr.top - 110, behavior: 'smooth' });
     } else if(r.top < 90 || r.bottom > window.innerHeight - 30){
-      window.scrollTo({ top: window.scrollY + r.top - 120, behavior: 'smooth' });
+      window.scrollTo({ top: window.scrollY + r.top - 120, behavior: go(r.top) });
     }
     this.setState({ flashCardId: id });
     clearTimeout(this._flashT); this._flashT = setTimeout(() => this.setState({ flashCardId: null }), 1400);
@@ -7521,12 +7643,16 @@ class Component extends DCLogic {
   }
   // clickable dot under a waveform card → scroll its list row into view + flash it
   onJumpToCard = (e) => {
-    const id = e.currentTarget.dataset.id;
-    this.setState({ selectedCardId: id });
-    if(this._ensureCardsTab(() => this._jumpToCardId(id))) return;
-    if(this.state.activePane !== 'cards'){ this.setState({ activePane: 'cards' }, () => setTimeout(() => this._jumpToCardId(id), 340)); return; }
-    if(!document.querySelector('[data-cardrow="' + id + '"]')){ const s = this.state.project.sections.find(x => x.id === id); if(s) this.seek(s.start); return; }
-    this._jumpToCardId(id); // scrolls the card panel's own scrollbar (and the page if needed)
+    e.stopPropagation();
+    this._showCard(e.currentTarget.dataset.id);
+  }
+  // to a card's row in the list, wherever you are: the shot cards tab, the shot cards pane, and
+  // the list that holds it (a filtered list goes back to all cards when it doesn't)
+  _showCard(id){
+    const s = this.state.project.sections.find(x => x.id === id); if(!s) return;
+    if(this._manualBlock && (this.state.lbMode || this.state.mbMode)){ this._manualBlock(); return; }
+    const tab = this.state.wfStep || 1, move = tab < 3, far = move || this._paneNow() !== 'cards' || !this._inView(s);
+    this.setState({ selectedCardId: id, activePane: 'cards', ...(move ? { wfStep: 3, subTab: 'cards' } : {}), ...(this._inView(s) ? {} : { kindView: null }) }, () => setTimeout(() => this._jumpToCardId(id), far ? 360 : 0));
   }
   onAddSection = () => {
     const dur = this.state.project.duration || 0;
@@ -7894,14 +8020,14 @@ class Component extends DCLogic {
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     if(!this.state.lbMode) alert('You are now setting lyrical boundaries.\n\nSet each start time at the very first utterance of the first word, and each stop time at the very last utterance of the last word, of every section of your song.\n\nFor ad-libs between sections that aren\'t in the provided lyrics, please return to the lyrics and add them after a space/break at the end of the macro (section header) they belong to. If more trailing vocals are sung, always separate them with another break when instrumental bars are present.');
     this.logEvent('lyric_bounds_open');
-    this.setState({ lbMode: true, mbMode: false }, () => { this._measure(); this._draw();
+    this.setState({ lbMode: true, mbMode: false, activePane: 'lyricbounds' }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   // ---------- Begin macro sectioning (same recording flow as lyrical boundaries) ----------
   onGoMacroBounds = () => {
     if(!this.state.project.duration){ alert('Load the audio first.'); return; }
     this.logEvent('macro_bounds_open');
-    this.setState({ mbMode: true, lbMode: false }, () => { this._measure(); this._draw();
+    this.setState({ mbMode: true, lbMode: false, activePane: 'macro' }, () => { this._measure(); this._draw();
       const el = this.scrollRef.current; if(el){ const r = el.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height/2 - window.innerHeight/2), behavior: 'smooth' }); } });
   }
   // Tab 3 · manual vocal / special shot cards: same recording flow as micro & macro
@@ -7920,7 +8046,7 @@ class Component extends DCLogic {
   onDoneMacroBounds = () => {
     if(this.audio) this.audio.pause();
     this._playUntil = null; this._activeId = null;
-    this.updateProject(p => ({ ...p, macro: [...(p.macro||[])].sort((a,b)=>a.start-b.start) }),
+    this.updateProject(p => ({ ...p, macro: this._macroEnds([...(p.macro||[])].sort((a,b)=>a.start-b.start)) }),
       () => this.setState({ mbMode: false, playing: false, activePlayId: null }, () => { this._measure(); this._draw(); }));
   }
   // one Ctrl/⌘-drag span = one macro-section; named from the lyrical section it covers
@@ -10213,7 +10339,7 @@ class Component extends DCLogic {
     const picked = this._checkedIn(this.state.project.macro||[]);
     if(picked.length){
       if(!await this._ask('Remove the ' + picked.length + ' checked macro-section(s)?')) return;
-      this.updateProject(p => ({ ...p, macro: (p.macro||[]).filter(m => !picked.includes(m.id)) }), () => { this._draw(); this._clearChecks(picked); });
+      this._dropMacros(picked, () => this._clearChecks(picked));
       return;
     }
     if(!await this._ask('Remove every macro-section? Shot cards are not affected.')) return;
@@ -10615,9 +10741,9 @@ class Component extends DCLogic {
     const groups = spans.flatMap((s, bi) => s ? s.parts.map((q, j) => ({ id: uid(), blk: bi, start: q.start, end: Math.max(q.end, round3(q.start + 0.05)), locked: false, fromWords: true, ws: q.start + '|' + q.end, ...(j ? { extraOf: true } : {}) })) : []);
     // neighbouring blocks may not overlap: a block ends where the next one's first word starts
     for(let i = 0; i < groups.length - 1; i++) if(groups[i].end > groups[i+1].start) groups[i].end = groups[i+1].start;
-    // the Intro starts at Beat 1 and the Outro stops at the last full bar line, so they never
+    // the Intro starts at the first bar line and the Outro stops at the last full bar line, so they never
     // sit on top of the Lead-in / Lead-out macro sections (Denae's testing, 2026-12-15)
-    const pj = this.state.project, b1 = (pj.beatOffset || 0) > 0.01 ? round3(pj.beatOffset) : 0, bar = this._barSeconds();
+    const b1 = this._firstBarLine(), bar = this._barSeconds();
     const introA = b1 < groups[0].start - 0.05 ? b1 : 0;
     if(groups[0].start - introA > 0.05) groups.unshift({ id: uid(), start: introA, end: groups[0].start, locked: false, nameOverride: 'Intro' });
     const last = groups[groups.length - 1].end;
@@ -10641,8 +10767,28 @@ class Component extends DCLogic {
     if((st.wfStep || 1) !== 2) return;
     if(!(p.lyricGroups || []).length){ if(!this._microFromWords(true)) return; }
     if((((st.subStepT || {})[2]) || 1) >= 3 && !(p.macro || []).length && (this.state.project.lyricGroups || []).length) this.onMacrosFromLyricSections();
-    else if((((st.subStepT || {})[2]) || 1) >= 3 && !st.mbMode) this._relayMacros();
+    else if((((st.subStepT || {})[2]) || 1) >= 3 && !st.mbMode && !this._relayMacros()) this._fillMacroEnds();
   }
+  // sections drawn by hand: what they leave free before the first and after the last one is the
+  // Intro and the Outro (whole measures only; one you deleted stays gone)
+  _macroEnds(list){
+    const bar = this._barSeconds(), body = (list || []).filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start); if(!bar || body.length < 2) return list;
+    const { b1, end } = this._barRange(), no = this.state.project.macroNoEnds || {}, add = [], z = body[body.length - 1].end;
+    const mk = (nm, a, b) => ({ id: uid(), label: nm, type: nm, color: COLOR_BY_TYPE[nm] || '#6E8BFF', start: a, end: b, locked: false, fixedName: true, autoEnd: true });
+    const a = this._snapBarIn(body[0].start, b1, end), c = this._snapBarIn(z, b1, end);
+    if(a - b1 > bar - 0.003 && !no.intro && !/^intro\b/i.test(body[0].label || '')) add.push(mk('Intro', b1, a));
+    if(end - c > bar - 0.003 && !no.outro && !/^outro\b/i.test(body[body.length - 1].label || '')) add.push(mk('Outro', c, end));
+    // a set made before the Outro had its own section, then edited by hand: its last section still
+    // runs to the end of the song because the app put its end there → the wordless part is the Outro
+    const last = body[body.length - 1], sung = Math.max(0, ...(this.state.project.lyricGroups || []).filter(g => g.start >= last.start - bar && g.start < last.end).map(g => g.end));
+    let base = list;
+    if(!add.some(m => m.label === 'Outro') && !no.outro && !last.locked && sung && Math.abs(last.end - end) < 0.003 && !/^outro\b/i.test(last.label || '') && String(last.auto || '').split('|')[1] === String(last.end)){
+      const near = this._snapBarIn(sung, b1, end), cut = Math.max(near < sung - 0.002 ? round3(near + bar) : near, round3(last.start + bar)), at = this._snapBarIn(cut, b1, end);
+      if(end - at > bar - 0.003){ base = list.map(m => m.id === last.id ? { ...m, end: at } : m); add.push(mk('Outro', at, end)); }
+    }
+    return add.length ? [...base, ...add].sort((x, y) => x.start - y.start) : list;
+  }
+  _fillMacroEnds(){ const cur = this.state.project.macro || [], next = this._macroEnds(cur); if(next !== cur) this.updateProject(p => ({ ...p, macro: next }), () => this._draw()); }
   // macros by the rules, without moving to another step
   _makeMacros(){
     const gs = this._macroSources(); if(!gs.length) return;
@@ -10656,22 +10802,22 @@ class Component extends DCLogic {
     if(!gs.length){ alert('Set some lyrical boundaries first.'); return; }
     if((this.state.project.macro||[]).length && !await this._ask('Wipe your macro sections and make a new set?')) return;
     this.logEvent('macros_from_lyric_sections');
+    { const q = this.state.project; if(q.macroNoEnds || q.macroOwn || q.macroPins || q.macroGone) await new Promise(r => this.updateProject(p => ({ ...p, macroNoEnds: null, macroOwn: false, macroPins: null, macroGone: null }), r)); }   // a new set starts clean
     const { macro, note } = this._buildMacros(gs);
-    this.updateProject(p => ({ ...p, macro, macroSaved: true }), () => { this.setState(st => ({ subTab: 'design', wfStep: 2, subStepT: { ...(st.subStepT||{}), 2: 2 }, activePane: 'macro', ...(note ? { measureWarn: note } : {}) })); this._draw(); });
+    this.updateProject(p => ({ ...p, macro, macroSaved: true }), () => { this.setState(st => ({ subTab: 'design', wfStep: 2, subStepT: { ...(st.subStepT||{}), 2: Math.max(3, ((st.subStepT||{})[2]) || 1) }, activePane: 'macro', ...(note ? { measureWarn: note } : {}) })); this._draw(); });
   }
   // THE macro rules (Denae, 2026-12-25; they replace the 12-16 "no lyrics hang over a line" rule,
   // which moved lines onto beats and words): every titled header on the lyric sheet is one macro
   // section. It starts on the bar line at or before its micro section's start and ends where the
-  // next one starts, so each is a whole number of bars. The Intro starts at Beat 1; Lead-in is
-  // what plays before Beat 1, Lead-out what is left after the last full bar. Lines split off
+  // next one starts, so each is a whole number of bars. The Intro starts at the first bar line;
+  // Lead-in is the bit before it (always shorter than a measure), Lead-out what is left after the last full bar. Lines split off
   // by an instrumental break stay inside their header's macro. A header with no lyrics of its own
   // ([Guitar Solo]) takes the whole bars between the last word before it and the next section.
   // gs = the micro sections to build from; old = macros to keep the ids and colours of.
   _buildMacros(gs, old){
-    const p = this.state.project, bar = this._barSeconds(), off = p.beatOffset || 0, b1 = off > 0.01 ? round3(off) : 0;
+    const p = this.state.project, bar = this._barSeconds(), off = p.beatOffset || 0, { b1, end } = this._barRange();
     const all = this._lyricGroups(), blocks = this.parseLyrics(p.meta.lyrics || ''), named = this._lyricSectionNames();
     const songEnd = round3(p.duration || Math.max(...all.map(g => g.end)));
-    const lastBar = bar ? round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar) : songEnd, end = lastBar > b1 + 0.05 && songEnd - lastBar > 0.002 ? lastBar : songEnd;
     // word times are whole ms, so a word on the line may read a fraction of a ms before it
     const floor = (t) => bar ? round3(off + Math.floor((t - off + 0.001) / bar) * bar) : round3(t);
     const ceil = (t) => bar ? round3(off + Math.ceil((t - off - 0.001) / bar) * bar) : round3(t);
@@ -10688,17 +10834,23 @@ class Component extends DCLogic {
     });
     // headers with no lyric lines under them, in the room between their neighbours on the sheet
     const noRoom = [], empty = blocks.map((b, i) => ({ b, i })).filter(({ b }) => !b.lines.length && !b.untitled);
-    if(bar && gs.length === all.filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null)).length) for(let k = 0; k < empty.length; ){
+    const whole = gs.length === all.filter(g => !this._isSubSection(g) && !(g.added && g.blockIdx == null)).length, noEnds = p.macroNoEnds || {};
+    if(bar && whole) for(let k = 0; k < empty.length; ){
       const run = [empty[k]]; while(k + run.length < empty.length && empty[k + run.length].i === run[run.length - 1].i + 1) run.push(empty[k + run.length]);
       k += run.length;
       const nx = items.find(x => x.g && x.g.blockIdx != null && x.g.blockIdx > run[0].i), before = all.filter(g => g.blockIdx != null && g.blockIdx < run[0].i);
       if(!before.length && intro0(run[0].b.label || '')) run.shift();   // the Intro is made below, from Beat 1
       const a = before.length ? Math.max(b1, ceil(Math.max(...before.map(g => g.end)))) : b1, z = nx ? nx.at : end, n = Math.floor((z - a) / bar + 0.01);
       run.forEach(({ b, i }, j) => {
+        if(!nx && noEnds.outro && /^outro\b/i.test(b.label || '')) return;
         if(n < run.length){ noRoom.push(b.label); return; }
         items.push({ hdr: i, nm: this._cleanSecName(named[i] || b.label || 'Section'), at: round3(a + Math.floor(j * n / run.length) * bar) });
       });
     }
+    // the instrumental end of the song is the Outro (Denae, 2026-12-30: Intro and Outro are always
+    // listed), from the bar line after the last sung word, when at least a bar is left
+    const lastIt = items[items.length - 1], sungEnd = Math.max(0, ...all.filter(g => g.blockIdx != null).map(g => g.end));
+    if(bar && whole && sungEnd && lastIt && !noEnds.outro && !/^outro\b/i.test(lastIt.nm) && !items.some(x => !x.g && x.at >= sungEnd - 0.002)) items.push({ io: true, nm: 'Outro', at: Math.max(ceil(sungEnd), round3(lastIt.at + bar)) });
     items.sort((x, y) => x.at - y.at);
     // lines moved by hand (or held by a lock) stay where they were put, as long as that is a bar line
     const prevOf = this._macroMatcher(old), had = items.map(x => prevOf(x.g ? { microId: x.g.id, label: x.nm } : { hdr: x.hdr, label: x.nm }));
@@ -10710,17 +10862,18 @@ class Component extends DCLogic {
       else if(q && q.locked && q.auto && onBar(q.end)) x.at = q.end;
       x.hand = x.pin || Math.abs(x.at - rule) > 0.002;
     });
+    { const k = items.findIndex(x => x.io); if(k > 0 && (items[k].at > end - bar + 0.002 || (had[k-1] && had[k-1].locked && !had[k]) || (!items[k].pin && items[k-1].at > items[k].at - bar + 0.002 && items[k-1].at > end - 2 * bar + 0.002))) items.splice(k, 1); }
     // a line moved by hand never gives way: the ones around it fit in between
     if(bar) items.forEach((x, i) => { if(x.pin) return;
-      if(i && x.at < items[i-1].at + bar - 0.002) x.at = round3(items[i-1].at + bar);
+      if(i && x.at < items[i-1].at + bar - 0.002) x.at = ceil(items[i-1].at + bar);
       const j = items.findIndex((y, k) => k > i && y.pin); if(j < 0) return;
       const top = this._snapBarIn(items[j].at - (j - i) * bar, b1, end); if(x.at > top + 0.002) x.at = top; });
     // at least one bar each, from Beat 1 to the last full bar
-    if(bar) items.forEach((x, i) => { if(i && x.at < items[i-1].at + bar - 0.002) x.at = round3(items[i-1].at + bar); });
-    if(bar && end - b1 > items.length * bar - 0.002) for(let i = items.length - 1; i >= 0; i--){ const top = this._snapBarIn(end - (items.length - i) * bar, b1, end); if(items[i].at > top + 0.002) items[i].at = top; }
+    if(bar) items.forEach((x, i) => { if(i && x.at < items[i-1].at + bar - 0.002 && !(x.pin && this._isPin(x.at) && x.at > items[i-1].at + 0.05)) x.at = ceil(items[i-1].at + bar); });
+    if(bar && end - b1 > items.length * bar - 0.002) for(let i = items.length - 1; i >= 0; i--){ const top = this._snapBarIn(end - (items.length - i) * bar, b1, end); if(items[i].at > top + 0.002 && !(items[i].pin && this._isPin(items[i].at))) items[i].at = top; }
     const mk = (nm, start, stop, more) => ({ id: uid(), label: nm, type: typeOf(nm), color: COLOR_BY_TYPE[typeOf(nm)] || '#9C90A6', start, end: stop, locked: false, ...more });
     const out = items.map((x, i) => mk(x.nm, x.at, i + 1 < items.length ? items[i+1].at : Math.max(end, round3(x.at + 0.05)), { ...(x.g ? { microId: x.g.id } : { fixedName: true, hdr: x.hdr }), ...(x.hand ? { hand: true } : {}) }));
-    if(!out.length || out[0].start - b1 > 0.05) out.unshift(mk('Intro', b1, out.length ? out[0].start : end, { type: 'Intro', color: COLOR_BY_TYPE.Intro || '#6E8BFF', fixedName: true }));
+    if(!out.length || (out[0].start - b1 > 0.05 && !noEnds.intro)) out.unshift(mk('Intro', b1, out.length ? out[0].start : end, { type: 'Intro', color: COLOR_BY_TYPE.Intro || '#6E8BFF', fixedName: true }));
     if(b1 > 0.002) out.unshift(mk('Lead-in', 0, b1, { type: 'Intro', color: '#6A5E72', leadIn: true, fixedName: true }));
     if(songEnd - out[out.length - 1].end > 0.002) out.push(mk('Lead-out', out[out.length - 1].end, songEnd, { type: 'Outro', color: '#6A5E72', fixedName: true }));
     const find = this._macroMatcher(old), was = out.map(m => find(m));
@@ -10739,18 +10892,21 @@ class Component extends DCLogic {
     return (m) => (m.microId && take(o => o.microId === m.microId)) || (m.hdr != null && take(o => o.hdr === m.hdr && o.label === m.label))
       || take(o => o.label === m.label && !(o.microId && live.has(o.microId)) && isLeadBr(o) === isLeadBr(m)) || null;
   }
-  // nearest bar line, kept between Beat 1 and the last full bar
+  // nearest bar line, kept between lo and hi; a time typed by hand (macroPins) stays as typed
   _snapBarIn(t, lo, hi){
     const bar = this._barSeconds(); if(!bar) return round3(t);
     const off = this.state.project.beatOffset || 0;
-    return Math.max(lo, Math.min(hi, round3(off + Math.round((t - off) / bar) * bar)));
+    let v = round3(off + Math.round((t - off) / bar) * bar);
+    if(Math.abs(t - lo) < Math.abs(t - v)) v = lo; if(Math.abs(t - hi) < Math.abs(t - v)) v = hi;   // the song's own start and end count too
+    if(this._isPin(t)) v = t;
+    return Math.max(lo, Math.min(hi, v));
   }
   // One macro per lyric header, in order, side by side: the app made them, so the app keeps them
   // to the rules (a line moved by hand stays, see _buildMacros). Sets drawn, cut up, merged or
   // with one deleted by hand keep their own sections: _barMacros only puts their lines on bars.
   _macrosAreAuto(){
     const p = this.state.project, ms = [...(p.macro || [])].sort((a, b) => a.start - b.start), body = ms.filter(m => !isLeadBr(m));
-    if(!body.length || (p.macroMerges || []).length) return false;
+    if(!body.length || p.macroOwn || (p.macroMerges || []).length) return false;
     const ids = body.filter(m => m.microId).map(m => m.microId), lyra = body.every(m => m.lyraConfidence != null || m.lyraMeasures != null);
     if(lyra) return true;   // from the old automatic section map
     const old = !ms.some(m => m.auto);
@@ -10763,29 +10919,40 @@ class Component extends DCLogic {
   // nothing outside Beat 1 → last full bar but the Lead-in / Lead-out.
   _barMacros(list){
     const p = this.state.project, bar = this._barSeconds(); if(!bar || !list.length) return list;
-    const off = p.beatOffset || 0, b1 = off > 0.01 ? round3(off) : 0, sorted = [...list].sort((a, b) => a.start - b.start);
-    const songEnd = round3(p.duration || Math.max(...list.map(m => m.end))), lastBar = round3(off + Math.floor((songEnd - off) / bar + 1e-6) * bar), end = songEnd - lastBar > 0.002 ? lastBar : songEnd;
+    const { b1, end } = this._barRange(), no = p.macroNoEnds || {}, sorted = [...list].sort((a, b) => a.start - b.start);
+    const songEnd = round3(p.duration || Math.max(...list.map(m => m.end)));
     if(end - b1 < bar - 0.002) return list;
     const body = []; let cur = b1;
     sorted.filter(m => !isLeadBr(m)).forEach(m => {
       const a = Math.max(cur, this._snapBarIn(m.start, b1, end)); if(a > end - bar + 0.002) return;   // only the Lead-out is left there
-      cur = Math.max(this._snapBarIn(m.end, b1, end), this._snapBarIn(a + bar, b1, end)); body.push(a === m.start && cur === m.end ? m : { ...m, start: a, end: cur });
+      cur = this._snapBarIn(m.end, b1, end); if(!(this._isPin(cur) || this._isPin(a)) || cur < a + 0.05) cur = Math.max(cur, this._snapBarIn(a + bar, b1, end)); body.push(a === m.start && cur === m.end ? m : { ...m, start: a, end: cur });
     });
     if(!body.length) return list;
     const leads = sorted.filter(isLeadBr), out = [...body], lead = (o, label, a, z) => o && o.start === a && o.end === z ? o : { ...(o || { id: uid(), label, type: label === 'Lead-in' ? 'Intro' : 'Outro', color: '#6A5E72', leadIn: label === 'Lead-in', fixedName: true, locked: false }), start: a, end: z };
     const inn = leads.find(m => m.start < body[0].start + 0.002), tail = leads.find(m => m !== inn);
-    if(b1 > 0.002 && (inn || body[0].start === b1)) out.unshift(lead(inn, 'Lead-in', 0, b1));
-    if(songEnd - end > 0.002 && (tail || cur === end)) out.push(lead(tail, 'Lead-out', end, songEnd));
+    // a section typed to start a little off the bar line: the Lead-in / Lead-out reach it
+    const a0 = body[0].start, inTo = a0 > 0.002 && a0 - b1 < bar / 2 ? a0 : b1, outFrom = songEnd - cur > 0.002 && end - cur < bar / 2 ? cur : end;
+    if(inTo > 0.002 && !no.leadin && (inn || a0 === inTo)) out.unshift(lead(inn, 'Lead-in', 0, inTo));
+    if(songEnd - outFrom > 0.002 && !no.leadout && (tail || cur === outFrom)) out.push(lead(tail, 'Lead-out', outFrom, songEnd));
     return out;
+  }
+  // Projects saved before 2026-12-31 have a Lead-in that runs to Beat 1, whole measures included.
+  // Those belong to the first section now, also when it was edited by hand or locked.
+  _oldLeadIn(list){
+    const bar = this._barSeconds(), first = this._firstBarLine(); if(!bar) return list;
+    const S = [...list].sort((a, b) => a.start - b.start), [inn, a] = S;
+    if(!inn || !a || !isLeadBr(inn) || isLeadBr(a) || inn.start > 0.002 || inn.end - first < bar - 0.002 || a.start - inn.end > 0.06) return list;
+    return list.filter(m => m !== inn || first > 0.002).map(m => m === inn ? { ...m, end: first } : m === a ? { ...m, start: first } : m);
   }
   // THE macro rules, applied: returns true when the set is the app's own (laid out again)
   _relayMacros(){
     const cur = this.state.project.macro || []; if(!cur.length) return false;
-    const gs = this._macroSources(), own = gs.length > 0 && this._macrosAreAuto();
-    const next = own ? this._buildMacros(gs, cur).macro : this._barMacros(cur);
+    const gs = this._macroSources(), own = gs.length > 0 && this._macrosAreAuto(), from = this._oldLeadIn(cur);
+    const next = own ? this._buildMacros(gs, from).macro : this._barMacros(from);
     const key = (l) => JSON.stringify([...l].sort((a, b) => a.start - b.start).map(m => [m.id, m.label, m.start, m.end, m.auto, !!m.hand]));
     // not an undo step of its own: it belongs to the change that caused it
-    if(key(next) !== key(cur)) this.setState(s => ({ project: { ...s.project, macro: next } }), () => { this.persist(); this._draw(); });
+    const intro = from !== cur && gs[0], b = this.state.project.beatOffset, first = this._firstBarLine(), mic = intro && !(intro.lyrics || '').trim() && !intro.ws && Math.abs(intro.start - b) < 0.002 ? intro.id : null;   // the micro Intro goes with it
+    if(key(next) !== key(cur)) this.setState(s => ({ project: { ...s.project, macro: next, ...(mic ? { lyricGroups: s.project.lyricGroups.map(g => g.id === mic ? { ...g, start: first } : g) } : {}) } }), () => { this.persist(); this._draw(); });
     return own;
   }
   // Runs after every change (componentDidUpdate): whatever moved Beat 1, the tempo, the meter, the
@@ -10860,7 +11027,7 @@ class Component extends DCLogic {
     const gs = this._lyricGroups(), sung = gs.filter(g => g.blockIdx != null);
     let ms = [...p.macro].sort((a, b) => a.start - b.start).map(m => ({ ...m })), made = 0;
     const gById = {}; gs.forEach(g => { gById[g.id] = g; });
-    gs.filter(g => g.blockIdx != null && !this._isSubSection(g) && !ms.some(m => m.microId === g.id)).forEach(g => {
+    gs.filter(g => g.blockIdx != null && !this._isSubSection(g) && !(p.macroGone || []).includes(g.id) && !ms.some(m => m.microId === g.id)).forEach(g => {
       const M = ms.find(m => !isLeadBr(m) && g.start > m.start + 0.25 && g.start < m.end - 0.05);
       // only cut a macro that belongs to an EARLIER lyric section; one you drew by hand
       // (no micro section behind it) is left alone
@@ -11984,8 +12151,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const cv = !lockedSec && (this.state.carves||[]).find(c => w.idx >= c.i0 && w.idx <= c.i1);
         if(cv){ const km = KIND_META[cv.kind] || KIND_META['Lyrical']; color = km.color; weight = '700'; bg = km.color + '40'; }
         if(dr && !lockedSec && w.idx >= dr.i0 && w.idx <= dr.i1){ color = '#130F17'; weight = '700'; bg = mode === 'special' ? '#FFB020' : '#6E8BFF'; }
+        const edge = cv && cv.i0 === w.idx ? 'border-left:3px solid ' + color + ';margin-left:5px;' : '';   // where each shot starts
         return { text: w.text, idx: w.idx, t0: round3(w.t0), t1: round3(w.t1),
-          style: `cursor:${carve && !lockedSec ?'crosshair':'default'};color:${color};font-weight:${weight};background:${bg};text-decoration:${deco};border-radius:4px;padding:1px 3px;user-select:none;` };
+          style: `cursor:${carve && !lockedSec ?'crosshair':'default'};color:${color};font-weight:${weight};background:${bg};text-decoration:${deco};border-radius:4px;padding:1px 3px;user-select:none;${edge}` };
       });
       return { idx: li, words: ws, lineT: ws.length ? ws[0].t0 : 0,
         hasHead: mode !== 'check' && !!ln.secLabel, headLabel: ln.secLabel || '',
@@ -12054,7 +12222,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const sections = this.sectionsSorted();
     const hasSong = !!(dur > 0);
     // shipping build: shot card creation only — the phase nav is hidden and every view resolves to the tabs
-    const view = SHOW_PHASES ? this.state.view : 'timeline';   // shipping: Phase 1 only
+    const view = SHOW_PHASES && this.state.view !== 'mapping' ? this.state.view : 'timeline';   // shipping: Phase 1 only. The lyric sheet ('mapping') opens over the timeline
 
     // Phase 1 (sectioning) + Phase 2 (shot planning). Storyboard/schedule/moodboard
     // stay dormant in the codebase for future versions.
@@ -12103,7 +12271,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       return { id: s.id, label: anon ? '' : String(n), numTitle: 'Card ' + n + (s.title ? ' — ' + s.title : ' — ' + s.kind),
         style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${bg};border-left:3px solid ${solid?LOCK_GREEN:kindCol};overflow:${sel?'visible':'hidden'};pointer-events:auto;cursor:pointer;${sel?'outline:2px solid #fff;outline-offset:-1px;z-index:9;filter:brightness(1.3);':''}${flashW?'animation:mvpblinkwave .4s ease-in-out 4;z-index:11;':''}`,
         edgeVis: sel && !anon ? 'background:rgba(255,255,255,.85);z-index:12;' : '',
-        dotStyle: anon ? 'display:none;' : `position:absolute;top:50%;left:${(s.start/dur*100 + (s.end-s.start)/dur*100/2)}%;transform:translate(-50%,-50%);width:7px;height:7px;border-radius:50%;background:${locked?LOCK_GREEN:meta.color};border:1px solid rgba(0,0,0,.5);cursor:pointer;z-index:8;`,
+        dotHit: `position:absolute;top:0;bottom:0;left:${(s.start+s.end)/2/dur*100}%;width:18px;margin-left:-9px;display:grid;place-items:center;cursor:pointer;z-index:13;`,
+        dotStyle: `width:9px;height:9px;border-radius:50%;background:${locked?'#0F0C14':meta.color};border:1px solid rgba(255,255,255,.75);pointer-events:none;`,
         edgeHide: anon ? 'display:none;' : '',
         labelStyle: `position:absolute;top:50%;transform:translateY(-50%);left:9px;font-size:9px;font-weight:700;color:${col};font-family:'JetBrains Mono';white-space:nowrap;pointer-events:none;` };
     }) : [];
@@ -12119,6 +12288,10 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         style: `position:absolute;top:2px;bottom:2px;left:${left}%;width:${w}%;background:${mb.color}43;border-left:2px solid ${mb.color};${showJL && jl.outType === 'l_cut' && jl.hang > 0.02 ? 'border-right:2px dashed #FFB020;' : ''}${showJL && jl.inType === 'j_cut' && jl.lead > 0.02 ? 'box-shadow:inset 3px 0 0 #6E8BFF;' : ''}overflow:hidden;pointer-events:none;`,
         labelStyle: `position:absolute;top:50%;transform:translateY(-50%);left:4px;font-size:9px;font-weight:700;color:${mb.color};font-family:'JetBrains Mono';white-space:nowrap;letter-spacing:.03em;pointer-events:none;` };
     }) : [];
+    // manual macro: every section line can be grabbed anywhere on the waveform
+    const macroGrips = this.state.mbMode && dur ? [...(p.macro || [])].filter(m => !isLeadBr(m)).sort((a, b) => a.start - b.start).flatMap((m, i, l) => {
+      const grip = (t, edge) => ({ id: m.id, edge, style: `position:absolute;top:0;bottom:0;left:${t / dur * 100}%;width:14px;margin-left:-7px;cursor:ew-resize;touch-action:none;z-index:18;background:linear-gradient(90deg,transparent 6px,${m.color} 6px,${m.color} 8px,transparent 8px);`, title: 'Drag to move this line, one measure at a time' });
+      return [grip(m.start, 'start'), ...(!l[i + 1] || l[i + 1].start - m.end > 0.06 ? [grip(m.end, 'end')] : [])]; }) : [];
     // top lane: lyrical sections take it over once they exist / while sectioning
     const lgCols2 = SECTION_PALETTE;
     // the lane draws from the SAME sorted, macro-named source as the cards below, so a
@@ -12172,11 +12345,11 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       // odd measure counts are legitimate on the very first / very last section
       if(mi === 0 || mi === (p.macro||[]).length - 1) st.off = false;
       const bl = this._barSeconds(), canUp = !!bl && !locked && !isLeadBr(mb), canDn = canUp && (mb.end - mb.start) / bl > 1.5;
-      const stepBtn = (on) => `cursor:${on ? 'pointer' : 'default'};opacity:${on ? 1 : .3};background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:4px;width:22px;height:14px;padding:0;font-size:8px;line-height:1;display:grid;place-items:center;`;
-      return { id: mb.id, label: mb.label || (mb.blank ? '' : mb.type), color: mb.color, locked, chk, noUp: !canUp, noDn: !canDn, upStyle: stepBtn(canUp), dnStyle: stepBtn(canDn), colorOpen: this.state.macroColorFor === mb.id,
+      const stepBtn = (on) => `cursor:${on ? 'pointer' : 'default'};opacity:${on ? 1 : .3};background:rgba(255,79,163,.18);border:1px solid #FF4FA3;color:#FF4FA3;border-radius:4px;width:26px;height:15px;padding:0;font-size:9px;line-height:1;display:grid;place-items:center;`;
+      return { id: mb.id, label: mb.label || (mb.blank ? '' : mb.type), color: mb.color, locked, chk, canBars: canUp, noBars: !canUp, barsN: bl ? String(Math.max(1, Math.round((mb.end - mb.start) / bl))) : '', upTitle: canUp ? this._barStepText(mb.id, 1) : 'Locked: unlock it to change its length', dnTitle: canUp ? this._barStepText(mb.id, -1) : 'Locked: unlock it to change its length', noUp: !canUp, noDn: !canDn, upStyle: stepBtn(canUp), dnStyle: stepBtn(canDn), colorOpen: this.state.macroColorFor === mb.id,
         swatches: SECTION_PALETTE.concat(['#FF4FA3', '#FFFFFF']).map(c => ({ c, id: mb.id, style: `cursor:pointer;width:18px;height:18px;border-radius:4px;padding:0;background:${c};border:2px solid ${c === mb.color ? '#FFFFFF' : 'transparent'};` })),
         durPad: fmtDurPad(mb.end - mb.start).padStart(9,' '),
-        barsVal: st.short || '', barStats: st.full, barShort: st.short,
+        barsVal: isLeadBr(mb) ? '0 bars' : (st.short || ''), barStats: st.full, barShort: st.short,
         barsStyle: `width:64px;box-sizing:border-box;white-space:nowrap;background:transparent;border:1px solid ${st.off?'#FFB02066':'transparent'};color:${st.off?'#FFC24D':'var(--soft)'};border-radius:6px;padding:4px 5px;font-size:11px;font-family:'JetBrains Mono';text-align:right;outline:none;`,
         start: d.start !== undefined ? d.start : fmtClock(mb.start),
         end: d.end !== undefined ? d.end : fmtClock(mb.end),
@@ -12208,21 +12381,17 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const mergesArr = p.cardMerges || [];
     const runInfo = {}, plusNext = {};
     for(let i=0;i<commAll.length;i++){
-      const comm = commAll;
-      const prevLinked = i>0 && mergesArr.includes(comm[i-1].id + '|' + comm[i].id);
-      const nextLinked = i<comm.length-1 && mergesArr.includes(comm[i].id + '|' + comm[i+1].id);
-      runInfo[comm[i].id] = prevLinked && nextLinked ? 'mid' : (prevLinked ? 'end' : (nextLinked ? 'start' : null));
-      // open time after the LAST card, up to the end of the song
-      if(i === comm.length - 1 && p.duration && p.duration - comm[i].end > 0.06) plusNext[comm[i].id] = '__end';
-      // + only where something is actually MISSING: no + when the pair's times touch
-      // (no gap to fill) or their lyrics are word-contiguous (no missing lyrics)
-      if(i<comm.length-1){
-        const a = comm[i], b = comm[i+1];
-        const touching = Math.abs(b.start - a.end) < 0.06;
-        const wordContig = a.w0 != null && a.w1 != null && b.w0 != null && b.w1 != null && b.w0 <= a.w1 + 1;
-        if(!nextLinked && !touching && !wordContig) plusNext[a.id] = b.id;
-      }
+      const prevLinked = i>0 && mergesArr.includes(commAll[i-1].id + '|' + commAll[i].id);
+      const nextLinked = i<commAll.length-1 && mergesArr.includes(commAll[i].id + '|' + commAll[i+1].id);
+      runInfo[commAll[i].id] = prevLinked && nextLinked ? 'mid' : (prevLinked ? 'end' : (nextLinked ? 'start' : null));
     }
+    // a + in every stretch no card covers (Denae, 2026-12-31): before the first card, between two
+    // and after the last. In a filtered list (Lip Sync, Special) a stretch next to a card of
+    // another kind sits under the listed card before it.
+    let plusFirst = null;
+    { let reach = 0, row = null; const add = (a, b) => { if(b - a < 0.06) return; const x = { from: round3(a), to: round3(b), label: fmtMs(b - a) }; if(!row) plusFirst = plusFirst || x; else (plusNext[row] = plusNext[row] || []).push(x); };
+      commAll.forEach(s => { if(s.start > reach) add(reach, s.start); reach = Math.max(reach, s.end); if(this._inView(s)) row = s.id; });
+      if(commAll.length && dur) add(reach, dur); }
     const sectionRows = ordered.map(s => {
       const d = this.rowDrafts[s.id] || {};
       const dirty = !!this.state.dirtyRows[s.id];
@@ -12266,7 +12435,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         rowStyle: `position:relative;background-color:${this._cardDrift(s, _wIdx) > 0.25?'rgba(255,176,32,.1)':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?'rgba(255,244,247,.22)':'var(--panel)')};border:1px solid ${this._cardDrift(s, _wIdx) > 0.25?'#FFB020':(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'#FF3366':((this.state.flashCardId===s.id || (this.state.flashIds||{})[s.id])?acc:'var(--line)')};${this._stripeCss(s, meta.color)}border-radius:12px;padding:14px 16px;transition:background .3s,border-color .3s;${(this.state.oversizedIds||[]).includes(s.id)&&s.locked?'animation:mvpblinkred 1.1s infinite;':''}`,
         hasMergeBar: !!runInfo[s.id],
         mergeBarStyle: runInfo[s.id] ? `position:absolute;right:4px;width:5px;background:${LOCK_GREEN};top:${runInfo[s.id]==='start'?'8px':'-12px'};bottom:${runInfo[s.id]==='end'?'8px':'-12px'};border-radius:${runInfo[s.id]==='start'?'4px 4px 0 0':(runInfo[s.id]==='end'?'0 0 4px 4px':'0')};pointer-events:none;z-index:2;` : '',
-        hasPlusAfter: !!plusNext[s.id], nextId: plusNext[s.id] || '',
+        pluses: plusNext[s.id] || [],
         copyBg: this.state.copiedCardId === s.id ? 'rgba(255,244,247,.25)' : 'var(--panel2)',
         hasDensity: dens != null, density: dens || 0,
         densityStyle: dens != null ? `flex:none;display:inline-flex;align-items:center;gap:4px;background:${dm.color(dens)}22;border:1px solid ${dm.color(dens)}66;color:${dm.color(dens)};border-radius:6px;padding:4px 8px;font-family:'JetBrains Mono';font-size:11px;font-weight:700;` : '',
@@ -12431,7 +12600,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     }));
 
     // mapping page data (only when active)
-    const mapRaw = view === 'mapping' ? this.mappingLines() : { lines: [], barriers: [], hasLyrics: false };
+    const mapRaw = this.state.view === 'mapping' ? this.mappingLines() : { lines: [], barriers: [], hasLyrics: false };
     // several boundaries can land on the same lyric line — keep them ALL, stacked, or
     // the ones that collide become impossible to correct on this page
     const barrierByLine = {}; mapRaw.barriers.forEach(b => { (barrierByLine[b.line] = barrierByLine[b.line] || []).push(b); });
@@ -12679,7 +12848,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       lbZoom1Style: `cursor:pointer;background:${this.state.zoom<10?'var(--accent,#FF4FA3)':'var(--panel2)'};border:1px solid ${this.state.zoom<10?'var(--accent,#FF4FA3)':'var(--line)'};color:${this.state.zoom<10?'#130F17':'var(--soft)'};border-radius:7px;padding:0 9px;height:26px;font-size:11px;font-weight:700;font-family:'JetBrains Mono';`,
       lbZoom10Style: `cursor:pointer;background:${this.state.zoom>=10?'var(--accent,#FF4FA3)':'var(--panel2)'};border:1px solid ${this.state.zoom>=10?'var(--accent,#FF4FA3)':'var(--line)'};color:${this.state.zoom>=10?'#130F17':'var(--soft)'};border-radius:7px;padding:0 9px;height:26px;font-size:11px;font-weight:700;font-family:'JetBrains Mono';`,
       isLyricBounds: false,
-      lyricLaneBlocks, macroTopBlocks, onDeleteLyricGroup: this.onDeleteLyricGroup, onLaneSeek: this.onLaneSeek,
+      lyricLaneBlocks, macroGrips, onMacroMoveDown: this.onMacroMoveDown, onMacroGrip: this.onMacroGrip, macroTopBlocks, onDeleteLyricGroup: this.onDeleteLyricGroup, onLaneSeek: this.onLaneSeek,
       ...(() => {
         const cols = LYRIC_LANE_COLS;
         // word-less sections (Intro / Outro) shade the waveform and become macros, but
@@ -12883,7 +13052,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           }),
         };
       })(),
-      hasMacro: (p.macro||[]).length > 0, macroRows, onMacroField: this.onMacroField, onMacroDraft: this.onMacroDraft, onMacroCommit: this.onMacroCommit, onMacroBarStep: this.onMacroBarStep, onDeleteMacro: this.onDeleteMacro, onMacroColorDown: this.onMacroColorDown, onSeekMacro: this.onSeekMacro, onToggleMacroLock: this.onToggleMacroLock, onCopyMacro: this.onCopyMacro,
+      hasMacro: (p.macro||[]).length > 0, macroRows, onMacroField: this.onMacroField, onMacroDraft: this.onMacroDraft, onMacroCommit: this.onMacroCommit, onMacroBarStep: this.onMacroBarStep, onMacroBarPick: this.onMacroBarPick, barOpts: Array.from({ length: 64 }, (_, i) => String(i + 1)), onDeleteMacro: this.onDeleteMacro, onMacroColorDown: this.onMacroColorDown, onSeekMacro: this.onSeekMacro, onToggleMacroLock: this.onToggleMacroLock, onCopyMacro: this.onCopyMacro,
       macroAddLabel: this.state.macroAddLabel, macroAddStart: this.state.macroAddStart, macroAddEnd: this.state.macroAddEnd, onMacroAddField: this.onMacroAddField, onMacroAdd: this.onMacroAdd,
       // floating transport + create-slice
       showTransport: view === 'timeline',
@@ -12894,7 +13063,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const row = (on) => on ? 'display:flex;align-items:center;gap:7px;' : 'display:none;';
         return {
           tabsBtnStyle: `cursor:pointer;background:${tm?'var(--accent,#FF4FA3)':'var(--panel2)'};border:1px solid ${tm?'var(--accent,#FF4FA3)':'var(--line)'};color:${tm?'#130F17':'var(--soft)'};border-radius:8px;padding:7px 12px;font-size:12px;font-weight:700;`,
-          showSubTabs: (this.state.view || 'timeline') === 'timeline',
+          showSubTabs: view === 'timeline',
           alwaysTabs: true,
           subTabItems: [
             ['setup','1 · Setup & Conform','Audio, lyrics + auto-transcribe, Beat 1, beat markers'],
@@ -12938,11 +13107,11 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       mapCarveOnly: !this.state.mapCheckOnly,
       onCheckMacroSectioning: this.onCheckMacroSectioning,
       onGo: this.onGo, onExitMapping: this.onExitMapping, onCancelMapping: this.onCancelMapping, onMappingMode: this.onMappingMode, onMappingReset: this.onMappingReset, onMappingUndo: this.onMappingUndo,
-      isMapping: view === 'mapping',
+      isMapping: this.state.view === 'mapping',
       mapModeCheckStyle: mmBtn('check'), mapModeLyricalStyle: mmBtn('lyrical', '#6E8BFF'), mapModeSpecialStyle: mmBtn('special'),
       mapCount: (this.state.carves||[]).length,
       mapLines, mapHasLyrics,
-      noMapLyrics: view === 'mapping' && !mapHasLyrics,
+      noMapLyrics: this.state.view === 'mapping' && !mapHasLyrics,
       mapHintCheck: this.state.mappingMode === 'check', mapHintLyr: this.state.mappingMode === 'lyrical', mapHintSpc: this.state.mappingMode === 'special',
       onWordDown: this.onWordDown, onBarDown: this.onBarDown,
       // merge mode (max zoom, waveform tab)
@@ -13062,7 +13231,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         };
       })(),
       onToggleLock: this.onToggleLock, onPlaySection: this.onPlaySection, onJumpToWave: this.onJumpToWave, onJumpToAdd: this.onJumpToAdd, quickAddRef: this.quickAddRef,
-      onCopyCard: this.onCopyCard, onPlusDown: this.onPlusDown, onDownloadCard: this.onDownloadCard,
+      hasPlusFirst: !!plusFirst && ordered.length > 0, plusFirst: plusFirst || { from: '', to: '', label: '' }, onCopyCard: this.onCopyCard, onPlusDown: this.onPlusDown, onDownloadCard: this.onDownloadCard,
       onGoWave: this.onGoWave, onGoCards: this.onGoCards,
       onCardZoomOut: this.onCardZoomOut, onCardZoomIn: this.onCardZoomIn, onJumpToBracketCards: this.onJumpToBracketCards,
       cardZoomPct: Math.round(this.state.cardZoom*100) + '%',
