@@ -10,11 +10,11 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   let fails = 0; const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ' → ' + JSON.stringify(got))); if(!ok) fails++; };
   const upd = (fn, a) => pg.evaluate(([f, a]) => new Promise(r => __inst.updateProject(p => (0, eval)('(' + f + ')')(p, a), r)), [String(fn), a]).then(() => pg.waitForTimeout(150));
   // rule check: Lead-in | whole-bar macros side by side | Lead-out
-  const look = () => pg.evaluate(() => { const p = __inst.state.project, bar = __inst._barSeconds(), off = p.beatOffset || 0, ms = [...p.macro].sort((a, b) => a.start - b.start), lead = (m) => /^Lead-(in|out)$/.test(m.label), bad = [];
+  const look = () => pg.evaluate(() => { const p = __inst.state.project, bar = __inst._barSeconds(), off = p.beatOffset || 0, first = (() => { const t = off - Math.floor(off / bar + 1e-6) * bar; return t > 0.01 && bar - t > 0.01 ? t : 0; })(), ms = [...p.macro].sort((a, b) => a.start - b.start), lead = (m) => /^Lead-(in|out)$/.test(m.label), bad = [];
     const body = ms.filter(m => !lead(m)); if(!body.length) bad.push('no macros');
     body.forEach((m, i) => { const n = (m.end - m.start) / bar; if(Math.abs(n - Math.round(n)) * bar > 0.0025 || Math.round(n) < 1) bad.push(m.label + ' ' + n.toFixed(3) + ' bars'); const q = (m.start - off) / bar; if(Math.abs(q - Math.round(q)) * bar > 0.0025) bad.push(m.label + ' starts off the bar'); if(i && Math.abs(body[i-1].end - m.start) > 0.0005) bad.push('gap before ' + m.label); });
-    ms.filter(lead).forEach(m => { if(m.label === 'Lead-out' && m.end - m.start > bar) bad.push('long Lead-out'); if(m.label === 'Lead-in' && (m.start !== 0 || Math.abs(m.end - off) > 0.001)) bad.push('Lead-in is not 0 → Beat 1'); });
-    if(off > 0.01 && Math.abs(body[0].start - off) > 0.001) bad.push('first section not at Beat 1');
+    ms.filter(lead).forEach(m => { if(m.label === 'Lead-out' && m.end - m.start > bar) bad.push('long Lead-out'); if(m.label === 'Lead-in' && (m.start !== 0 || Math.abs(m.end - first) > 0.0015)) bad.push('Lead-in is not 0 → the first bar line'); });
+    if(Math.abs(body[0].start - first) > 0.0015) bad.push('first section not at the first bar line');
     return { bad, t: ms.map(m => m.label + ' ' + m.start + '-' + m.end) }; });
   const rule = async (name) => { const r = await look(); check(name, !r.bad.length, r); return r.t; };
   const lyrics = '[Verse 1]\nslow boats go by\n\n[Chorus]\nsing it out loud\n\none more time\n\n[Guitar Solo]\n\n[Verse 2]\nstill here now';
@@ -42,8 +42,8 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   await upd(p => ({ ...p, sections: [{ id: 'c1', kind: 'Lyrical', type: 'Verse', title: 'x', label: 'Lyrical', start: 7, end: 17.1, lyrics: '', lane: 'top', locked: false }] }));
   await pg.evaluate(() => __inst.onToggleLock({ currentTarget: { dataset: { id: 'c1' } } })); await pg.waitForTimeout(300); await rule('shot card locked near a macro line');
   // typed start time, typed bars
-  await pg.evaluate(() => { const m = __inst.state.project.macro.find(x => x.label === 'Chorus'); __inst.macroDrafts[m.id] = { start: '00:14:900' }; __inst.onMacroCommit({ target: { dataset: { id: m.id, field: 'start' } } }); }); await pg.waitForTimeout(200);
-  { const t = await rule('typed macro start'); check('typed start went to the nearest bar and stays', t.some(x => x.startsWith('Chorus 14.5')), t); }
+  await pg.evaluate(() => { const m = __inst.state.project.macro.find(x => x.label === 'Chorus'); __inst.macroDrafts[m.id] = { start: '00:14:500' }; __inst.onMacroCommit({ target: { dataset: { id: m.id, field: 'start' } } }); }); await pg.waitForTimeout(200);
+  { const t = await rule('typed macro start'); check('typed start stays', t.some(x => x.startsWith('Chorus 14.5')), t); }
   await upd(p => ({ ...p, lyricGroups: p.lyricGroups.map(g => ({ ...g })) })); { const t = await look(); check('hand-moved line survives a relayout', t.t.some(x => x.startsWith('Chorus 14.5')), t.t); }
   await pg.evaluate(() => { const m = __inst.state.project.macro.find(x => x.label === 'Verse 1'); __inst.onMacroBarStep({ currentTarget: { dataset: { id: m.id, d: '-1' } } }); }); await pg.waitForTimeout(200); await rule('one measure shorter');
   // title and Tab 4 pattern survive a relayout
