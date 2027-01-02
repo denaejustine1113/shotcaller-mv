@@ -830,9 +830,9 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               </sc-if>
             </sc-if>
             <sc-if value="{{ t3Mouth }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onIdentifyMouth }}" title="Reads every lip sync card's lyrics: sounds like ooh / ahh / la become Vocalizing, cards with no words become No sync, the rest stay synced to words. Cards you already answered are left alone." style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#130F17;border:none;">✦ Identify vocalizing / no-sync cards</button>
-              <button data-v="lip" sc-camel-on-click="{{ onMouthAll }}" title="Set every unlocked lip sync card to Synced to words" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid #6E8BFF88;color:#9DB0FF;">All → synced</button>
-              <button data-v="vocal" sc-camel-on-click="{{ onMouthAll }}" title="Set every unlocked lip sync card to Vocalizing" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid #3DFFB088;color:#8FFFD4;">All → vocalizing</button>
+              <button sc-camel-on-click="{{ onIdentifyMouth }}" title="Reads every lip sync card's lyrics: sounds like ooh / ahh / la become Vocalizing on screen, the rest stay Lip sync on screen. Cards you already answered are left alone." style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:#3DFFB0;color:#130F17;border:none;">✦ Identify vocalizing cards</button>
+              <button data-v="lip" sc-camel-on-click="{{ onMouthAll }}" title="Set every unlocked lip sync card to Lip sync on screen" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid #6E8BFF88;color:#9DB0FF;">All → lip sync on screen</button>
+              <button data-v="vocal" sc-camel-on-click="{{ onMouthAll }}" title="Set every unlocked lip sync card to Vocalizing on screen" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:var(--panel2);border:1px solid #3DFFB088;color:#8FFFD4;">All → vocalizing</button>
             </sc-if>
             <sc-if value="{{ t3Vocal }}" hint-placeholder-val="{{ false }}">
               <button data-kind="Special" sc-camel-on-click="{{ onGoCardMode }}" title="Ctrl/⌘-click on the waveform to span each special shot" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;border:none;color:#130F17;background:#FFB020;">{{ cmSpecialLabel }}</button>
@@ -848,9 +848,8 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
           </sc-if></sc-if>
           <sc-if value="{{ wfIs4 }}" hint-placeholder-val="{{ false }}">
             <sc-if value="{{ t4s1 }}" hint-placeholder-val="{{ true }}">
-              <button sc-camel-on-click="{{ onT4Fill }}" title="Every uncovered stretch becomes a Gap card, titled with what it sounds like" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✦ Fill gaps</button>
-              <button sc-camel-on-click="{{ onT4Slice }}" title="Choose how to slice each unlocked gap card — three sizes built around your average shot length (and on the beat if that box is ticked)" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✂ Slice gaps to ASL</button>
-              <button data-k="snapBeats" sc-camel-on-click="{{ onT4Toggle }}" title="Move each cut onto the nearest beat of your Beat 1 grid" style="{{ t4BeatsStyle }}">{{ t4BeatsLabel }}</button>
+              <button sc-camel-on-click="{{ onT4Fill }}" title="Fills every uncovered stretch with Gap cards the average length of your lip sync and special shots. Gaps you already have keep their cuts." style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">✦ Fill gaps</button>
+              <button data-k="snapBeats" sc-camel-on-click="{{ onT4Toggle }}" title="Fill gaps puts each cut on the nearest beat of your Beat 1 grid" style="{{ t4BeatsStyle }}">{{ t4BeatsLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s2 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onT4CheckJL }}" title="Flag every card edge that sits just off a section line" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
@@ -2045,19 +2044,12 @@ Hook line here
           <button sc-camel-on-click="{{ onSendPickCancel }}" title="Close without sending" style="cursor:pointer;background:transparent;border:1px solid #3D314A;color:#AA9DB0;border-radius:7px;width:28px;height:28px;font-size:13px;">✕</button>
         </div>
         <div style="font-size:12px;color:#AA9DB0;line-height:1.5;margin-bottom:12px;">{{ sendPickNote }}</div>
-        <sc-if value="{{ sendPickIsCopy }}" hint-placeholder-val="{{ true }}">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
             <span style="font-size:11.5px;color:#D3C6D8;font-weight:700;white-space:nowrap;">Send to</span>
             <sc-raw-select value="{{ sendPickDest }}" sc-camel-on-change="{{ onSendPickDest }}" style="flex:1;min-width:0;background:#211A28;border:1px solid #3DFFB088;color:#F3EBF4;border-radius:7px;padding:6px 8px;font-size:12.5px;font-weight:700;outline:none;">
               <sc-for list="{{ sendPickDests }}" as="d"><option value="{{ d.v }}">{{ d.label }}</option></sc-for>
             </sc-raw-select>
           </div>
-        </sc-if>
-        <sc-if value="{{ sendPickIsGap }}" hint-placeholder-val="{{ false }}">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-            <button sc-camel-on-click="{{ onSendPickBeat }}" title="Land every cut on a beat of your Beat 1 grid" style="{{ sendPickBeatStyle }}">{{ sendPickBeatLabel }}</button>
-          </div>
-        </sc-if>
         <div style="display:flex;align-items:center;gap:7px;margin-bottom:8px;">
           <span style="font-size:11.5px;color:#D3C6D8;flex:1;">{{ sendPickCount }}</span>
           <span style="font-size:11px;color:#AA9DB0;">Set all:</span>
@@ -2193,7 +2185,7 @@ Hook line here
         <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:24px;">
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
             <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">1</span>Plan a music video shoot (director, artist, crew)</summary>
-            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: upload the song, paste the lyric sheet with headers like [Verse 1], check the BPM, drop Beat 1.</li><li style="margin:3px 0;">Tab 3: make the lip sync shots — <b>Create from Lyrics</b>, or <b>✦ Auto create Lip Sync Shots</b> with your target ASL in the box.</li><li style="margin:3px 0;">Add the B-roll / performance moments with <b>BEGIN MANUAL SPECIAL/OTHER SHOT CARDS</b> (Ctrl/⌘-click on the waveform, then click to close the shot).</li><li style="margin:3px 0;">Tab 4: <b>✦ Fill gaps</b>, then <b>✂ Slice gaps to ASL</b>. Give each card a title (the shot idea) and lock it.</li><li style="margin:3px 0;"><b>Export PDF</b> for the crew’s shot list. <b>💾 Save file</b> → <b>Save all</b> keeps the whole project to reopen later.</li></ol>
+            <ol style="margin:0;padding:0 16px 12px 50px;font-size:12.5px;line-height:1.6;color:var(--soft);"><li style="margin:3px 0;">Tab 1: upload the song, paste the lyric sheet with headers like [Verse 1], check the BPM, drop Beat 1.</li><li style="margin:3px 0;">Tab 3: make the lip sync shots — <b>Create from Lyrics</b>, or <b>✦ Auto create Lip Sync Shots</b> with your target ASL in the box.</li><li style="margin:3px 0;">Add the B-roll / performance moments with <b>BEGIN MANUAL SPECIAL/OTHER SHOT CARDS</b> (Ctrl/⌘-click on the waveform, then click to close the shot).</li><li style="margin:3px 0;">Tab 4: <b>✦ Fill gaps</b>: they come in at the average length of your other shots. Give each card a title (the shot idea) and lock it.</li><li style="margin:3px 0;"><b>Export PDF</b> for the crew’s shot list. <b>💾 Save file</b> → <b>Save all</b> keeps the whole project to reopen later.</li></ol>
           </details>
           <details style="border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0;">
             <summary style="cursor:pointer;list-style:none;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--txt);display:flex;gap:10px;align-items:center;"><span style="flex:none;width:22px;height:22px;border-radius:6px;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);font-size:11px;font-weight:800;display:grid;place-items:center;">2</span>Make an AI-generated music video</summary>
@@ -2306,7 +2298,7 @@ Hook line here
             <div style="flex:none;width:28px;height:28px;border-radius:8px;background:#9C90A6;color:#130F17;font-weight:800;display:grid;place-items:center;font-size:13px;">4</div>
             <div>
               <div style="font-weight:700;font-size:14px;color:var(--txt);margin-bottom:4px;">Gaps &amp; ASL slicing</div>
-              <div style="font-size:13px;color:var(--soft);line-height:1.6;"><div>a. Fill gaps and slice them to your average shot length.</div><div>b. Check J/L cuts and pick a pattern per section.</div><div>c. Lock everything, then export the shot list as a PDF.</div></div>
+              <div style="font-size:13px;color:var(--soft);line-height:1.6;"><div>a. Fill gaps: they come in at your average shot length.</div><div>b. Check J/L cuts and pick a pattern per section.</div><div>c. Lock everything, then export the shot list as a PDF.</div></div>
             </div>
           </div>
         </div>
@@ -2933,6 +2925,7 @@ First line…
         <div style="min-width:0;">
           <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;"><span style="font-weight:700;">{{ r.title }}</span><sc-if value="{{ r.hasCuts }}" hint-placeholder-val="{{ false }}"><span style="font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;border:1px solid #999;border-radius:3px;padding:0 4px;color:#333;">{{ r.cuts }}</span></sc-if></div>
           <sc-if value="{{ r.hasLyrics }}" hint-placeholder-val="{{ false }}"><div style="white-space:pre-wrap;color:#333;font-style:italic;margin-top:1px;">“{{ r.lyrics }}”</div></sc-if>
+          <sc-if value="{{ r.hasVocals }}" hint-placeholder-val="{{ false }}"><div style="color:#3A55C9;margin-top:1px;">Vocals: {{ r.vocals }}</div></sc-if>
           <sc-if value="{{ r.hasNotes }}" hint-placeholder-val="{{ false }}"><div style="white-space:pre-wrap;color:#555;margin-top:1px;">{{ r.notes }}</div></sc-if>
         </div>
       </div>

@@ -73,23 +73,27 @@ const GUIDE_COLORS = { '2':'#2EF2DC','3':'#FFF4F7','4':'#FFD23D','5':'#B77DFF','
 const LANE_COLORS = { top: '#6E8BFF', bottom: '#FFB020' };
 // micro-section card kinds (Phase 2/3) — distinct from macro Autopilot brackets
 const CARD_KINDS = ['Lyrical','Special','Gap'];
-// lip sync cards: how the mouth should read on camera
-const MOUTH_OPTS = [['lip','👄 Synced to words'],['vocal','〰 Vocalizing']];   // "no sync" moved to Special (Denae, 2026-12-15)
-// card subtypes (Denae, 2026-12-15): Special and Gap cards say what the shot needs
+// What the VOCALS do on screen (Denae, 2027-01-02): every option says that, never what the shot's
+// action is. off = the lyrics are sung in the song while nobody lip syncs them on screen;
+// act_lip = a special shot that still lip syncs. ("none" is the old value _migrateNoSync converts.)
+const MOUTH_OPTS = [['lip','👄 Lip sync on screen'],['vocal','〰 Vocalizing on screen (ooh / ahh)'],['off','🔇 Lyrics heard, no lip sync on screen']];
 const SUB_OPTS = {
-  Special: [['act','🎭 Performing · no singing'], ['vocal_still','〰 Vocalizing · mouth still']],
-  Gap: [['broll','🎞 B-roll'], ['broll_vocal','〰 B-roll · vocalizing, no character']] };
-// the six shot types the ⚙ Generation rules size per model
+  Special: [['act','🎭 No vocals on screen'], ['act_lip','👄 Lip sync on screen'], ['vocal_still','〰 Vocalizing heard, mouth still on screen']],
+  Gap: [['broll','🎞 No vocals'], ['broll_vocal','〰 Vocalizing heard, no singer on screen']] };
+// the shot types the ⚙ Generation rules size per model
 const GEN_TYPES = [
-  ['lip_words', 'Lip sync', 'Vocals · actual words, lip synced'],
-  ['lip_vocal', 'Lip sync', 'Vocalizing non-words · mouth moves'],
-  ['sp_vocal', 'Special', 'Vocalizing non-words · character in shot, no mouth movement'],
-  ['sp_act', 'Special', 'Character performing a special act · no singing'],
-  ['gap', 'Gap', 'B-roll'],
-  ['gap_vocal', 'Gap', 'B-roll · vocalizing non-words, no character']];
+  ['lip_words', 'Lip sync', 'Lip sync on screen'],
+  ['lip_vocal', 'Lip sync', 'Vocalizing on screen (ooh / ahh)'],
+  ['lip_off', 'Lip sync', 'Lyrics heard, no lip sync on screen'],
+  ['sp_act', 'Special', 'No vocals on screen'],
+  ['sp_lip', 'Special', 'Lip sync on screen'],
+  ['sp_vocal', 'Special', 'Vocalizing heard, mouth still on screen'],
+  ['gap', 'Gap', 'No vocals'],
+  ['gap_vocal', 'Gap', 'Vocalizing heard, no singer on screen']];
 const MOUTH_PROMPT = {
   lip: 'artist sings these lyrics on camera, mouth synced to each word',
   vocal: 'performer vocalizing open vowel sounds, relaxed mouth shapes held through sustained notes, no precise word articulation, timing follows the melody',
+  off: 'the lyrics are heard but nobody on screen sings them: no lip sync, no mouth movement to the words, emotion carried by eyes, body and movement',
   none: 'mouth closed or neutral, no singing, emotion carried by eyes, body and movement',
 };
 // sounds rather than words: ooh, ahh, la la, na na, yeah, mm, hey, whoa, repeated syllables
@@ -1515,6 +1519,7 @@ class Component extends DCLogic {
     if(this.audio){ const v = this.state.volume == null ? 1 : this.state.volume, mu = !!this.state.muted; if(this.audio.volume !== v) this.audio.volume = v; if(this.audio.muted !== mu) this.audio.muted = mu; }
     if(this._ws){
       const t = this._wsTime();
+      if(this._ws.el){ const v = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.el.volume !== v) this._ws.el.volume = v; }
       if(this._ws.gain){ const v = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume); if(this._ws.gain.gain.value !== v) this._ws.gain.gain.value = v; }
       if(t >= this._ws.end - 0.001) this._finishWS();
       else { this._setPlayhead(this._smoothT(t, this._ws, this._ws.rate || 1), this.state.followOn === false ? 0 : 1); if(this.timeLabelRef.current) this.timeLabelRef.current.textContent = fmtClock(t); }
@@ -2025,20 +2030,7 @@ class Component extends DCLogic {
     const buf = this._dlBuf;
     if(buf){
       try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        const ctx = this._wsCtx || (this._wsCtx = new AC());
-        if(ctx.state === 'suspended') ctx.resume();
-        const src = ctx.createBufferSource(); src.buffer = buf;
-        const g = ctx.createGain(); g.gain.value = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume);
-        src.connect(g); g.connect(ctx.destination);
-        const lead = 0.02, rate = this.state.playRate || 1;
-        // A card plays exactly its own times: no pre-roll. The old 80 ms pre-roll replayed the
-        // tail of the card before (Denae, 2026-12-18). The first consonant is kept instead by
-        // starting lip sync cards a little before their first word (_onsetPad).
-        src.playbackRate.value = rate;
-        src.start(ctx.currentTime + lead, from, Math.max(0.01, end - from));
-        this._ws = { src, gain: g, t0: ctx.currentTime + lead, from, end, id, rate };
-        src.onended = () => { if(this._ws && this._ws.src === src) this._finishWS(); };
+        this._startWS(id, from, end);
         this.audio.pause(); this._playUntil = null;
         this.setState({ playing: true, activePlayId: id });
         return;
@@ -2051,8 +2043,34 @@ class Component extends DCLogic {
     this.seek(from);
     this.audio.play(); this.setState({ playing: true, activePlayId: id });
   }
-  _wsTime(){ const w = this._ws; if(!w || !this._wsCtx) return 0; return Math.min(w.end, Math.max(w.from, w.from + (this._wsCtx.currentTime - w.t0) * (w.rate || 1))); }
-  _stopWS(){ const w = this._ws; if(!w) return; this._ws = null; try { w.src.onended = null; w.src.stop(); } catch(err){} try { w.src.disconnect(); w.gain.disconnect(); } catch(err){} }
+  // Play from → end of the decoded song. At 1× a Web Audio source. At any other speed a source would
+  // raise the pitch too (a sped-up card sounded far faster than it was, Denae 2027-01-02), so the
+  // span plays as a small WAV through an <audio> element, which keeps the pitch and can change
+  // speed while it runs, like the song does.
+  // A card plays exactly its own times: no pre-roll. The old 80 ms pre-roll replayed the
+  // tail of the card before (Denae, 2026-12-18). The first consonant is kept instead by
+  // starting lip sync cards a little before their first word (_onsetPad).
+  _startWS(id, from, end){
+    const buf = this._dlBuf, rate = this.state.playRate || 1, vol = this.state.muted ? 0 : (this.state.volume == null ? 1 : this.state.volume);
+    if(rate !== 1){
+      const sr = buf.sampleRate, a = Math.max(0, Math.round(from * sr)), b = Math.min(buf.length, Math.round(end * sr)), chans = [];
+      for(let c = 0; c < Math.min(2, buf.numberOfChannels); c++) chans.push(buf.getChannelData(c).subarray(a, b));
+      const url = URL.createObjectURL(this._wavBlob(chans, sr, b - a)), el = new Audio(url), w = { el, url, from, end, id, rate };
+      el.preservesPitch = true; el.defaultPlaybackRate = rate; el.playbackRate = rate; el.volume = vol;
+      el.onended = () => { if(this._ws === w) this._finishWS(); };
+      this._ws = w;
+      const pr = el.play(); if(pr && pr.catch) pr.catch(err => { if(this._ws !== w) return; console.warn('card playback refused', err); this._stopWS(); this._activeId = null; this.setState({ playing: false, activePlayId: null }); });
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext, ctx = this._wsCtx || (this._wsCtx = new AC()), lead = 0.02;
+    if(ctx.state === 'suspended') ctx.resume();
+    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; g.gain.value = vol; src.connect(g); g.connect(ctx.destination);
+    src.start(ctx.currentTime + lead, from, Math.max(0.01, end - from));
+    this._ws = { src, gain: g, t0: ctx.currentTime + lead, from, end, id, rate: 1 };
+    src.onended = () => { if(this._ws && this._ws.src === src) this._finishWS(); };
+  }
+  _wsTime(){ const w = this._ws; if(w && w.el) return Math.min(w.end, w.from + w.el.currentTime); if(!w || !this._wsCtx) return 0; return Math.min(w.end, Math.max(w.from, w.from + (this._wsCtx.currentTime - w.t0) * (w.rate || 1))); }
+  _stopWS(){ const w = this._ws; if(!w) return; this._ws = null; if(w.el){ w.el.onended = null; w.el.pause(); URL.revokeObjectURL(w.url); return; } try { w.src.onended = null; w.src.stop(); } catch(err){} try { w.src.disconnect(); w.gain.disconnect(); } catch(err){} }
   _finishWS(){
     const w = this._ws; if(!w) return;
     this._stopWS();
@@ -3215,8 +3233,8 @@ class Component extends DCLogic {
   _setT4(patch){ this.updateProject(p => ({ ...p, t4: { ...(p.t4 || {}), ...patch } })); }
   _routeOf(s){
     if(s.route) return s.route;
-    if(s.kind === 'Lyrical') return this._t4().lipRoute;
-    if(s.kind === 'Special' || s.kind === 'Gap' || s.kind === 'Instrumental Gap') return 'kling_i2v';
+    if(this._mouthMoves(s)) return this._t4().lipRoute;
+    if(s.kind === 'Lyrical' || s.kind === 'Special' || s.kind === 'Gap' || s.kind === 'Instrumental Gap') return 'kling_i2v';
     return null; // Undesignated: not decided yet
   }
   // what a gap sounds like: energy 1–10, trend across it, brightness (when the audio is loaded)
@@ -3270,7 +3288,8 @@ class Component extends DCLogic {
         if(!m) return;
         const a = m.start, b = m.end, len = b - a, max = isIn ? 2 : 4;
         if(len <= 0.05) return;
-        if(secs.some(s => s.locked && s.end > a + 0.05 && s.start < b - 0.05)) return;
+        // a card you made there (or any locked one) already is the shot: nothing to fold, and nothing to lay over it
+        if(secs.some(s => (s.locked || s.kind !== 'Gap') && s.end > a + 0.05 && s.start < b - 0.05)) return;
         const inside = secs.filter(s => s.start >= a - 0.05 && s.end <= b + 0.05);
         const rem = secs.filter(s => !inside.includes(s));
         const nb = isIn ? rem.find(s => s.start >= b - 0.05) : [...rem].reverse().find(s => s.end <= a + 0.05);
@@ -3290,14 +3309,18 @@ class Component extends DCLogic {
     this._draw && this._draw();
   }
   onT4Fill = () => {
-    const before = this.state.project.sections.length;
-    this.onFillInstrumental();
+    const before = new Set(this.state.project.sections.map(s => s.id));
+    this.onFillInstrumental(true);
     this._splitGapsAtSections();
     this._foldLeadInOut();
     setTimeout(async () => {
-      const n = await this._profileGaps();
-      const made = this.state.project.sections.length - before;
-      if(n) this.setState({ measureWarn: (made > 0 ? made + ' gap placeholder(s) added' : 'Gaps read') + ' \u2014 now press \u2702 Slice gaps to ASL.' });
+      const asl = this._aslSeconds(), r = asl ? this._sliceGapsToAsl() : { gaps: 0, made: 0 };
+      await new Promise(ok => setTimeout(ok, 60));
+      const secs = this.state.project.sections, isGap = (s) => s.kind === 'Gap' && !s.undated, added = secs.filter(s => isGap(s) && !before.has(s.id)).length;
+      this.setState({ measureWarn: !asl ? (secs.some(isGap) ? '⚠ Gaps added in one piece each. Make some lip sync or special cards first, then press ✦ Fill gaps again: gaps take the average length of those shots.' : '⚠ Make some lip sync or special cards first: gaps take the average length of those shots.')
+        : added || r.gaps ? 'Gaps filled: ' + secs.filter(isGap).length + ' gap cards, sized to your ' + fmtMs(asl) + ' average shot length' + (this._t4().snapBeats && this.state.project.bpm ? ', cuts on the beat.' : '.')
+        : 'No gaps left: your cards already cover the whole song.' });
+      await this._profileGaps();
     }, 60);
   }
   onT4Profile = async () => { const n = await this._profileGaps(); this.setState({ measureWarn: n ? ('Re-read ' + n + ' gap(s).') : 'No unlocked Gap cards to read — fill the gaps first.' }); }
@@ -3309,11 +3332,37 @@ class Component extends DCLogic {
       () => { this._draw(); this.setState({ measureWarn: n ? ('Locked ' + n + ' gap slice' + (n === 1 ? '' : 's') + '.') : 'Every gap slice is already locked.' }); });
   }
   onT4Toggle = (e) => { const k = e.currentTarget.dataset.k; const cur = this._t4(); this._setT4({ [k]: !cur[k] }); }
-  // smarter ASL: energy sets each gap's shot length, cuts snap to the beat, no slice longer
-  // than its render model's cap; whole frames at the project fps, zero drift
-  onT4Slice = () => {
-    if(!this._aslSeconds()){ this.setState({ measureWarn: '\u26a0 Make some Lip sync or Special cards first — the average shot length (ASL) is measured from them.' }); return; }
-    this._openSendPick('gap');
+  // Gaps come in at the average shot length of the lip sync + special cards (Denae, 2027-01-02:
+  // no "Slice gaps to ASL" button, no size popup). Cut points of one gap, or null to leave it whole:
+  // the whole number of shots closest to that length, cuts on the nearest beat when that's ticked,
+  // and between words wherever timed words are sung.
+  _aslCuts(s){
+    const asl = this._aslSeconds(); if(!asl) return null;
+    const S = this._t4(), p = this.state.project, fps = this._fps(), a = s.start, b = s.end, d = b - a, rule = this._genRuleFor(s);
+    const max = Math.min((rule && rule.max) || Infinity, SHOW_PHASES ? (S.caps[this._routeOf(s)] || 10) : Infinity), min = Math.min(max, Math.max(0.5, S.minShotF / fps, asl * 0.5));
+    const n = Math.min(Math.max(Math.round(d / asl), Math.ceil(d / max - 1e-6)), Math.floor(d / min + 1e-6));
+    if(!(n >= 2)) return null;
+    if(((this._alignment && this._alignment.words) || []).some(w => w.end > a && w.start < b)){ const w = this._wordCuts(a, b, { ideal: d / n, min, max, beat: S.snapBeats }); return w && w.cuts.length > 2 ? w.cuts : null; }
+    const beat = S.snapBeats && p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0, cuts = [a];
+    for(let i = 1; i < n; i++){
+      const t = a + i * d / n, k = off + Math.round((t - off) / beat) * beat, prev = cuts[i - 1], room = (x) => x - prev >= min - 1e-6 && x - prev <= max + 1e-6 && b - x >= (n - i) * min - 1e-6 && b - x <= (n - i) * max + 1e-6;
+      cuts.push(round3(beat && room(k) ? k : Math.round(t * fps) / fps));
+    }
+    return [...cuts, b];
+  }
+  // slice unlocked Gap cards that haven't been sliced yet (ids = only these) → { gaps, made }
+  _sliceGapsToAsl(ids){
+    const macs = sanitizeMacro(this.state.project.macro || []), fps = this._fps(), plan = {}; let gaps = 0, made = 0;
+    this.state.project.sections.forEach(s => {
+      if(s.kind !== 'Gap' || s.locked || s.undated || s.leadCard || s.sliceHome || (ids && !ids.includes(s.id))) return;
+      const cuts = this._aslCuts(s); if(!cuts) return;
+      const hb = this._homeBr(s, macs), home = { br: hb ? hb.id : null, start: s.start, end: s.end };
+      plan[s.id] = cuts.slice(0, -1).map((a, i) => { const b = cuts[i + 1], F0 = Math.round(a * fps), F1 = Math.round(b * fps);
+        return { ...s, id: i ? uid() : s.id, start: round3(a), end: round3(b), startFrame: F0, endFrame: F1, durationFrames: F1 - F0, lyrics: s.lyrics ? this.lyricsForRange(a, b) || '' : '', w0: null, w1: null, locked: false, pending: false, timeSet: true, sliceHome: home }; });
+      gaps++; made += plan[s.id].length;
+    });
+    if(gaps) this.updateProject(p => ({ ...p, sections: p.sections.flatMap(s => plan[s.id] || [s]).sort((x, y) => x.start - y.start) }), () => this._draw());
+    return { gaps, made };
   }
   // ---- step 3 · J/L cuts + cut rhythm ----
   // J = this card's END sits just off a section line (the next section's sound leads in);
@@ -3364,7 +3413,7 @@ class Component extends DCLogic {
     const words = (this._alignment && this._alignment.words) || [];
     secs.forEach(s => {
       const x = h[s.id]; let head = S.handleSec || 0, tail = S.handleSec || 0;
-      if(S.leadIn && s.kind === 'Lyrical' && beatSec){
+      if(S.leadIn && this._mouthMoves(s) && beatSec){
         const w = words.find(w => w.start >= s.start - 0.02 && w.start < s.end);
         head = Math.max(head, w ? beatSec - (w.start - s.start) : beatSec);
       }
@@ -3425,7 +3474,7 @@ class Component extends DCLogic {
           start_sec: s.start, end_sec: s.end, duration_sec: round3(s.end - s.start),
           start_frame: F(s.start), end_frame: F(s.end), duration_frames: F(s.end) - F(s.start), handle_in_frames: h.headFrames || 0, handle_out_frames: h.tailFrames || 0, jl_cut: !!(s.jCut || s.jStart || s.lCut || s.lEnd || s.jlCut),
           start: s.start, end: s.end, startFrame: F(s.start), endFrame: F(s.end), durationFrames: F(s.end) - F(s.start),
-          kind: s.kind, route: this._routeOf(s), title: s.title || '', section: hb ? (hb.label || hb.type || '') : '', sectionId: hb ? hb.id : null,
+          kind: s.kind, vocals: this._vocalsOf(s), route: this._routeOf(s), title: s.title || '', section: hb ? (hb.label || hb.type || '') : '', sectionId: hb ? hb.id : null,
           editPattern: hb ? (hb.editPattern || null) : null, lyrics: s.lyrics || '', moodNotes: s.moodNotes || '', shotType: s.shotType || '', movement: s.movement || '',
           w0: s.w0 == null ? null : s.w0, w1: s.w1 == null ? null : s.w1, energy: (s.profile && s.profile.energy) || this.computeDensity(s.start, s.end),
           profile: s.profile || null, jl: { j: !!(s.jCut || s.jStart), l: !!(s.lCut || s.lEnd || s.jlCut) }, handles: hd[s.id] || { headFrames: 0, tailFrames: 0 }, locked: !!s.locked }; }),
@@ -3593,7 +3642,9 @@ class Component extends DCLogic {
     const tabs = this._tabs();
     const letter = this._tabLetter(tabs.length);
     this.logEvent('add_card_tab');
-    this.updateProject(p => ({ ...p, cardTabs: [...(p.cardTabs||[]), { id: uid(), letter, name: 'Tab ' + letter, cards: [] }] }));
+    const id = uid();
+    this.updateProject(p => ({ ...p, cardTabs: [...(p.cardTabs||[]), { id, letter, name: 'Tab ' + letter, cards: [] }] }),
+      () => this.onPickTab({ currentTarget: { dataset: { id } } }));   // a new list opens straight away (Denae, 2027-01-02)
   }
   onPickTabSelect = (e) => this.onPickTab({ currentTarget: { dataset: { id: e.target.value } } });
   onPickTab = (e) => {
@@ -3658,7 +3709,8 @@ class Component extends DCLogic {
     list.sort((a,b) => a.start - b.start);
     this.logEvent('paste_cards');
     this.updateProject(pr => isMain ? { ...pr, sections: list } : { ...pr, cardTabs: (pr.cardTabs||[]).map(x => x.id === t.id ? { ...x, cards: list } : x) }, () => this._draw());
-    this.setState({ measureWarn: '📋 Pasted ' + added + ' card' + (added === 1 ? '' : 's') + ' into “' + (t === this._masterTab() ? 'All shot cards' : t.name) + '”' +
+    if(added) this._clip = null;   // pasted: the 📋 buttons go away until the next ⧉
+    this.setState({ ...(added ? { clipN: 0 } : {}), measureWarn: '📋 Pasted ' + added + ' card' + (added === 1 ? '' : 's') + ' into “' + (t === this._masterTab() ? 'All shot cards' : t.name) + '”' +
       (blocked ? ' · ' + blocked + ' skipped (a locked card is there)' : '') + (dupe ? ' · ' + dupe + ' already there' : '') + '.' });
   }
   onDeleteTab = async (e) => {
@@ -4164,7 +4216,12 @@ class Component extends DCLogic {
   onSplitKey = (e) => { if(e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); this.onSplitSection(e); } }
   onSliceKey = (e) => { if(e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); this.onSliceSection(e); } }
   onBrSliceKey = (e) => { if(e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); this.onSliceBracket(e); } }
-  _mouthOf(s){ return (s && s.kind === 'Lyrical') ? (MOUTH_PROMPT[s.mouth] ? s.mouth : 'lip') : null; }
+  // lip | vocal | off (| none, old projects) for lip sync cards; a special shot that lip syncs reads as lip
+  _mouthOf(s){ return !s ? null : s.kind === 'Lyrical' ? (MOUTH_PROMPT[s.mouth] ? s.mouth : 'lip') : this._subOf(s) === 'act_lip' ? 'lip' : null; }
+  // does a mouth move to the vocal on screen? (lip sync route, lead-in before the first word)
+  _mouthMoves(s){ const mo = this._mouthOf(s); return mo === 'lip' || mo === 'vocal'; }
+  // the card's designation in words, for the PDF and the exported shot list
+  _vocalsOf(s){ const o = s.kind === 'Lyrical' ? MOUTH_OPTS.find(x => x[0] === this._mouthOf(s)) : (SUB_OPTS[s.kind === 'Instrumental Gap' ? 'Gap' : s.kind] || []).find(x => x[0] === this._subOf(s)); return o ? o[1].replace(/^\S+\s/, '') : ''; }
   _migrateNoSync(){
     if(!this.state.project.sections.some(s => s.kind === 'Lyrical' && s.mouth === 'none')) return;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.kind === 'Lyrical' && s.mouth === 'none' ? { ...s, kind: 'Special', sub: 'vocal_still', mouth: 'lip', color: KIND_META.Special.color, lane: KIND_META.Special.pos === 'bottom' ? 'bottom' : 'top' } : s) }));
@@ -4172,30 +4229,30 @@ class Component extends DCLogic {
   _subOf(s){ const o = s && SUB_OPTS[s.kind === 'Instrumental Gap' ? 'Gap' : s.kind]; return o ? (o.some(x => x[0] === s.sub) ? s.sub : o[0][0]) : null; }
   _genKey(s){
     if(!s) return null;
-    if(s.kind === 'Lyrical') return this._mouthOf(s) === 'vocal' ? 'lip_vocal' : 'lip_words';
-    if(s.kind === 'Special') return this._subOf(s) === 'vocal_still' ? 'sp_vocal' : 'sp_act';
+    if(s.kind === 'Lyrical') return ({ vocal: 'lip_vocal', off: 'lip_off' })[this._mouthOf(s)] || 'lip_words';
+    if(s.kind === 'Special') return ({ vocal_still: 'sp_vocal', act_lip: 'sp_lip' })[this._subOf(s)] || 'sp_act';
     return this._subOf({ ...s, kind: 'Gap' }) === 'broll_vocal' ? 'gap_vocal' : 'gap';
   }
   _subVals(s){
     const k = s.kind === 'Instrumental Gap' ? 'Gap' : s.kind, o = SUB_OPTS[k], v = this._subOf(s);
     const col = (KIND_META[s.kind] || {}).color || '#9C90A6';
     return { subSel: !!o, subVal: v || '', subOptions: (o || []).map(([v, label]) => ({ v, label })),
-      subTitle: k === 'Special' ? 'What the special shot needs: a character performing (no singing), or a character vocalizing non-words with the mouth still' : 'What the gap shot needs: plain B-roll, or B-roll carrying vocalized non-words (no character)',
+      subTitle: 'What the vocals do on screen in this ' + (k === 'Special' ? 'special' : 'gap') + ' shot',
       subStyle: 'flex:none;background:var(--panel2);border:1px solid ' + col + '88;color:' + col + ';font-weight:700;border-radius:8px;padding:5px 7px;font-size:12px;outline:none;cursor:pointer;' };
   }
   _mouthVals(s){
     const isLyr = s.kind === 'Lyrical', m = this._mouthOf(s) || 'lip';
     const ask = isLyr && !s.mouthAsked && m === 'lip' && isVocables(s.lyrics);
-    const col = { lip: '#6E8BFF', vocal: '#3DFFB0', none: '#9C90A6' }[m];
+    const col = { lip: '#6E8BFF', vocal: '#3DFFB0', off: '#9C90A6', none: '#9C90A6' }[m];
     const pills = isLyr && this.state.view === 'timeline' && (this.state.wfStep || 1) === 3 && (((this.state.subStepT||{})[3]) || 1) === 2;
-    const PC = { lip: '#6E8BFF', vocal: '#3DFFB0', none: '#9C90A6' };
+    const PC = { lip: '#6E8BFF', vocal: '#3DFFB0', off: '#9C90A6', none: '#9C90A6' };
     return { isLyr, mouth: m, mouthAsk: ask && !pills, mouthSel: isLyr && !pills, mouthPills: pills,
       mouthPillOpts: MOUTH_OPTS.map(([v, label]) => ({ v, label: label.replace(/^\S+\s/, ''), on: m === v, c: PC[v],
-        title: ({ lip: 'The mouth matches each word', vocal: 'ooh / ahh / la — mouth moves with the sound, no word shapes', none: 'Not singing on camera' })[v],
+        title: ({ lip: 'The mouth matches each word', vocal: 'ooh / ahh / la: the mouth moves with the sound, no word shapes', off: 'The song sings these words, but nobody on screen does' })[v],
         style: 'display:inline-flex;align-items:center;gap:5px;cursor:pointer;border-radius:7px;padding:4px 8px;font-size:11.5px;font-weight:700;white-space:nowrap;border:1px solid ' + (m === v ? PC[v] : 'var(--line)') + ';background:' + (m === v ? PC[v] + '24' : 'transparent') + ';color:' + (m === v ? PC[v] : 'var(--dim)') + ';' })),
       mouthOptions: MOUTH_OPTS.map(([v, label]) => ({ v, label })),
       mouthStyle: 'flex:none;background:var(--panel2);border:1px solid ' + col + '88;color:' + col + ';font-weight:700;border-radius:8px;padding:5px 7px;font-size:12px;outline:none;cursor:pointer;',
-      mouthTitle: 'How the mouth reads on camera — Lip sync: matched to each word · Vocalizing: moves with the sound (ooh / ahh / la), no word shapes · No sync: not singing on camera. Goes into this card’s video prompt.' };
+      mouthTitle: 'What the vocals do on screen in this shot' };
   }
   // flag answer: "Vocalizing?" → Yes sets vocalizing, No keeps lip sync; either way it stops asking
   onMouthSet = (e) => {
@@ -4204,20 +4261,20 @@ class Component extends DCLogic {
   }
   // one click: read every lip sync card's lyrics and tick the right option
   onIdentifyMouth = () => {
-    let voc = 0, none = 0, lip = 0;
+    let voc = 0, lip = 0;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => {
       if(s.kind !== 'Lyrical' || s.undated || s.locked || s.mouthAsked) return s;
       const txt = (s.lyrics || '').trim();
       if(!txt) return s;
       const mouth = isVocables(txt) ? 'vocal' : 'lip';
-      if(mouth === 'vocal') voc++; else if(mouth === 'none') none++; else lip++;
+      if(mouth === 'vocal') voc++; else lip++;
       return { ...s, mouth, mouthAsked: true };
-    }) }), () => this.setState({ measureWarn: 'Identified: ' + voc + ' vocalizing · ' + none + ' no sync (no words) · ' + lip + ' synced to words. Locked or already-answered cards were left alone.' }));
+    }) }), () => this.setState({ measureWarn: 'Identified: ' + voc + ' vocalizing on screen · ' + lip + ' lip sync on screen. Locked or already-answered cards were left alone.' }));
   }
   onMouthAll = (e) => {
     const v = e.currentTarget.dataset.v; let n = 0;
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => (s.kind === 'Lyrical' && !s.undated && !s.locked) ? (n++, { ...s, mouth: v, mouthAsked: true }) : s) }),
-      () => this.setState({ measureWarn: n + ' lip sync card' + (n === 1 ? '' : 's') + ' set to ' + ({ lip: 'Synced to words', vocal: 'Vocalizing', none: 'No sync' })[v] + '.' }));
+      () => this.setState({ measureWarn: n + ' lip sync card' + (n === 1 ? '' : 's') + ' set to ' + ({ lip: 'Lip sync on screen', vocal: 'Vocalizing on screen', off: 'Lyrics heard, no lip sync on screen' })[v] + '.' }));
   }
   onMouthAnswer = (e) => {
     const id = e.currentTarget.dataset.id, v = e.currentTarget.dataset.v;
@@ -5726,7 +5783,7 @@ class Component extends DCLogic {
       } else {
         const p = this.state.project, br = this._homeBr ? this._homeBr(s, sanitizeMacro(p.macro || [])) : null;
         const prompt = 'You help write AI music-video shot prompts. There is no reference image, so propose a subject and a visual style for ONE shot from what is known.\n'
-          + 'Song: "' + (p.meta.song || 'Untitled') + '" by ' + (p.meta.artist || 'unknown artist') + '.\nShot type: ' + (s.kind === 'Lyrical' ? ({ lip: 'lip sync (the artist sings these lines on camera)', vocal: 'vocalizing (the artist makes these sounds on camera — ooh/ahh-style, no word-by-word lip sync)', none: 'no sync (the artist is on camera but not singing)' })[this._mouthOf(s)] : s.kind) + (s.title ? ' · title: ' + s.title : '') + (br ? ' · song section: ' + (br.label || br.type) : '') + '.\n'
+          + 'Song: "' + (p.meta.song || 'Untitled') + '" by ' + (p.meta.artist || 'unknown artist') + '.\nShot type: ' + (s.kind === 'Lyrical' ? ({ lip: 'lip sync (the artist sings these lines on camera)', vocal: 'vocalizing (the artist makes these sounds on camera — ooh/ahh-style, no word-by-word lip sync)', off: 'the lyrics are heard, but nobody on screen lip syncs them', none: 'no sync (the artist is on camera but not singing)' })[this._mouthOf(s)] : s.kind + (this._mouthOf(s) ? ' shot that lip syncs (the artist sings these lines on camera)' : '')) + (s.title ? ' · title: ' + s.title : '') + (br ? ' · song section: ' + (br.label || br.type) : '') + '.\n'
           + 'Lyrics in this shot: ' + ((s.lyrics || '').trim() || '(none — instrumental)') + '\nWhole-song lyrics (for context): ' + (p.meta.lyrics || '').slice(0, 2500) + '\n'
           + 'Reply with only JSON: {"subject":"who/what is on screen, with count and apparent gender of any people, and the setting","style":"aesthetic / visual theme: palette, lighting, era, texture"}. Keep each under 30 words.';
         const obj = this._parseJSON(await this._complete(prompt));
@@ -5756,7 +5813,7 @@ class Component extends DCLogic {
       const lim = img ? await (await this._sampleFn()).limits().catch(() => null) : null; if(!(lim && lim.images)) img = null;
       const prompt = 'You help write AI music-video shot prompts. Describe the SONG for this one shot. You cannot hear the audio: use the measurements, lyrics and context below' + (img ? ', and the attached reference image (the shot’s intended look)' : '') + '.\n'
         + 'Song: "' + (p.meta.song || 'Untitled') + '" by ' + (p.meta.artist || 'unknown artist') + '. Tempo: ' + (bpm || 'unknown') + ', time signature ' + ts + '.\n'
-        + 'This shot: ' + fmtClock(s.start) + '–' + fmtClock(s.end) + (br ? ' in the ' + (br.label || br.type) : '') + ' · ' + (s.kind === 'Lyrical' ? ({ lip: 'lip sync', vocal: 'vocalizing (no word-by-word lip sync)', none: 'no sync (not singing on camera)' })[this._mouthOf(s)] : s.kind) + (s.title ? ' · ' + s.title : '') + '.\n'
+        + 'This shot: ' + fmtClock(s.start) + '–' + fmtClock(s.end) + (br ? ' in the ' + (br.label || br.type) : '') + ' · ' + (s.kind === 'Lyrical' ? ({ lip: 'lip sync', vocal: 'vocalizing (no word-by-word lip sync)', off: 'lyrics heard, nobody on screen lip syncs them', none: 'no sync (not singing on camera)' })[this._mouthOf(s)] : s.kind + (this._mouthOf(s) ? ' (lip sync on screen)' : '')) + (s.title ? ' · ' + s.title : '') + '.\n'
         + (dens ? 'Measured energy for this shot: density ' + dens.rating + '/10 (' + (dens.band || '') + '), RMS ' + dens.rms + ', spectral centroid ' + dens.cent + ' Hz.\n' : '')
         + ((sq.genre || sq.mood) ? 'Whole-song read so far: ' + [sq.genre, sq.mood, sq.contextual_subject].filter(Boolean).join(' · ') + '.\n' : '')
         + 'Lyrics in this shot: ' + ((s.lyrics || '').trim() || '(instrumental)') + '\nWhole-song lyrics: ' + (p.meta.lyrics || '').slice(0, 2500) + '\n'
@@ -7569,11 +7626,11 @@ class Component extends DCLogic {
     if((this._lastPlusT && now - this._lastPlusT < 500) || !g) return;
     this._lastPlusT = now;
     this.logEvent('plus_insert_card');
-    const kv = this.state.kindView, id = this.spawnCard(g.a, g.b, kv === 'Lyrical' || kv === 'Special' || kv === 'Gap' ? kv : 'Undesignated', { pending: false });
+    const kv = this.state.kindView || ((this.state.wfStep || 1) === 4 ? 'Gap' : null), id = this.spawnCard(g.a, g.b, kv === 'Lyrical' || kv === 'Special' || kv === 'Gap' ? kv : 'Undesignated', { pending: false });
     if(!id) return;
     const lyr = this.lyricsForRange(g.a, g.b) || '';
     if(lyr) this.updateProject(p => ({ ...p, sections: p.sections.map(x => { if(x.id !== id || (x.lyrics || '').trim()) return x; const an = this._anchorsFromLyrics(lyr, x); return { ...x, lyrics: lyr, ...(an ? { w0: an.w0, w1: an.w1 } : {}) }; }) }));
-    setTimeout(() => this._jumpToCardId(id), 120);
+    setTimeout(() => { if(kv === 'Gap') this._sliceGapsToAsl([id]); this._jumpToCardId(id); }, 120);   // a gap added here is sized like the others
   }
   // dot on a card → jump back to the waveform: scroll it into view, centre on the
   // section and arm its span (marker at start, SPACE plays to the closing barrier)
@@ -7663,7 +7720,7 @@ class Component extends DCLogic {
     this.spawnCard(round3(start), round3(end), 'Undesignated', { pending: true });
   }
   // Fill Instrumental Gaps (Phase 3): capture every uncovered span as unlocked gap cards
-  onFillInstrumental = () => {
+  onFillInstrumental = (quiet) => {
     this.logEvent('fill_instrumental_gaps');
     const dur = this.state.project.duration;
     if(!dur){ alert('Load audio or set a song length first ("Plan without audio").'); return; }
@@ -7671,7 +7728,7 @@ class Component extends DCLogic {
     const gaps = []; let cursor = 0;
     for(const [a,b] of ivs){ if(a - cursor > 0.5) gaps.push([cursor, a]); cursor = Math.max(cursor, b); }
     if(dur - cursor > 0.5) gaps.push([cursor, dur]);
-    if(!gaps.length){ alert('No gaps found — your section cards already cover the whole track.'); return; }
+    if(!gaps.length){ if(quiet !== true) alert('No gaps found — your section cards already cover the whole track.'); return; }
     const meta = KIND_META['Gap'];
     // one solid card per gap, no matter how large — it can't LOCK until sliced
     // down near the average section size (guard lives in onToggleLock)
@@ -8178,7 +8235,13 @@ class Component extends DCLogic {
     this.updateProject(p => ({ ...p, lyricGroups: [] }), () => this._draw());
   }
   // ---------- playback speed: 20% per step, 5 steps each way ----------
-  _applyRate(){ if(this.audio) this.audio.playbackRate = this.state.playRate || 1; }
+  _applyRate(){
+    const rate = this.state.playRate || 1, w = this._ws;
+    if(this.audio) this.audio.playbackRate = rate;
+    if(!w || w.rate === rate) return;
+    if(w.el){ w.el.playbackRate = rate; w.rate = rate; return; }      // a card is playing: it changes speed on the spot
+    const at = this._wsTime(); this._stopWS(); try { this._startWS(w.id, at, w.end); } catch(err){ console.warn('speed change stopped the card', err); this._activeId = null; this.setState({ playing: false, activePlayId: null }); }
+  }
   _setRate(r){
     const cl = Math.max(0.32, Math.min(2.49, Math.round(r*1000)/1000));
     this.setState({ playRate: cl }, () => this._applyRate());
@@ -8671,23 +8734,11 @@ class Component extends DCLogic {
     return null;
   }
   _aslSeconds(){
-    const p = this.state.project, perf = (p.sections || []).filter(s => (s.kind === 'Lyrical' || s.kind === 'Special') && !s.undated);
-    const src = perf.filter(s => s.locked).length ? perf.filter(s => s.locked) : perf;
+    const p = this.state.project, src = (p.sections || []).filter(s => (s.kind === 'Lyrical' || s.kind === 'Special') && !s.undated);   // all of them, locked or not
     return src.length ? src.reduce((t, s) => t + (s.end - s.start), 0) / src.length : 0;
   }
-  _gapItems(){
-    return (this.state.project.sections || []).filter(s => !s.locked && !s.undated && !s.leadCard && (s.kind === 'Gap' || s.kind === 'Undesignated'))
-      .map(s => ({ key: s.id, id: s.id, start: s.start, end: s.end, label: s.title || 'Gap', lyrics: '' }));
-  }
-  _sendOptsFor(kind, it){
-    if(kind === 'gap'){
-      const S = this._t4(), fps = this._fps(), s = (this.state.project.sections || []).find(x => x.id === it.id) || {};
-      const cap = (S.caps[this._routeOf(s) || 'kling_i2v'] || 10);
-      return this._splitOptions(it.start, it.end, { asl: this._aslSeconds() || 3, beat: S.snapBeats, minLen: Math.max(1, S.minShotF / fps), maxLen: cap });
-    }
-    return this._splitOptions(it.start, it.end, { bars: true, ...(kind === 'micro' ? { words: it.words } : {}) });
-  }
-  _sendItemsOf(kind){ return kind === 'macro' ? this._macroSendItems() : kind === 'gap' ? this._gapItems() : this._microSendItems(); }
+  _sendOptsFor(kind, it){ return this._splitOptions(it.start, it.end, { bars: true, ...(kind === 'micro' ? { words: it.words } : {}) }); }
+  _sendItemsOf(kind){ return kind === 'macro' ? this._macroSendItems() : this._microSendItems(); }
   _microSendItems(){
     const p = this.state.project;
     // lip sync timing comes ONLY from the micro sections as they stand now
@@ -8702,13 +8753,12 @@ class Component extends DCLogic {
   }
   _openSendPick(kind){
     const items = this._sendItemsOf(kind);
-    if(!items.length){ this.setState({ measureWarn: '\u26a0 ' + (kind === 'macro' ? 'Set some macro sections first (Tab 2, step 2).' : kind === 'gap' ? 'No unlocked gap cards to slice — press Fill gaps first.' : 'Set your micro sections first (Tab 2, step 1).') }); return; }
+    if(!items.length){ this.setState({ measureWarn: '\u26a0 ' + (kind === 'macro' ? 'Set some macro sections first (Tab 2, step 2).' : 'Set your micro sections first (Tab 2, step 1).') }); return; }
     // rows already ticked in the section list come in ticked; otherwise everything is
     const c = this.state.checked || {};
-    const pre = kind === 'gap' ? [] : items.filter(it => it.id && c[it.id]);
+    const pre = items.filter(it => it.id && c[it.id]);
     const sel = {}; (pre.length ? pre : items).forEach(it => { sel[it.key] = true; });
-    const split = {}; if(kind === 'gap') items.forEach(it => { split[it.key] = 'M'; });
-    this.setState({ sendPick: { kind, sel, split, dest: this.state.project.mainTabId || ((this._tabs()[0]||{}).id) || '' } });
+    this.setState({ sendPick: { kind, sel, split: {}, dest: this.state.project.mainTabId || ((this._tabs()[0]||{}).id) || '' } });
   }
   onSendPickToggle = (e) => {
     const k = e.currentTarget.dataset.key, on = e.target.checked;
@@ -8728,15 +8778,13 @@ class Component extends DCLogic {
       return { sendPick: { ...sp, split } }; });
   }
   onSendPickDest = (e) => { const v = e.target.value; this.setState(st => st.sendPick ? { sendPick: { ...st.sendPick, dest: v } } : null); }
-  onSendPickBeat = () => { const cur = this._t4(); this._setT4({ snapBeats: !cur.snapBeats }); }
   onSendPickCancel = () => this.setState({ sendPick: null });
   onSendPickGo = () => {
     const sp = this.state.sendPick; if(!sp) return;
     const keys = Object.keys(sp.sel || {});
     if(!keys.length){ this.setState({ measureWarn: '\u26a0 Tick at least one section.' }); return; }
     this.setState({ sendPick: null });
-    if(sp.kind === 'gap') this._doSliceGaps(keys, sp.split || {});
-    else if(sp.kind === 'macro') this._doMacroToCards(keys, sp.split || {}, sp.dest);
+    if(sp.kind === 'macro') this._doMacroToCards(keys, sp.split || {}, sp.dest);
     else this._doCardsFromLyricSections(keys, sp.split || {}, sp.dest);
   }
   // spread a card's lyric lines across its pieces, in order
@@ -8780,30 +8828,6 @@ class Component extends DCLogic {
     if(dest.id !== this.state.project.mainTabId) setTimeout(() => { this.onPickTab({ currentTarget: { dataset: { id: dest.id } } }); setTimeout(go, 60); }, 40);
     else go();
   }
-  // each gap → the chosen size (large / medium / small), 'cuts on the beat' decided by the tick box
-  _doSliceGaps(keys, split){
-    const p = this.state.project, fps = this._fps(), want = new Set(keys), items = this._gapItems().filter(it => want.has(it.key));
-    const plan = {}; let made = 0, touched = 0, onB = 0, cutsN = 0;
-    const S = this._t4(), beatSec = p.bpm ? 60 / p.bpm : 0, off = p.beatOffset || 0;
-    items.forEach(it => { const o = this._pickSize(this._sendOptsFor('gap', it), split[it.key]); if(o) plan[it.id] = o; });
-    if(!Object.keys(plan).length){ this.setState({ measureWarn: 'Nothing sliced — no gap was long enough for the size chosen.' }); return; }
-    const out = [];
-    for(const s of p.sections){
-      const o = plan[s.id]; if(!o){ out.push(s); continue; }
-      const home = (() => { const hb = this._homeBr(s, sanitizeMacro(p.macro || [])); return { br: hb ? hb.id : null, start: s.start, end: s.end }; })();
-      touched++;
-      for(let i = 0; i < o.n; i++){
-        const a = o.cuts[i], b = o.cuts[i + 1];
-        if(i > 0){ cutsN++; if(beatSec){ const r = (a - off) / beatSec; if(Math.abs(r - Math.round(r)) * beatSec < 0.02) onB++; } }
-        out.push({ ...s, id: i === 0 ? s.id : uid(), start: round3(a), end: round3(b), startFrame: Math.round(a * fps), endFrame: Math.round(b * fps), durationFrames: Math.round(b * fps) - Math.round(a * fps),
-          lyrics: '', w0: null, w1: null, locked: false, pending: false, timeSet: true, sliceHome: home });
-        made++;
-      }
-    }
-    this.logEvent('t4_slice_gaps');
-    this.updateProject(pr => ({ ...pr, sections: out.sort((x, y) => x.start - y.start) }), () => { this._draw();
-      this.setState({ measureWarn: touched + ' gap' + (touched === 1 ? '' : 's') + ' sliced into ' + made + ' cards' + (S.snapBeats && cutsN ? ' · ' + onB + ' of ' + cutsN + ' cuts on the beat' : '') + '.' }); });
-  }
   onCardsFromLyricSections = () => this._openSendPick('micro');
   // ---------- Auto create Lip Sync Shots ----------
   // Every lyric line becomes lip sync shot(s). The box is a STARTING shot length (ASL);
@@ -8815,11 +8839,12 @@ class Component extends DCLogic {
     const p = this.state.project;
     const raw = String(this.state.lsAsl || '').trim();
     let asl = raw ? parseDur(raw) : 3;
+    if(asl >= 60) asl /= 60;   // the box fills minutes first, so a typed 3 completes to 03:00:000. No shot is minutes long: it means seconds
     if(!(asl >= 0.5)){ this.setState({ measureWarn: '⚠ Could not read “' + raw + '” as a shot length — try 00:03:000, 3 or 3s.' }); return; }
     const gs = this._lyricGroups().filter(g => g.blockIdx != null && g.end - g.start > 0.05);
     if(!gs.length){ this.setState({ measureWarn: '⚠ Set your micro sections first (Tab 2) — lip sync timing comes from them.' }); return; }
     const locked = p.sections.filter(s => s.locked && !s.undated);
-    const made = []; let skipped = 0;
+    let made = [], skipped = 0;
     for(const g of gs){
       const A = g.start, B = g.end, dur = B - A;
       const ws = this._microWords(g);
@@ -8836,9 +8861,10 @@ class Component extends DCLogic {
           lane: 'top', locked: false, pending: false, timeSet: true, fromLyrics: true, microId: g.id });
       }
     }
-    { const padded = this._onsetPad(made); made.length = 0; made.push(...padded); }
     if(!made.length){ this.setState({ measureWarn: skipped ? '⚠ Every micro section sits under a locked card — unlock to auto create.' : '⚠ No sung micro sections to make cards from.' }); return; }
+    made = this._onsetPad(made);   // without word timing this is the same array back: never empty it first
     this.logEvent('auto_lip_sync');
+    if(this.state.kindView && this.state.kindView !== 'Lyrical') this.setState({ kindView: null });   // the new cards would be filtered out of view
     this.updateProject(pr => {
       let secs = pr.sections;
       for(const c of made) secs = this._carveOverlap(secs, c);
@@ -10612,8 +10638,8 @@ class Component extends DCLogic {
     return (({
       1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._srvOn() && this._localPrep() ? 'Press ✦ Prep. Your server times the words and opens Lyric Transcription when it finishes. You can close the tab and come back.' : this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Lyric Transcription opens when it finishes.' : 'Optional: Auto prep finds word timing on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections: auto from word timing, or MANUAL CREATE and draw each one.', 2: 'Play each micro section, check it fits its lyrics, lock it, then send to shot cards.', 3: 'Macro sections are made for you. Edit or draw them by hand if needed.', 4: 'Check the macro edges, lock them, then send to shot cards.' },
-      3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set each lip sync card: synced to words, vocalizing, or no sync.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
-      4: { 1: 'Fill gaps, then slice to ASL.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
+      3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set what the vocals do on screen in each lip sync card.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
+      4: { 1: 'Fill the gaps. They come in at your average shot length.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
     })[tab] || {})[c] || KEYS;
   }
   // Lyric sheet ↔ word timing, matched by text (matchLyricWords). Tokens carry their block and
@@ -11833,7 +11859,7 @@ Return ONLY a JSON array like:
       y += 11; ctx.fillStyle = '#ccc'; ctx.fillRect(M, y, W - 2 * M, 0.75); y += 4;
     };
     head();
-    const typeCol = { Vocalizing: '#2BC98C', 'No sync': '#9C90A6', 'Lip sync': '#4B6BFF', Special: '#FFB020', Gap: '#9C90A6', Blank: '#E8C9D4' };
+    const typeCol = { 'Lip sync': '#4B6BFF', Special: '#FFB020', Gap: '#9C90A6', Blank: '#E8C9D4' };
     (v.printGroups || []).forEach(g => {
       need(40);
       const mc = ((this.state.project.macro || []).find(m => (m.label || m.type) === g.label) || {}).color || '#999';
@@ -11845,8 +11871,8 @@ Return ONLY a JSON array like:
       (g.rows || []).forEach(r => {
         font(9, 700); const tl = wrap(r.title + (r.hasCuts ? '   [' + r.cuts + ']' : ''), textW);
         font(8.5, 400); const ll = r.hasLyrics ? wrap('“' + r.lyrics + '”', textW) : [];
-        const nl = r.hasNotes ? wrap(r.notes, textW) : [];
-        const h = tl.length * 12 + ll.length * 11 + nl.length * 11 + 8;
+        const nl = r.hasNotes ? wrap(r.notes, textW) : [], vl = r.hasVocals ? wrap('Vocals: ' + r.vocals, textW) : [];
+        const h = tl.length * 12 + vl.length * 11 + ll.length * 11 + nl.length * 11 + 8;
         if(y + h > H - 44){ newPage(); head(); }
         font(9, 700); ctx.fillStyle = '#111'; ctx.fillText(r.num, cols[0], y);
         font(9, 400); ctx.fillText(r.inOut, cols[1], y); ctx.fillText(r.dur, cols[2], y);
@@ -11854,7 +11880,8 @@ Return ONLY a JSON array like:
         ctx.fillStyle = '#111'; ctx.fillText(r.type, cols[3] + 9, y);
         let yy = y;
         font(9, 700); tl.forEach(t => { ctx.fillText(t, cols[4], yy); yy += 12; });
-        font(8.5, 400); ctx.fillStyle = '#444'; ll.forEach(t => { ctx.fillText(t, cols[4], yy); yy += 11; });
+        font(8.5, 400); ctx.fillStyle = '#3A55C9'; vl.forEach(t => { ctx.fillText(t, cols[4], yy); yy += 11; });
+        ctx.fillStyle = '#444'; ll.forEach(t => { ctx.fillText(t, cols[4], yy); yy += 11; });
         ctx.fillStyle = '#777'; nl.forEach(t => { ctx.fillText(t, cols[4], yy); yy += 11; });
         y = Math.max(yy, y + 12) + 4;
         ctx.fillStyle = '#eee'; ctx.fillRect(M, y - 2, W - 2 * M, 0.5);
@@ -12547,7 +12574,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const _pType = (k) => ({ Lyrical: ['Lip sync', '#4B6BFF'], Special: ['Special', '#FFB020'], Gap: ['Gap', '#9C90A6'], 'Instrumental Gap': ['Gap', '#9C90A6'], Undesignated: ['Blank', '#FFF4F7'] })[k] || [k || '—', '#999'];
     const _pDot = (c) => 'flex:none;width:9px;height:9px;border-radius:2px;background:' + c + ';';
     const _pBars = (a2, b2) => { const bs = this._barSeconds(); if(!bs) return ''; const n = Math.round((b2 - a2) / bs * 4) / 4; return n + (n === 1 ? ' bar' : ' bars'); };
-    const _pRow = (s2, i) => { let [t, c] = _pType(s2.kind); const _mo = this._mouthOf(s2); if(_mo === 'vocal'){ t = 'Vocalizing'; c = '#2BC98C'; } else if(_mo === 'none'){ t = 'No sync'; c = '#9C90A6'; } else if(this._subOf(s2) === 'vocal_still'){ t = 'Special · vocalizing, mouth still'; } else if(this._subOf(s2) === 'broll_vocal'){ t = 'B-roll · vocalizing'; } else if(this._subOf(s2) === 'broll'){ t = 'B-roll'; } return {
+    const _pRow = (s2, i) => { let [t, c] = _pType(s2.kind); const voc = this._vocalsOf(s2); return {
+      hasVocals: !!voc, vocals: voc,
       num: String(i+1).padStart(2,'0'), inOut: fmtClock(s2.start) + ' → ' + fmtClock(s2.end), dur: fmtDur(s2.end - s2.start),
       type: t, dotStyle: _pDot(c), title: s2.title || (s2.kind === 'Undesignated' ? 'Untitled shot' : t + ' shot'),
       hasLyrics: !!(s2.lyrics||'').trim(), lyrics: (s2.lyrics||'').trim(),
@@ -12742,23 +12770,18 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         if(!sp) return { sendPickOpen: false, sendPickRows: [] };
         const kind = sp.kind, items = this._sendItemsOf(kind);
         const n = items.filter(it => sp.sel[it.key]).length;
-        const cols = SECTION_PALETTE, isGap = kind === 'gap', S = this._t4();
+        const cols = SECTION_PALETTE;
         const tabs = this._tabs(), main = this.state.project.mainTabId;
-        const verb = isGap ? 'Slice' : 'Send';
-        return { sendPickOpen: true, sendPickIsGap: isGap, sendPickIsCopy: !isGap,
-          sendPickTitle: isGap ? 'Slice gaps into shots' : (kind === 'macro' ? 'Copy macro sections to shot cards' : 'Copy micro sections to shot cards'),
-          sendPickNote: isGap
-            ? 'Pick a size for each gap. Large / Medium / Small are built around your average shot length' + (S.snapBeats ? ', with every cut on the beat where the length allows.' : '. Tick “Cuts on the beat” to land them on the beat.') + ' “As is” leaves a gap alone.'
-            : (kind === 'macro'
+        return { sendPickOpen: true,
+          sendPickTitle: kind === 'macro' ? 'Copy macro sections to shot cards' : 'Copy micro sections to shot cards',
+          sendPickNote: (kind === 'macro'
               ? 'Tick the macro sections to copy, choose which shot list they go to, and optionally divide each into shorter shots. Each piece keeps its section’s name and color.'
               : 'Tick the micro sections to copy, choose which shot list they go to, and optionally divide each into shorter shots. Cards already in that list adapt around them.'),
           sendPickCount: n + ' of ' + items.length + ' selected',
-          sendPickGoLabel: n ? (verb + ' ' + n + (isGap ? ' gap' + (n === 1 ? '' : 's') + ' →' : ' to shot cards →')) : 'Nothing selected',
+          sendPickGoLabel: n ? ('Send ' + n + ' to shot cards →') : 'Nothing selected',
           sendPickGoStyle: `cursor:${n ? 'pointer' : 'not-allowed'};background:${n ? 'var(--accent,#FF4FA3)' : '#211A28'};color:${n ? '#130F17' : '#AA9DB0'};border:1px solid ${n ? 'var(--accent,#FF4FA3)' : '#3D314A'};border-radius:8px;padding:9px 16px;font-size:13px;font-weight:700;`,
           sendPickDest: sp.dest || main || '',
           sendPickDests: [...tabs.map((t, i) => ({ v: t.id, label: (t.name || ('Tab ' + t.letter)) + ' · ' + this._cardsOfTab(t).length + ' card' + (this._cardsOfTab(t).length === 1 ? '' : 's') + (t.id === main ? ' · current' : '') })), { v: 'new', label: '＋ New shot list' }],
-          sendPickBeatLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat',
-          sendPickBeatStyle: `cursor:pointer;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;background:${S.snapBeats ? 'rgba(61,255,176,.21)' : '#211A28'};border:1px solid ${S.snapBeats ? '#3DFFB0' : '#3D314A'};color:${S.snapBeats ? '#8FFFD4' : '#D3C6D8'};`,
           sendPickRows: items.map((it, i) => {
             const opts = this._sendOptsFor(kind, it), cur = sp.split[it.key] || '';
             const chosen = this._pickSize(opts, cur);
@@ -12766,13 +12789,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               times: fmtClock(it.start) + ' → ' + fmtClock(it.end) + '  ·  ' + fmtDur(it.end - it.start),
               lyric: (it.lyrics || '').replace(/\s+/g, ' ').trim().slice(0, 90),
               splitVal: chosen ? chosen.k : '',
-              splitOpts: [{ v: '', label: isGap ? 'As is — leave this gap' : '1 card — as is' }, ...opts.map(o => ({ v: o.k, label: o.label }))],
+              splitOpts: [{ v: '', label: '1 card — as is' }, ...opts.map(o => ({ v: o.k, label: o.label }))],
               hasSplit: opts.length > 0,
               dotStyle: `width:9px;height:9px;border-radius:50%;flex:none;background:${it.color || cols[i % cols.length]};`,
               rowStyle: `display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;background:${sp.sel[it.key] ? 'rgba(255,244,247,.06)' : 'transparent'};border:1px solid ${sp.sel[it.key] ? '#40344A' : 'transparent'};` };
           }) };
       })(),
-      onSendPickSplit: this.onSendPickSplit, onSendPickSize: this.onSendPickSize, onSendPickDest: this.onSendPickDest, onSendPickBeat: this.onSendPickBeat,
+      onSendPickSplit: this.onSendPickSplit, onSendPickSize: this.onSendPickSize, onSendPickDest: this.onSendPickDest,
       onSendPickToggle: this.onSendPickToggle, onSendOneToCards: this.onSendOneToCards, onAutoLipSync: this.onAutoLipSync, onAlignMacrosToLyrics: this.onAlignMacrosToLyrics, onPickMacroColor: this.onPickMacroColor, onCloseMacroColor: this.onCloseMacroColor, onJumpToMacroWave: this.onJumpToMacroWave, onAlignSectionsToLyrics: this.onAlignSectionsToLyrics, onCardsFromMarkers: this.onCardsFromMarkers, onOpenBulkDl: this.onOpenBulkDl, onBulkDlGo: this.onBulkDlGo, onBulkDlCancel: this.onBulkDlCancel, bulkDlOn: !!this.state.bulkDl, bulkDlMsg: this.state.bulkDl ? ('Download ' + this.state.bulkDl.ids.length + (this.state.bulkDl.checked ? ' checked' : '') + ' shot card' + (this.state.bulkDl.ids.length === 1 ? '' : 's') + ' as:') : '', dlgOn: !!this.state.dlg, dlgMsg: (this.state.dlg||{}).msg || '', dlgIsPrompt: (this.state.dlg||{}).kind === 'prompt', dlgHasCancel: !!this.state.dlg && this.state.dlg.kind !== 'alert', dlgValue: (this.state.dlg||{}).value || '', dlgOkLabel: (this.state.dlg||{}).kind === 'alert' ? 'OK' : ((this.state.dlg||{}).kind === 'prompt' ? 'Save' : 'Yes'), onDlgOk: this.onDlgOk, onDlgCancel: this.onDlgCancel, onDlgText: this.onDlgText, onDlgKey: this.onDlgKey, onLoadAlignment: this.onLoadAlignment, alignLabel: this._alignment ? ('\u23f1 Word timing \u00b7 ' + this._alignment.words.length + ' words') : '\u23f1 Load word timing', onLockKind: this.onLockKind, onCopySelectedCards: this.onCopySelectedCards, onGroupCheck: this.onGroupCheck, onStartOver: this.onStartOver, startOverOn: !!this._startOverKind(), startOverTitle: (() => { const k = this._startOverKind(); return k ? (k.list ? 'Wipe ' + k.name + 's and start fresh' : 'Wipe ' + k.name + ' shot cards and start fresh') : ''; })(), onLsAslDraft: this.onLsAslDraft, lsAsl: this.state.lsAsl || '', onSendPickAll: this.onSendPickAll, onSendPickCancel: this.onSendPickCancel, onSendPickGo: this.onSendPickGo,
       // ---------- Tab 4 panels ----------
       ...(() => {
@@ -12784,7 +12807,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
           t4HandleLabel: 'Handles: ' + (S.handleSec ? S.handleSec + 's' : 'off'), t4HandleStyle: chip(!!S.handleSec), onT4Handle: this.onT4Handle,
           t4LeadLabel: (S.leadIn ? '✓ ' : '') + 'Lip-sync lead-in 1 beat', t4LeadStyle: chip(S.leadIn),
-          onT4Fill: this.onT4Fill, onSendOneToCards: this.onSendOneToCards, onT4Profile: this.onT4Profile, onT4Toggle: this.onT4Toggle, onT4Slice: this.onT4Slice, onT4CheckJL: this.onT4CheckJL,
+          onT4Fill: this.onT4Fill, onSendOneToCards: this.onSendOneToCards, onT4Profile: this.onT4Profile, onT4Toggle: this.onT4Toggle, onT4CheckJL: this.onT4CheckJL,
           onT4JLFrames: this.onT4JLFrames, onT4JLClear: this.onT4JLClear, onT4Pattern: this.onT4Pattern, onT4LipRoute: this.onT4LipRoute, onT4Cap: this.onT4Cap,
           onT4Route: this.onT4Route, onT4Jump: this.onT4Jump, onT4Export: this.onT4Export, onT4Copy: this.onT4Copy };
         if(cur === 2){
@@ -13069,7 +13092,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             ['setup','1 · Setup & Conform','Audio, lyrics + auto-transcribe, Beat 1, beat markers'],
             ['design','2 · Micro & Macro Designation','Lyrical boundaries and Beat-1 locked macro-sections'],
             ['cards','3 · Shot Cards','Carve Lyrical and Special shot cards'],
-            ['gaps','4 · Gaps & ASL Slicing','Fill what is left and slice it to the average shot length'],
+            ['gaps','4 · Gaps & ASL Slicing','Fill what is left with shots of your average length'],
           ].map(([id,label,title]) => { const on = st === id; return { id, label, title,
             style: `flex:none;cursor:pointer;background:${on?'var(--bg)':'transparent'};border:1px solid ${on?'var(--line)':'transparent'};border-bottom:1px solid ${on?'var(--bg)':'var(--line)'};margin-bottom:-1px;border-radius:7px 7px 0 0;padding:7px 13px;font-size:12px;font-weight:600;white-space:nowrap;text-align:center;color:${on?'var(--txt)':'var(--dim)'};box-shadow:${on?'inset 0 2px 0 '+acc:'none'};` }; }),
           onSubTab: this.onSubTab, onToggleTabMode: this.onToggleTabMode,
@@ -13305,11 +13328,11 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             } else if(tab === 3){
               const sec = p.sections || [];
               const nV = sec.filter(x => x.kind === 'Lyrical').length, nS = sec.filter(x => x.kind === 'Special').length, nFL = sec.filter(x => x.fromLyrics).length;
-              const nVoc = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'vocal').length, nNo = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'none').length;
+              const nVoc = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'vocal').length, nNo = sec.filter(x => x.kind === 'Lyrical' && x.mouth === 'off').length;
               defsT = [
                 { n: 3, label: '#1 Special Shots', stat: nS ? nS + ' special' : 'Your own picks', title: 'Span the special shots on the waveform — these are yours to decide', mark: '1', c: '#FFB020', dn: nS > 0 },
                 { n: 1, label: '#2 Lip Sync Shots', stat: nV ? nV + ' lip sync' : 'Manual · lyrics · auto', title: 'Make the lip sync shots — by hand on the waveform, from the lyric sheet, or automatically from the vocals', mark: '2', c: '#6E8BFF', dn: nV > 0 },
-                { n: 2, label: '#3 Mouth: sync / vocalize', stat: nV ? (nVoc + ' vocalizing · ' + nNo + ' no sync') : 'No lip sync cards', title: 'Choose per card: synced to words, vocalizing (ooh / ahh), or no sync — one click can identify them for you', mark: '3', c: '#3DFFB0', dn: nV > 0 && sec.filter(x => x.kind === 'Lyrical').every(x => x.mouthAsked) },
+                { n: 2, label: '#3 Vocals on screen', stat: nV ? (nVoc + ' vocalizing · ' + nNo + ' no lip sync') : 'No lip sync cards', title: 'Choose what the vocals do on screen in each card: lip sync, vocalizing (ooh / ahh), or lyrics heard with no lip sync. One click can find the vocalizing ones for you', mark: '3', c: '#3DFFB0', dn: nV > 0 && sec.filter(x => x.kind === 'Lyrical').every(x => x.mouthAsked) },
                 { label: 'On the beat + size', stat: sec.length ? (sec.filter(x => x.locked).length + '/' + sec.length + ' locked') : 'No cards yet', title: 'Put lip sync and special cards on the beat, then lock them. Cards longer than their model’s max shot slice themselves on the beat', mark: '4', c: '#1FE39A', dn: sec.length > 0 && sec.every(x => x.locked) },
               ];
             } else if(tab === 4){
@@ -13323,7 +13346,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               const gapsC = sec.filter(x => x.kind === 'Gap' || x.kind === 'Undesignated');
               const gapsL = gapsC.filter(x => x.locked).length;
               defsT = [
-                { label: '#3 Gap Shots by ASL', stat: uncovered ? 'Uncovered time left' : (capErr ? capErr + ' over the cap' : (gapsC.length ? gapsC.length + ' gap slice' + (gapsC.length === 1 ? '' : 's') : 'No gaps')), title: 'Fill every empty stretch with a gap placeholder, then slice the gaps into shots using the density reading', mark: '1', c: '#FFC24D', dn: sec.length > 0 && !uncovered && !capErr },
+                { label: '#3 Gap Shots by ASL', stat: uncovered ? 'Uncovered time left' : (capErr ? capErr + ' over the cap' : (gapsC.length ? gapsC.length + ' gap slice' + (gapsC.length === 1 ? '' : 's') : 'No gaps')), title: 'Fill every empty stretch with a gap placeholder, sized to the average length of your lip sync and special shots', mark: '1', c: '#FFC24D', dn: sec.length > 0 && !uncovered && !capErr },
                 { label: 'J/L cuts & rhythm', stat: nJL + ' J/L · ' + nPat + ' pattern' + (nPat === 1 ? '' : 's'), title: 'Confirm J/L cuts and their frames, and pick an editing pattern for each section', mark: '2', c: '#B77DFF', dn: nJL > 0 || nPat > 0 },
                 { label: 'Check gap slices & lock', stat: gapsC.length ? gapsL + '/' + gapsC.length + ' locked' : 'Nothing to check yet', title: 'Audition each gap slice, then lock them', mark: '3', c: '#1FE39A', dn: gapsC.length > 0 && gapsL === gapsC.length },
                 { label: SHOW_PHASES ? 'Route & export' : 'Check & export', stat: pf.errors.length ? pf.errors.length + ' error' + (pf.errors.length === 1 ? '' : 's') : (pf.warnings.length ? 'Ready · ' + pf.warnings.length + ' warning' + (pf.warnings.length === 1 ? '' : 's') : 'Ready'), title: SHOW_PHASES ? 'Give every card its render route, check it, and export the shot list for the pipeline' : 'Check the shot list, then export it as a PDF', mark: '4', c: '#3DFFB0', dn: sec.length > 0 && !pf.errors.length },

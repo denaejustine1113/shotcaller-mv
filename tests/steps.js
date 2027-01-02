@@ -40,11 +40,7 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   // gaps
   await pg.evaluate(() => __inst.setState({ wfStep: 4, subStepT: { 2: 1, 3: 1, 4: 1 }, activePane: 'cards' })); await pg.waitForTimeout(300);
   await pg.evaluate(() => { const s = __inst.state.project.sections; const last = s[s.length-1]; __inst.updateProject(p => ({ ...p, sections: [...p.sections, { id: 'gap1', kind: 'Gap', title: 'Gap', start: 90, end: 106, color: '#9C90A6', lyrics: '', moodNotes: '', lane: 'bottom', locked: false, pending: false, timeSet: true }] })); });
-  await pg.getByRole('button', { name: /Slice gaps/ }).click().catch(async () => { await pg.evaluate(() => __inst.onT4Slice()); }); await pg.waitForTimeout(500);
-  console.log('gap popup', await pg.locator('text=Slice gaps into shots').count(), await pg.evaluate(() => __inst._sendOptsFor('gap', __inst._gapItems()[0]).map(o => o.label).join(' / ')));
-  await pg.screenshot({ path: '/tmp/sc-pop2.png' });
-  await pg.getByRole('button', { name: /Cuts on the beat/ }).last().click(); await pg.waitForTimeout(300);
-  console.log('beat toggled', await pg.evaluate(() => __inst._t4().snapBeats), await pg.evaluate(() => __inst._sendOptsFor('gap', __inst._gapItems()[0]).map(o => o.label).join(' / ')));
-  await pg.getByRole('button', { name: /^Slice \d+ gap/ }).click(); await pg.waitForTimeout(600);
+  console.log('slice button (expect 0)', await pg.getByRole('button', { name: /Slice gaps/ }).count());
+  await pg.getByRole('button', { name: /Fill gaps/ }).click(); await pg.waitForTimeout(800);
   console.log('gap result', await pg.evaluate(() => __inst.state.project.sections.filter(s => s.start >= 90 && s.start < 106).map(s => s.start + '-' + s.end).join(' ')), await pg.evaluate(() => __inst.state.measureWarn));
   console.log('errors', errs); await b.close(); })();
