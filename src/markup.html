@@ -378,7 +378,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
     <sc-if value="{{ isShots }}" hint-placeholder-val="{{ false }}">
     <section style="padding:22px 22px 80px;">
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
-        <h2 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em;">Phase 2 · Shots <span style="color:var(--dim);font-weight:500;font-size:15px;">· {{ p2Count }} sections · {{ statRuntime }} total</span></h2>
+        <h2 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em;">Phase 2 · Shots <span style="color:var(--dim);font-weight:500;font-size:15px;">· {{ p2Count }} shots · {{ p2Total }} total</span></h2>
 
       </div>
 
@@ -854,6 +854,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
             <sc-if value="{{ t4s2 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onT4CheckJL }}" title="Suggests J and L cuts where a phrase or a pause carries over the cut and no lip syncing mouth is on screen during the overlap" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
               <button data-k="preRoll" sc-camel-on-click="{{ onT4Toggle }}" title="The audio of every shot that lip syncs on screen starts 1 second before the shot, in the mp3 / wav downloads and the exported shot list. The shot's own start and stop stay the same." style="{{ t4PreStyle }}">{{ t4PreLabel }}</button>
+              <sc-if value="{{ t4HandleOn }}" hint-placeholder-val="{{ false }}"><button sc-camel-on-click="{{ onT4Handle }}" title="Spare seconds before and after every card, in the mp3 / wav downloads and the exported shot list, so the clip you generate has room to trim. Phase 3 adds a clip already trimmed to the shot. Click to change: off, 0.5, 1, 1.5, 2 s. At the start of a lip sync shot the longer of this and the 1 second is used." style="{{ t4HandleStyle }}">{{ t4HandleLabel }}</button></sc-if>
             </sc-if>
             <sc-if value="{{ t4s3 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onT4LockGaps }}" title="Lock every gap slice once you have checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">🔒 Lock all gap slices</button>
@@ -1458,8 +1459,8 @@ Hook line here
                       <input data-tmask="1" data-id="{{ s.id }}" sc-camel-on-change="{{ onDurDraft }}" sc-camel-on-blur="{{ onCardDurCommit }}" sc-camel-on-key-down="{{ onRowTimeKey }}" value="{{ s.durVal }}" title="Length — type or paste one (00:03:250, 3.25, 3s 250ms). The card keeps its start and grows or shrinks from its end." style="width:86px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 6px;outline:none;font-family:'JetBrains Mono';">
                       <button data-t="{{ s.durSec }}" data-k="{{ s.id }}d" sc-camel-on-click="{{ onCopyTime }}" title="Copy length" style="{{ s.copyDurStyle }}">⧉</button>
                       <span title="{{ s.framesTitle }}" style="flex:none;white-space:nowrap;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim);cursor:help;">{{ s.framesLabel }}</span>
-                      <label title="J cut at the end of this shot: the next shot's sound starts before its picture. Set the frames on Tab 4, step 2" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.jCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardJ }}" style="width:12px;height:12px;">J cut</label>
-                      <label title="L cut at the start of this shot: the shot before is still heard over this picture. Set the frames on Tab 4, step 2" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.lCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardL }}" style="width:12px;height:12px;">L cut</label>
+                      <label title="J cut at the end of this shot: the next shot's sound starts before its picture. Set the frames on Tab 4, step 3" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.jCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardJ }}" style="width:12px;height:12px;">J cut</label>
+                      <label title="L cut at the start of this shot: the shot before is still heard over this picture. Set the frames on Tab 4, step 3" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.lCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardL }}" style="width:12px;height:12px;">L cut</label>
                       <button data-id="{{ s.id }}" sc-camel-on-click="{{ onMergeSection }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;">⤵ Merge next</button>
                   </div>
 
@@ -2297,7 +2298,7 @@ Hook line here
             <div style="flex:none;width:28px;height:28px;border-radius:8px;background:#9C90A6;color:#130F17;font-weight:800;display:grid;place-items:center;font-size:13px;">4</div>
             <div>
               <div style="font-weight:700;font-size:14px;color:var(--txt);margin-bottom:4px;">Gaps &amp; ASL slicing</div>
-              <div style="font-size:13px;color:var(--soft);line-height:1.6;"><div>a. Fill gaps: they come in at your average shot length.</div><div>b. Set the J/L cuts, the 1 second audio lead-in and a pattern per section.</div><div>c. Lock everything, then export the shot list as a PDF.</div></div>
+              <div style="font-size:13px;color:var(--soft);line-height:1.6;"><div>a. Fill gaps: they come in at your average shot length.</div><div>b. Play each gap slice and lock it.</div><div>c. Set the J/L cuts, the 1 second audio lead-in and a pattern per section.</div><div>d. Export the shot list as a PDF.</div></div>
             </div>
           </div>
         </div>

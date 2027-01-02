@@ -1,0 +1,52 @@
+// Handles (Denae, 2027-01-02): spare seconds both sides of every card, only with the video phases on.
+// The download, the exported shot list and Phase 3's ready-trimmed clip must agree on the lengths.
+const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
+const path = require('path');
+(async () => { const b = await chromium.launch(); let fails = 0; const errs = [];
+  const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ' → ' + JSON.stringify(got))); if(!ok) fails++; };
+  const c = (id, kind, start, end, x) => ({ id, kind, title: '', start, end, lyrics: kind === 'Lyrical' ? 'la la' : '', color: '#4B6BFF', lane: 'top', timeSet: true, ...x });
+  const sections = [c('z', 'Gap', 0.5, 4), c('a', 'Gap', 4, 8, { jCut: true, jFrames: 12 }), c('b', 'Lyrical', 8, 12), c('d', 'Gap', 12, 15, { lCut: true, lFrames: 6 })];
+  const open = async (q) => { const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 } }); const pg = await ctx.newPage(); pg.on('pageerror', e => errs.push(String(e)));
+    await pg.addInitScript(p => localStorage.setItem('mvp_project_v2', JSON.stringify(p)), { ...proj, sections, cardTabs: undefined });
+    await pg.goto('file://' + path.resolve(__dirname, '../dist/index.html') + q); await pg.waitForTimeout(2500);
+    await pg.evaluate(() => { for(const el of document.querySelectorAll('*')){ const k = Object.keys(el).find(k => k.startsWith('__reactFiber$')); if(!k) continue; let f = el[k]; while(f){ const sn = f.stateNode; if(sn && sn.logic && sn.logic.onSliceSection){ window.__inst = sn.logic; return; } f = f.return; } } });
+    await pg.evaluate(() => { __inst.onWfStep({ currentTarget: { dataset: { step: '4' } } }); __inst.onSubStep({ currentTarget: { dataset: { sub: '2' } } }); }); await pg.waitForTimeout(400); return pg; };
+  const H = (pg) => pg.evaluate(() => { const f = __inst._fps(), h = __inst._handles(); return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, [v.headFrames / f, v.tailFrames / f]])); });
+
+  let pg = await open(''); const pub = await H(pg);
+  check('public site: no Handles button, only the 1 second and J/L', await pg.locator('button:has-text("Handles:")').count() === 0 && JSON.stringify(pub) === JSON.stringify({ z: [0, 0], a: [0, 0], b: [1.5, .25], d: [0, 0] }), pub);
+
+  pg = await open('?phases=1'); const btn = pg.locator('button:has-text("Handles:")'); let h = await H(pg);
+  check('phases on: 1 s both sides of every card, J/L added, not stacked with the 1 second, less at the song start', await btn.innerText() === 'Handles: 1s' && JSON.stringify(h) === JSON.stringify({ z: [.5, 1], a: [1, 1], b: [1.5, 1.25], d: [1, 1] }), h);
+  check('J/L cuts and Handles are the last step before export', /GAP SHOTS BY ASL.*CHECK GAP SLICES & LOCK.*J\/L CUTS, HANDLES & PATTERNS.*ROUTE & EXPORT/is.test((await pg.locator('button[data-sub]:visible').allInnerTexts()).join(' ')), await pg.locator('button[data-sub]:visible').allInnerTexts());
+  await btn.click(); await btn.click(); h = await H(pg); check('2 s: longer than the 1 second, so it wins', h.b[0] === 2.5 && h.a[1] === 2, h);
+  await btn.click(); h = await H(pg); check('off: back to the 1 second and J/L', JSON.stringify(h) === JSON.stringify(pub), h);
+  await btn.click(); await btn.click();
+  const r = await pg.evaluate(async () => { const sr = 8000, buf = { sampleRate: sr, length: sr * 120, numberOfChannels: 1, getChannelData: () => new Float32Array(sr * 120) }, wav = {};
+    const o = __inst._cardAudio; __inst._decodedAudio = async () => buf; __inst._saveFile = async () => 'saved';
+    __inst._cardAudio = async function(s, ...a){ const r = await o.call(this, s, ...a); wav[s.id] = (r.data.length - 44) / 2 / sr; return r; };
+    await __inst._downloadCards(__inst.state.project.sections, 'wav'); await new Promise(r => setTimeout(r, 200));
+    const list = Object.fromEntries(__inst._t4Payload().cards.map(c => [c.card_id, [c.duration_sec + (c.handle_in_frames + c.handle_out_frames) / __inst._fps()]])), gen = {}, seg = {};
+    __inst.updateProject(p => ({ ...p, sections: p.sections.map(s => ({ ...s, clipFile: 'x.mp4', p3segs: [] })) })); await new Promise(r => setTimeout(r, 200));
+    for(const s of __inst.state.project.sections){ gen[s.id] = s.end - s.start + s.genHead + s.genTail; __inst._clipDur = { ...(__inst._clipDur || {}), [s.id]: wav[s.id] }; __inst._p3ensureFull(s.id); await new Promise(r => setTimeout(r, 50));
+      const g = __inst._p3segsOf(s.id), t = g.find(x => x.handleTrim); seg[s.id] = t && [t.start - s.genHead, t.end - t.start - (s.end - s.start), g[0].full && g[0].off]; }
+    return { wav, list, gen, seg }; });
+  check('download, shot list and remembered length agree on every card', ['z', 'a', 'b', 'd'].every(k => Math.abs(r.wav[k] - r.list[k][0]) < .005 && Math.abs(r.wav[k] - r.gen[k]) < .005), r);
+  check('Phase 3 adds a clip trimmed to exactly the shot, full clip kept', ['z', 'a', 'b', 'd'].every(k => r.seg[k] && Math.abs(r.seg[k][0]) < .002 && Math.abs(r.seg[k][1]) < .002 && r.seg[k][2]), r.seg);
+
+  // Phase 4 plays the shot itself, not the spare second in front of it, before a final cut is saved
+  pg = await open('?phases=1');
+  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, sections: [{ id: 'q', kind: 'Gap', title: '', start: 20, end: 22, genHead: 1, genTail: 1, lane: 'top', timeSet: true, lyrics: '' }] }), r)));
+  await pg.locator('button[data-view="cut"]').click(); await pg.waitForTimeout(800);
+  await pg.locator('label:has-text("Drop a video here") input').first().setInputFiles(path.resolve(__dirname, 'media/clip.mp4')); await pg.waitForTimeout(3000);
+  await pg.locator('button[data-view="phase4"]').click(); await pg.waitForTimeout(2000);
+  await pg.evaluate(() => __inst._fxSeek(20.5)); await pg.waitForTimeout(1200);
+  const at = await pg.evaluate(() => __inst._fxVids.q.currentTime); check('Phase 4 starts at the shot, not at the spare second', Math.abs(at - 1.5) < .1, at);
+  await pg.locator('button:has-text("Export video")').click(); await pg.waitForTimeout(300);
+  check('export time is up to the last clip, not the whole song', /about 22s/.test(await pg.evaluate(() => __inst.renderVals().fxExpNote)), await pg.evaluate(() => __inst.renderVals().fxExpNote));
+
+  // finishing a step opens the next one on screen: lock → J/L and handles
+  pg = await open(''); await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '3' } } })); await pg.waitForTimeout(300);
+  await pg.evaluate(() => __inst.updateProject(p => ({ ...p, sections: p.sections.map(s => ({ ...s, locked: true })) }))); await pg.waitForTimeout(1500);
+  check('locking the gaps opens the J/L step', await pg.locator('button:has-text("Find J/L cuts")').isVisible(), null);
+  console.log('errors', errs); console.log(fails ? fails + ' FAILED' : 'all passed'); await b.close(); process.exit(fails || errs.length ? 1 : 0); })();

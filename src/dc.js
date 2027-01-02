@@ -3137,6 +3137,7 @@ class Component extends DCLogic {
     const next = tab === 1 ? (cur === 1 ? (this._localPrep() ? 2 : 3) : cur + 1)
       : tab === 2 ? cur + 1
       : tab === 3 ? 4
+      : tab === 4 ? (cur === 1 ? 3 : cur === 3 ? 2 : 4)   // gaps → lock → J/L and handles → export
       : cur + 1;
     clearTimeout(this._advT);
     this._advT = setTimeout(() => {
@@ -3245,7 +3246,7 @@ class Component extends DCLogic {
   _t4(){
     const t = this.state.project.t4 || {};
     return { lipRoute: t.lipRoute || 'omnihuman', energyScaled: t.energyScaled !== false, snapBeats: t.snapBeats !== false,
-      preRoll: t.preRoll !== false,
+      preRoll: t.preRoll !== false, handleSec: !SHOW_PHASES ? 0 : t.handleSec != null ? t.handleSec : 1,   // Handles: only with the video phases on
       caps: { omnihuman: 30, kling_latentsync: 10, kling_i2v: 10, ...(t.caps || {}) }, minShotF: t.minShotF || 12 };
   }
   _setT4(patch){ this.updateProject(p => ({ ...p, t4: { ...(p.t4 || {}), ...patch } })); }
@@ -3459,10 +3460,14 @@ class Component extends DCLogic {
   // Extra audio around a shot. Before: shots that lip sync on screen get 1 second of the song (Denae,
   // 2027-01-02: one button, replaces Handles and the 1-beat lead-in), and a J cut adds its frames on
   // top. After: only an L cut's frames. The shot's own times never change. Less at the song's ends.
+  // Handles (Denae, 2027-01-02, video phases only): spare seconds both sides of EVERY card, so an AI clip
+  // comes back with room to trim or slide. At the start the longer of Handles and the 1 second counts, they
+  // don't add up. J/L frames do add, so the spare room is still there outside the overlap.
+  onT4Handle = () => { const cur = this._t4().handleSec, steps = [0, 0.5, 1, 1.5, 2]; this._setT4({ handleSec: steps[(steps.indexOf(cur) + 1) % steps.length] }); }
   _handles(){
-    const fps = this._fps(), on = this._t4().preRoll, dur = this.state.project.duration || Infinity, h = {};
+    const fps = this._fps(), S = this._t4(), on = S.preRoll, spare = Math.round(S.handleSec * fps), dur = this.state.project.duration || Infinity, h = {};
     const secs = this.state.project.sections.filter(s => !s.undated);
-    secs.forEach(s => { h[s.id] = { headFrames: on && this._mouthMoves(s) ? Math.round(PRE_ROLL * fps) : 0, tailFrames: 0 }; });
+    secs.forEach(s => { h[s.id] = { headFrames: Math.max(spare, on && this._mouthMoves(s) ? Math.round(PRE_ROLL * fps) : 0), tailFrames: spare }; });
     this._jlList().forEach(x => { if(!x.ok) return; if(x.side === 'j') h[x.to.id].headFrames += x.used; else h[x.from.id].tailFrames += x.used; });
     secs.forEach(s => { const x = h[s.id]; x.headFrames = Math.min(x.headFrames, Math.floor(s.start * fps + 1e-6)); x.tailFrames = Math.max(0, Math.min(x.tailFrames, Math.floor((dur - s.end) * fps + 1e-6))); });
     return h;
@@ -6953,6 +6958,9 @@ class Component extends DCLogic {
     x.putImageData(d, 0, 0); return (this._fxNoiseCv = n);
   }
   // paint ONE shot (its frame, colour, motion and lighting) into the full canvas
+  // where a shot's video starts being used: a saved final cut from 0; before that, the first ticked clip in
+  // Phase 3, so the spare seconds (Handles / lead-in) at the front of an AI clip never play as the shot
+  _fxIn(s){ if(!s || (s.p3done && (this._mergedUrls || {})[s.id])) return 0; const g = (s.p3segs || []).find(x => !x.off); return (g && g.start) || 0; }
   _fxClips(s){ if(!s || !s.p3done || !Array.isArray(s.p3finalClips) || s.p3finalClips.length < 1) return []; let a = 0; return s.p3finalClips.map((c, k) => { const e = c.eff != null ? c.eff : (c.end - c.start) / (c.speed || 1); const o = { k, a, d: e, c }; a += e; return o; }); }
   _fxClipAt(s, local){ const cl = this._fxClips(s); if(!cl.length) return null; for(const x of cl) if(local < x.a + x.d - 1e-6) return x; return cl[cl.length - 1]; }
   _fxClipFx(s, k){ return ((s && s.fxClips) || {})[k] || {}; }
@@ -7053,8 +7061,8 @@ class Component extends DCLogic {
       const v = this._fxVids[id];
       if(cur && id === cur.id){
         const cd = isFinite(v.duration) && v.duration > 0 ? v.duration : 1e9;
-        const want = Math.max(0, Math.min(cd - 0.04, t - cur.start));
-        const atEnd = (t - cur.start) >= cd - 0.05;
+        const at = this._fxIn(cur) + t - cur.start, want = Math.max(0, Math.min(cd - 0.04, at));
+        const atEnd = at >= cd - 0.05;
         if(playing && !atEnd){
           if(Math.abs(v.currentTime - want) > 0.3){ try { v.currentTime = want; } catch(err){} }
           if(v.paused){ const pr = v.play(); if(pr && pr.catch) pr.catch(() => {}); }
@@ -7068,8 +7076,8 @@ class Component extends DCLogic {
         // the shot just before the playhead holds its last frame (transitions blend from it); the next one is cued up
         if(k >= 0 && !v.seeking){
           const cd = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
-          if(ci >= 0 && k === ci - 1 && cd){ const w = Math.max(0, Math.min(cd - 0.04, sh[k].end - sh[k].start)); if(Math.abs(v.currentTime - w) > 0.08){ try { v.currentTime = w; } catch(err){} } }
-          else if(ci >= 0 && k === ci + 1 && v.currentTime > 0.05){ try { v.currentTime = 0; } catch(err){} }
+          if(ci >= 0 && k === ci - 1 && cd){ const w = Math.max(0, Math.min(cd - 0.04, this._fxIn(sh[k]) + sh[k].end - sh[k].start)); if(Math.abs(v.currentTime - w) > 0.08){ try { v.currentTime = w; } catch(err){} } }
+          else if(ci >= 0 && k === ci + 1 && Math.abs(v.currentTime - this._fxIn(sh[k])) > 0.05){ try { v.currentTime = this._fxIn(sh[k]); } catch(err){} }
         }
       }
     }
@@ -7092,7 +7100,7 @@ class Component extends DCLogic {
       if(s){
         const n = this._fxShots().findIndex(x => x.id === s.id) + 1;
         if(cur && cur.id === s.id && cv){ fx2.drawImage(cv, 0, 0, fc.width, fc.height); }
-        else { const v = (this._fxVids || {})[s.id]; const lt = v && isFinite(v.duration) ? Math.min(v.currentTime, s.end - s.start) : 0; this._fxPaintShot(fx2, fc.width, fc.height, { ...s, _n: n }, lt, t); }
+        else { const v = (this._fxVids || {})[s.id]; const lt = v && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime - this._fxIn(s), s.end - s.start)) : 0; this._fxPaintShot(fx2, fc.width, fc.height, { ...s, _n: n }, lt, t); }
       } else { fx2.fillStyle = '#000'; fx2.fillRect(0, 0, fc.width, fc.height); }
     }
     if(cv && moved){ const lc = this._fxLast || (this._fxLast = document.createElement('canvas')); if(lc.width !== cv.width || lc.height !== cv.height){ lc.width = cv.width; lc.height = cv.height; } lc.getContext('2d').drawImage(cv, 0, 0); }
@@ -7189,7 +7197,7 @@ class Component extends DCLogic {
       rec = new MediaRecorder(stream, { mimeType: m.mime, videoBitsPerSecond: o.q >= 1080 ? 10e6 : 5e6, audioBitsPerSecond: 192000 });
       const chunks = []; rec.ondataavailable = (ev) => { if(ev.data && ev.data.size) chunks.push(ev.data); };
       // cue every video to where it must be at the first frame
-      for(const s of sh){ const v = (this._fxVids || {})[s.id]; if(v){ try { v.pause(); v.currentTime = (from >= s.start && from < s.end) ? from - s.start : 0; } catch(err){} } }
+      for(const s of sh){ const v = (this._fxVids || {})[s.id]; if(v){ try { v.pause(); v.currentTime = this._fxIn(s) + ((from >= s.start && from < s.end) ? from - s.start : 0); } catch(err){} } }
       await new Promise(r => setTimeout(r, 350));
       if(actx.state === 'suspended') await actx.resume();
       const done = new Promise(res => { rec.onstop = res; });
@@ -12850,6 +12858,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const vals = { onT4CheckJL: this.onT4CheckJL, onT4JLFrames: this.onT4JLFrames, onT4JLKey: this.onT4JLKey, onT4JLClear: this.onT4JLClear, onT4JLClearAll: this.onT4JLClearAll, t4FpsText: fps + ' fps', t4PanelPat: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
           t4EnergyLabel: (S.energyScaled ? '✓ ' : '') + 'Energy sets shot length', t4EnergyStyle: chip(S.energyScaled),
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
+          t4HandleOn: SHOW_PHASES, t4HandleLabel: 'Handles: ' + (S.handleSec ? S.handleSec + 's' : 'off'), t4HandleStyle: chip(!!S.handleSec), onT4Handle: this.onT4Handle,
           t4PreLabel: (S.preRoll ? '✓ ' : '') + '1 second of audio before lip sync shots', t4PreStyle: chip(S.preRoll),
           onT4Fill: this.onT4Fill, onSendOneToCards: this.onSendOneToCards, onT4Profile: this.onT4Profile, onT4Toggle: this.onT4Toggle,
           onT4Pattern: this.onT4Pattern, onT4LipRoute: this.onT4LipRoute, onT4Cap: this.onT4Cap,
@@ -13389,10 +13398,12 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               const nPat = (p.macro || []).filter(m => m.editPattern).length;
               const gapsC = sec.filter(x => x.kind === 'Gap' || x.kind === 'Undesignated');
               const gapsL = gapsC.filter(x => x.locked).length;
+              // J/L cuts and Handles come last, once the shot times are checked and locked (Denae, 2027-01-02).
+              // n is the step's own number: 2 = J/L cuts, handles, patterns · 3 = check & lock
               defsT = [
                 { label: '#3 Gap Shots by ASL', stat: uncovered ? 'Uncovered time left' : (capErr ? capErr + ' over the cap' : (gapsC.length ? gapsC.length + ' gap slice' + (gapsC.length === 1 ? '' : 's') : 'No gaps')), title: 'Fill every empty stretch with a gap placeholder, sized to the average length of your lip sync and special shots', mark: '1', c: '#FFC24D', dn: sec.length > 0 && !uncovered && !capErr },
-                { label: 'J/L cuts & patterns', stat: (pre ? '1s lead-in' : 'No lead-in') + ' · ' + nJL + ' J/L · ' + nPat + ' pattern' + (nPat === 1 ? '' : 's'), title: 'Turn the 1 second of audio before lip sync shots on or off, set how far the sound crosses each J/L cut, and pick an editing pattern for each section', mark: '2', c: '#B77DFF', dn: nPat > 0 },
-                { label: 'Check gap slices & lock', stat: gapsC.length ? gapsL + '/' + gapsC.length + ' locked' : 'Nothing to check yet', title: 'Audition each gap slice, then lock them', mark: '3', c: '#1FE39A', dn: gapsC.length > 0 && gapsL === gapsC.length },
+                { n: 3, label: 'Check gap slices & lock', stat: gapsC.length ? gapsL + '/' + gapsC.length + ' locked' : 'Nothing to check yet', title: 'Audition each gap slice, then lock them', mark: '2', c: '#1FE39A', dn: gapsC.length > 0 && gapsL === gapsC.length },
+                { n: 2, label: SHOW_PHASES ? 'J/L cuts, handles & patterns' : 'J/L cuts & patterns', stat: (this._t4().handleSec ? this._t4().handleSec + 's handles · ' : '') + (pre ? '1s lead-in' : 'No lead-in') + ' · ' + nJL + ' J/L · ' + nPat + ' pattern' + (nPat === 1 ? '' : 's'), title: 'Turn the 1 second of audio before lip sync shots on or off, set how far the sound crosses each J/L cut, and pick an editing pattern for each section', mark: '3', c: '#B77DFF', dn: nPat > 0 },
                 { label: SHOW_PHASES ? 'Route & export' : 'Check & export', stat: pf.errors.length ? pf.errors.length + ' error' + (pf.errors.length === 1 ? '' : 's') : (pf.warnings.length ? 'Ready · ' + pf.warnings.length + ' warning' + (pf.warnings.length === 1 ? '' : 's') : 'Ready'), title: SHOW_PHASES ? 'Give every card its render route, check it, and export the shot list for the pipeline' : 'Check the shot list, then export it as a PDF', mark: '4', c: '#3DFFB0', dn: sec.length > 0 && !pf.errors.length },
               ];
             } else {
@@ -13638,7 +13649,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       aiTreatmentLabel: this.state.aiTreatmentBusy ? 'Writing…' : '✦ AI draft',
       aiTreatmentStyle: `cursor:${this.state.aiTreatmentBusy?'wait':'pointer'};background:rgba(255,244,247,.12);border:1px solid ${acc}77;color:${acc};border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;${this.state.aiTreatmentBusy?'animation:mvppulse 1s infinite;':''}`,
       // ---------- Phase 2 rows ----------
-      p2Count: sections.length,
+      p2Count: sections.length, p2Total: fmtDur(sections.reduce((t, x) => t + Math.max(0, (x.end || 0) - (x.start || 0)), 0)),
       analyzeAllLabel: this.state.densAllBusy ? 'Analyzing…' : '⚡ Analyze density (all)',
       onCamField: this.onCamField, onAnalyzeDensity: this.onAnalyzeDensity, onAnalyzeAllDensity: this.onAnalyzeAllDensity,
       onClipDrop: this.onClipDrop, onClipDragOver: this.onClipDragOver, onClipPick: this.onClipPick, onClearClip: this.onClearClip,
@@ -13672,7 +13683,8 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const fin = p.fxFinal && this._fxFinalBlob ? p.fxFinal : null, ex = this.state.fxExp, ms = this._fxMimes();
         const pill = (on) => 'cursor:pointer;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;' + (on ? 'background:var(--accent,#FF4FA3);border:1px solid var(--accent,#FF4FA3);color:#130F17;' : 'background:var(--panel2);border:1px solid var(--line);color:var(--soft);');
         const selN = sel ? sh.findIndex(s => s.id === sel.id) + 1 : 0;
-        const expSec = ex ? (ex.range === 'shot' && sel ? sel.end - sel.start : ex.range === 'shots' && sh.length ? sh[sh.length - 1].end - sh[0].start : durT) : 0;
+        const clipTo = sh.reduce((m, x) => (this._fxVids || {})[x.id] || (this._clipUrls || {})[x.id] ? Math.max(m, x.end) : m, 0) || durT;   // the export stops with the last clip
+        const expSec = ex ? (ex.range === 'shot' && sel ? sel.end - sel.start : ex.range === 'shots' && sh.length ? Math.min(sh[sh.length - 1].end, clipTo) - sh[0].start : clipTo) : 0;
         return {
           fxNoShots: sh.length === 0, fxHasShots: sh.length > 0, fxDurLabel: fmtClock(durT), fxPlaySymbol: this.state.playing ? '❚❚' : '▶',
           fxInnerStyle: 'position:relative;height:74px;width:' + (zoom * 100) + '%;min-width:100%;background:#0E0B12;border:1px solid var(--line);border-radius:10px;cursor:pointer;overflow:hidden;',
@@ -13904,7 +13916,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const tl = (this.state.rowTimelines||{})[s.id] || [];
         return {
           id: s.id, num: numOf(s.id), kind: s.kind, color: s.locked ? '#3DFFB0' : meta.color,
-          laneLabel: (s.lane||'top') === 'bottom' ? 'Special' : 'Lyrical',
+          laneLabel: this._vocalsOf(s) || 'Not set yet',
           hasTitle: !!(s.title||'').trim(), title: s.title || '',
           timeLabel: fmtClock(s.start) + ' – ' + fmtClock(s.end), durLabel: fmtDur(s.end - s.start),
           hasLyrics: !!(s.lyrics||'').trim(), lyrics: s.lyrics || '',
