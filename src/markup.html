@@ -852,9 +852,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
               <button data-k="snapBeats" sc-camel-on-click="{{ onT4Toggle }}" title="Fill gaps puts each cut on the nearest beat of your Beat 1 grid" style="{{ t4BeatsStyle }}">{{ t4BeatsLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s2 }}" hint-placeholder-val="{{ false }}">
-              <button sc-camel-on-click="{{ onT4CheckJL }}" title="Flag every card edge that sits just off a section line" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">⇄ Find J/L cuts</button>
-              <button sc-camel-on-click="{{ onT4Handle }}" title="Extra seconds before and after every card in generation audio and the export (click to change: off, 0.5, 1, 1.5, 2 s). Phase 3 trims them away again." style="{{ t4HandleStyle }}">{{ t4HandleLabel }}</button>
-              <button data-k="leadIn" sc-camel-on-click="{{ onT4Toggle }}" title="Lip sync audio starts one full beat before the first sung word, so the mouth opens naturally" style="{{ t4LeadStyle }}">{{ t4LeadLabel }}</button>
+              <button data-k="preRoll" sc-camel-on-click="{{ onT4Toggle }}" title="The audio of every shot that lip syncs on screen starts 1 second before the shot, in the mp3 / wav downloads and the exported shot list. The shot's own start and stop stay the same." style="{{ t4PreStyle }}">{{ t4PreLabel }}</button>
             </sc-if>
             <sc-if value="{{ t4s3 }}" hint-placeholder-val="{{ false }}">
               <button sc-camel-on-click="{{ onT4LockGaps }}" title="Lock every gap slice once you have checked it" style="flex:none;cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;background:rgba(255,79,163,.21);border:1px solid var(--accent,#FF4FA3);color:var(--accent,#FF4FA3);">🔒 Lock all gap slices</button>
@@ -935,34 +933,19 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
         </div></div></div>
         
 
-        <!-- ============ TAB 4 · step 3 — J/L cuts + editing pattern per section ============ -->
-        <sc-if value="{{ t4PanelJL }}" hint-placeholder-val="{{ false }}">
-          <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px;">
-            <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;margin-bottom:0;">
-              <div style="font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:8px;">J/L cuts · handle frames</div>
-              <div style="font-size:12px;color:var(--dim);line-height:1.45;margin-bottom:10px;">A J cut is a card whose end sits just before a section line; an L cut is one whose start sits just after. The frames become extra footage rendered on both sides of that cut, so the edit can slide.</div>
-              <sc-if value="{{ t4NoJL }}" hint-placeholder-val="{{ true }}"><div style="font-size:12px;color:var(--soft);padding:8px 0;">No J/L cuts yet — press ⇄ Find J/L cuts.</div></sc-if>
-              <div style="display:flex;flex-direction:column;gap:4px;max-height:300px;overflow-y:auto;">
-                <sc-for list="{{ t4JLRows }}" as="jr" hint-placeholder-count="0">
-                  <div style="display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:8px;background:var(--panel2);">
-                    <button data-id="{{ jr.id }}" sc-camel-on-click="{{ onT4Jump }}" title="Show this card" style="cursor:pointer;background:transparent;border:none;color:var(--accent,#FF4FA3);font-family:'JetBrains Mono';font-weight:700;font-size:12px;padding:0;flex:none;">#{{ jr.num }}</button>
-                    <span style="flex:1;min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ jr.label }} <span style="color:var(--dim);">· {{ jr.where }}</span></span>
-                    <input data-id="{{ jr.id }}" data-side="{{ jr.side }}" sc-camel-on-change="{{ onT4JLFrames }}" value="{{ jr.frames }}" title="Handle length in frames" style="width:58px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:4px 6px;font-family:'JetBrains Mono';font-size:12px;outline:none;"><span style="font-size:11px;color:var(--dim);flex:none;">f</span>
-                    <button data-id="{{ jr.id }}" data-side="{{ jr.side }}" sc-camel-on-click="{{ onT4JLClear }}" title="Not a J/L cut" style="cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:6px;width:24px;height:24px;font-size:11px;flex:none;">✕</button>
-                  </div>
-                </sc-for>
-              </div>
-            </div>
+        <!-- ============ TAB 4 · step 2 — editing pattern per section ============ -->
+        <sc-if value="{{ t4PanelPat }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-bottom:14px;">
             <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;margin-bottom:0;">
               <div style="font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:8px;">Editing pattern per section</div>
               <div style="font-size:12px;color:var(--dim);line-height:1.45;margin-bottom:10px;">Tells the pipeline how each section should cut, so it doesn't have to guess.</div>
               <sc-if value="{{ t4NoPat }}" hint-placeholder-val="{{ true }}"><div style="font-size:12px;color:var(--soft);padding:8px 0;">No macro sections yet — set them in tab 2.</div></sc-if>
-              <div style="display:flex;flex-direction:column;gap:4px;max-height:300px;overflow-y:auto;">
+              <div style="display:flex;flex-direction:column;gap:4px;">
                 <sc-for list="{{ t4PatRows }}" as="pr" hint-placeholder-count="0">
                   <div style="display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:8px;background:var(--panel2);">
                     <span style="{{ pr.dot }}"></span>
                     <span style="flex:1;min-width:0;display:flex;flex-direction:column;"><span style="font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ pr.label }}</span><span style="font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim);">{{ pr.times }}</span></span>
-                    <sc-raw-select value="{{ pr.val }}" data-id="{{ pr.id }}" sc-camel-on-change="{{ onT4Pattern }}" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:5px 8px;font-size:12px;outline:none;max-width:260px;">
+                    <sc-raw-select value="{{ pr.val }}" data-id="{{ pr.id }}" sc-camel-on-change="{{ onT4Pattern }}" style="background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:5px 8px;font-size:12px;outline:none;width:min(560px,60%);">
                       <sc-for list="{{ pr.opts }}" as="o"><option value="{{ o.v }}">{{ o.label }}</option></sc-for>
                     </sc-raw-select>
                   </div>
@@ -1459,8 +1442,8 @@ Hook line here
                       <input data-tmask="1" data-id="{{ s.id }}" sc-camel-on-change="{{ onDurDraft }}" sc-camel-on-blur="{{ onCardDurCommit }}" sc-camel-on-key-down="{{ onRowTimeKey }}" value="{{ s.durVal }}" title="Length — type or paste one (00:03:250, 3.25, 3s 250ms). The card keeps its start and grows or shrinks from its end." style="width:86px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 6px;outline:none;font-family:'JetBrains Mono';">
                       <button data-t="{{ s.durSec }}" data-k="{{ s.id }}d" sc-camel-on-click="{{ onCopyTime }}" title="Copy length" style="{{ s.copyDurStyle }}">⧉</button>
                       <span title="{{ s.framesTitle }}" style="flex:none;white-space:nowrap;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim);cursor:help;">{{ s.framesLabel }}</span>
-                      <label title="J cut — handled on the Gaps tab" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.jCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardJ }}" style="width:12px;height:12px;">J cut</label>
-                      <label title="L cut — handled on the Gaps tab" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.lCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardL }}" style="width:12px;height:12px;">L cut</label>
+                      <label title="Note a J cut here: the next shot's sound starts before its picture. Printed on the PDF" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.jCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardJ }}" style="width:12px;height:12px;">J cut</label>
+                      <label title="Note an L cut here: this shot's sound carries on over the next picture. Printed on the PDF" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--soft);cursor:pointer;"><input type="checkbox" checked="{{ s.lCut }}" data-id="{{ s.id }}" sc-camel-on-change="{{ onToggleCardL }}" style="width:12px;height:12px;">L cut</label>
                       <button data-id="{{ s.id }}" sc-camel-on-click="{{ onMergeSection }}" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;">⤵ Merge next</button>
                   </div>
 
@@ -2298,7 +2281,7 @@ Hook line here
             <div style="flex:none;width:28px;height:28px;border-radius:8px;background:#9C90A6;color:#130F17;font-weight:800;display:grid;place-items:center;font-size:13px;">4</div>
             <div>
               <div style="font-weight:700;font-size:14px;color:var(--txt);margin-bottom:4px;">Gaps &amp; ASL slicing</div>
-              <div style="font-size:13px;color:var(--soft);line-height:1.6;"><div>a. Fill gaps: they come in at your average shot length.</div><div>b. Check J/L cuts and pick a pattern per section.</div><div>c. Lock everything, then export the shot list as a PDF.</div></div>
+              <div style="font-size:13px;color:var(--soft);line-height:1.6;"><div>a. Fill gaps: they come in at your average shot length.</div><div>b. Choose the 1 second audio lead-in and a pattern per section.</div><div>c. Lock everything, then export the shot list as a PDF.</div></div>
             </div>
           </div>
         </div>

@@ -114,8 +114,26 @@ const KIND_META = {
   'Gap':              { color: '#9C90A6', pos: 'full' },
   'Instrumental Gap': { color: '#9C90A6', pos: 'full' }, // legacy alias — data normalizes to 'Gap'
 };
+const PRE_ROLL = 1;   // seconds of song before a lip sync shot starts
 const ROUTE_LABEL = { omnihuman: 'OmniHuman 1.5', kling_latentsync: 'Kling + LatentSync', kling_i2v: 'Kling i2v' };
-const T4_PATTERNS = [['', '— no pattern —'], ['Intensify', 'Intensify — shots tighten, cuts quicken'], ['Isolate', 'Isolate — stay on one subject, longer shots'], ['Reveal', 'Reveal — start tight or hidden, open up'], ['Opposition', 'Opposition — alternate contrasting shots']];
+// how a section is cut; everyday ones first. The value is what older projects saved and the export carries
+const T4_PATTERNS = [
+  ['', '— no pattern —'],
+  ['Steady', 'Steady cut — even shot lengths, cut on the beat'],
+  ['Performance', 'Straight performance — stay on the singer, change angles'],
+  ['Cutaways', 'Performance with cutaways — singer, with short looks at details and B-roll'],
+  ['Performance / story', 'Performance / story — alternate singing with the storyline'],
+  ['Wide to close', 'Wide to close — set the scene, then move in on the face'],
+  ['Contrast', 'Verse / chorus contrast — calm, longer shots in the verse, bigger and faster in the chorus'],
+  ['Montage', 'Montage — quick, unrelated shots carried by the beat'],
+  ['Call and response', 'Call and response — the singer, then an answering shot, back and forth'],
+  ['Hold', 'Hold — one long take'],
+  ['Intensify', 'Intensify — shots tighten, cuts quicken'],
+  ['Release', 'Release — shots get longer and wider'],
+  ['Drop hit', 'Drop hit — hold still, then fast cuts on the drop'],
+  ['Isolate', 'Isolate — stay on one subject, longer shots'],
+  ['Reveal', 'Reveal — start tight or hidden, open up'],
+  ['Opposition', 'Opposition — alternate contrasting shots']];
 const LOCK_GREEN = '#1FE39A';
 // time token accepts MM:SS:mmm, M:SS.mmm, M:SS, or plain seconds
 const TIME_TOKEN = '\\d{1,3}:\\d{1,2}(?::\\d{1,3})?(?:\\.\\d{1,3})?|\\d+(?:\\.\\d{1,3})?s?';
@@ -3227,7 +3245,7 @@ class Component extends DCLogic {
   _t4(){
     const t = this.state.project.t4 || {};
     return { lipRoute: t.lipRoute || 'omnihuman', energyScaled: t.energyScaled !== false, snapBeats: t.snapBeats !== false,
-      handleSec: t.handleSec != null ? t.handleSec : 1, leadIn: t.leadIn !== false,
+      preRoll: t.preRoll !== false,
       caps: { omnihuman: 30, kling_latentsync: 10, kling_i2v: 10, ...(t.caps || {}) }, minShotF: t.minShotF || 12 };
   }
   _setT4(patch){ this.updateProject(p => ({ ...p, t4: { ...(p.t4 || {}), ...patch } })); }
@@ -3364,65 +3382,18 @@ class Component extends DCLogic {
     if(gaps) this.updateProject(p => ({ ...p, sections: p.sections.flatMap(s => plan[s.id] || [s]).sort((x, y) => x.start - y.start) }), () => this._draw());
     return { gaps, made };
   }
-  // ---- step 3 · J/L cuts + cut rhythm ----
-  // J = this card's END sits just off a section line (the next section's sound leads in);
-  // L = its START sits just off one (the last section's sound hangs over). The offset is how
-  // far the cut is from the musical line — that's the handle the render needs.
-  _jlOffsets(s){
-    const macs = sanitizeMacro(this.state.project.macro || []), dur = this.state.project.duration || 0, TOL = 0.06;
-    const near = (t) => { let best = null; for(const m of macs) for(const b of [m.start, m.end]){ const d = Math.abs(b - t); if(best == null || d < best) best = d; } return best; };
-    const inSong = (t) => t > TOL && t < dur - TOL;
-    const dE = near(s.end), dS = near(s.start);
-    return { j: inSong(s.end) && dE != null && dE > TOL && dE < 1.5 ? dE : null, l: inSong(s.start) && dS != null && dS > TOL && dS < 1.5 ? dS : null };
-  }
-  onT4CheckJL = () => {
-    const fps = this._fps(); let nJ = 0, nL = 0;
-    this.updateProject(p => ({ ...p, sections: p.sections.map(s => {
-      if(s.undated) return s;
-      const o = this._jlOffsets(s); const ns = { ...s };
-      if(o.j != null && !s.jCut){ ns.jCut = true; ns.jFrames = Math.max(1, Math.round(o.j * fps)); nJ++; }
-      if(o.l != null && !s.lCut){ ns.lCut = true; ns.lFrames = Math.max(1, Math.round(o.l * fps)); nL++; }
-      return ns;
-    }) }), () => this.setState({ measureWarn: (nJ + nL) ? ('Flagged ' + nJ + ' J cut(s) and ' + nL + ' L cut(s) where a card edge sits just off a section line. Adjust the frames or clear any you don’t want.') : 'No new J/L cuts — every card edge either lands on its section line or is clearly inside the section.' }));
-  }
-  onT4JLFrames = (e) => {
-    const id = e.currentTarget.dataset.id, side = e.currentTarget.dataset.side, v = Math.max(0, Math.round(parseFloat(e.target.value) || 0));
-    this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.id === id ? { ...s, [side === 'j' ? 'jFrames' : 'lFrames']: v } : s) }));
-  }
-  onT4JLClear = (e) => {
-    const id = e.currentTarget.dataset.id, side = e.currentTarget.dataset.side;
-    this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.id === id ? (side === 'j' ? { ...s, jCut: false, jStart: false } : { ...s, lCut: false, lEnd: false, jlCut: false }) : s) }));
-  }
+  // ---- step 2 · lead-in audio + editing patterns ----
   onT4Pattern = (e) => { const id = e.currentTarget.dataset.id, v = e.target.value;
     this.updateProject(p => ({ ...p, macro: (p.macro || []).map(m => m.id === id ? { ...m, editPattern: v || null } : m) })); }
-  // head/tail handle frames per card from the J/L flags (both sides of each flagged cut)
+  // Extra audio before a shot (Denae, 2027-01-02: one button, replaces the J/L frame boxes, the
+  // Handles button and the 1-beat lead-in): shots that lip sync on screen get 1 second of the song
+  // before they start, so the mouth is moving naturally when the shot begins. The shot's own times
+  // never change. Less when the song hasn't run that long yet. Nothing after the shot, nothing on other cards.
   _handles(){
-    const fps = this._fps(), secs = this.state.project.sections.filter(s => !s.undated).sort((a,b)=>a.start-b.start);
-    const h = {}; secs.forEach(s => { h[s.id] = { headFrames: 0, tailFrames: 0 }; });
-    secs.forEach((s, i) => {
-      const o = this._jlOffsets(s);
-      if(s.jCut || s.jStart){ const f = s.jFrames != null ? s.jFrames : Math.max(1, Math.round((o.j || 0.25) * fps));
-        h[s.id].tailFrames = Math.max(h[s.id].tailFrames, f); if(secs[i+1]) h[secs[i+1].id].headFrames = Math.max(h[secs[i+1].id].headFrames, f); }
-      if(s.lCut || s.lEnd || s.jlCut){ const f = s.lFrames != null ? s.lFrames : Math.max(1, Math.round((o.l || 0.25) * fps));
-        h[s.id].headFrames = Math.max(h[s.id].headFrames, f); if(secs[i-1]) h[secs[i-1].id].tailFrames = Math.max(h[secs[i-1].id].tailFrames, f); }
-    });
-    // generation handles (extra length either side, so the edit can slide to the beat and
-    // trim late-clip drift) and the lip-sync lead-in (the vocal slice starts one full beat
-    // before the first sung word, so the mouth opens naturally). Clamped to the song.
-    const S = this._t4(), p = this.state.project, dur = p.duration || Infinity, beatSec = p.bpm ? 60 / p.bpm : 0;
-    const words = (this._alignment && this._alignment.words) || [];
-    secs.forEach(s => {
-      const x = h[s.id]; let head = S.handleSec || 0, tail = S.handleSec || 0;
-      if(S.leadIn && this._mouthMoves(s) && beatSec){
-        const w = words.find(w => w.start >= s.start - 0.02 && w.start < s.end);
-        head = Math.max(head, w ? beatSec - (w.start - s.start) : beatSec);
-      }
-      x.headFrames = Math.min(Math.max(x.headFrames, Math.ceil(Math.max(0, head) * fps - 1e-6)), Math.floor(s.start * fps));
-      x.tailFrames = Math.min(Math.max(x.tailFrames, Math.ceil(tail * fps - 1e-6)), isFinite(dur) ? Math.max(0, Math.floor((dur - s.end) * fps)) : Infinity);
-    });
+    const fps = this._fps(), on = this._t4().preRoll, h = {};
+    this.state.project.sections.forEach(s => { if(!s.undated) h[s.id] = { headFrames: on && this._mouthMoves(s) ? Math.min(Math.round(PRE_ROLL * fps), Math.floor(s.start * fps + 1e-6)) : 0, tailFrames: 0 }; });
     return h;
   }
-  onT4Handle = () => { const cur = this._t4().handleSec, steps = [0, 0.5, 1, 1.5, 2]; const i = steps.indexOf(cur); this._setT4({ handleSec: steps[(i + 1) % steps.length] }); }
   // ---- step 4 · route + preflight + export ----
   onT4LipRoute = (e) => this._setT4({ lipRoute: e.target.value });
   onT4Cap = (e) => { const r = e.currentTarget.dataset.route, v = parseFloat(e.target.value); if(!(v > 0)) return; this._setT4({ caps: { ...this._t4().caps, [r]: v } }); }
@@ -10639,7 +10610,7 @@ class Component extends DCLogic {
       1: { 1: 'Upload the song, then paste or import lyrics with [Section] headers.', 2: this._srvOn() && this._localPrep() ? 'Press ✦ Prep. Your server times the words and opens Lyric Transcription when it finishes. You can close the tab and come back.' : this._localPrep() ? 'Start the prep service (python prep.py serve), then press ✦ Prep. Lyric Transcription opens when it finishes.' : 'Optional: Auto prep finds word timing on your own computer. Skip this step to work by hand.', 3: 'Press ⚑ Beat 1, click the first downbeat.', 4: 'Add beat markers — double-click to drop, click a cap to remove.' },
       2: { 1: 'Create micro sections: auto from word timing, or MANUAL CREATE and draw each one.', 2: 'Play each micro section, check it fits its lyrics, lock it, then send to shot cards.', 3: 'Macro sections are made for you. Edit or draw them by hand if needed.', 4: 'Check the macro edges, lock them, then send to shot cards.' },
       3: { 1: 'Lip sync shots — manual, from lyrics, or auto by ASL.', 2: 'Set what the vocals do on screen in each lip sync card.', 3: 'Special shots — Ctrl/⌘-click to span.', 4: 'Put lip sync + special cards on the beat, then lock. Too long for the model? Locking slices it on the beat.' },
-      4: { 1: 'Fill the gaps. They come in at your average shot length.', 2: 'Set J/L cut frames and section patterns.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
+      4: { 1: 'Fill the gaps. They come in at your average shot length.', 2: 'Choose the lead-in audio, and how each section is cut.', 3: 'Play each gap slice, lock the keepers.', 4: 'Set routes, clear errors, export.' },
     })[tab] || {})[c] || KEYS;
   }
   // Lyric sheet ↔ word timing, matched by text (matchLyricWords). Tokens carry their block and
@@ -12799,26 +12770,17 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
       onSendPickToggle: this.onSendPickToggle, onSendOneToCards: this.onSendOneToCards, onAutoLipSync: this.onAutoLipSync, onAlignMacrosToLyrics: this.onAlignMacrosToLyrics, onPickMacroColor: this.onPickMacroColor, onCloseMacroColor: this.onCloseMacroColor, onJumpToMacroWave: this.onJumpToMacroWave, onAlignSectionsToLyrics: this.onAlignSectionsToLyrics, onCardsFromMarkers: this.onCardsFromMarkers, onOpenBulkDl: this.onOpenBulkDl, onBulkDlGo: this.onBulkDlGo, onBulkDlCancel: this.onBulkDlCancel, bulkDlOn: !!this.state.bulkDl, bulkDlMsg: this.state.bulkDl ? ('Download ' + this.state.bulkDl.ids.length + (this.state.bulkDl.checked ? ' checked' : '') + ' shot card' + (this.state.bulkDl.ids.length === 1 ? '' : 's') + ' as:') : '', dlgOn: !!this.state.dlg, dlgMsg: (this.state.dlg||{}).msg || '', dlgIsPrompt: (this.state.dlg||{}).kind === 'prompt', dlgHasCancel: !!this.state.dlg && this.state.dlg.kind !== 'alert', dlgValue: (this.state.dlg||{}).value || '', dlgOkLabel: (this.state.dlg||{}).kind === 'alert' ? 'OK' : ((this.state.dlg||{}).kind === 'prompt' ? 'Save' : 'Yes'), onDlgOk: this.onDlgOk, onDlgCancel: this.onDlgCancel, onDlgText: this.onDlgText, onDlgKey: this.onDlgKey, onLoadAlignment: this.onLoadAlignment, alignLabel: this._alignment ? ('\u23f1 Word timing \u00b7 ' + this._alignment.words.length + ' words') : '\u23f1 Load word timing', onLockKind: this.onLockKind, onCopySelectedCards: this.onCopySelectedCards, onGroupCheck: this.onGroupCheck, onStartOver: this.onStartOver, startOverOn: !!this._startOverKind(), startOverTitle: (() => { const k = this._startOverKind(); return k ? (k.list ? 'Wipe ' + k.name + 's and start fresh' : 'Wipe ' + k.name + ' shot cards and start fresh') : ''; })(), onLsAslDraft: this.onLsAslDraft, lsAsl: this.state.lsAsl || '', onSendPickAll: this.onSendPickAll, onSendPickCancel: this.onSendPickCancel, onSendPickGo: this.onSendPickGo,
       // ---------- Tab 4 panels ----------
       ...(() => {
-        if((this.state.wfStep || 1) !== 4) return { t4PanelJL: false, t4PanelGap: false, t4Panel4: false };
+        if((this.state.wfStep || 1) !== 4) return { t4PanelPat: false, t4PanelGap: false, t4Panel4: false };
         const cur = ((this.state.subStepT||{})[4]) || 1, S = this._t4(), fps = this._fps();
         const chip = (on) => `cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:${on ? 'rgba(255,79,163,.21)' : 'transparent'};border:1px solid ${on ? 'var(--accent,#FF4FA3)' : 'var(--line)'};color:${on ? 'var(--accent,#FF4FA3)' : 'var(--dim)'};`;
-        const vals = { t4PanelJL: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
+        const vals = { t4PanelPat: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
           t4EnergyLabel: (S.energyScaled ? '✓ ' : '') + 'Energy sets shot length', t4EnergyStyle: chip(S.energyScaled),
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
-          t4HandleLabel: 'Handles: ' + (S.handleSec ? S.handleSec + 's' : 'off'), t4HandleStyle: chip(!!S.handleSec), onT4Handle: this.onT4Handle,
-          t4LeadLabel: (S.leadIn ? '✓ ' : '') + 'Lip-sync lead-in 1 beat', t4LeadStyle: chip(S.leadIn),
-          onT4Fill: this.onT4Fill, onSendOneToCards: this.onSendOneToCards, onT4Profile: this.onT4Profile, onT4Toggle: this.onT4Toggle, onT4CheckJL: this.onT4CheckJL,
-          onT4JLFrames: this.onT4JLFrames, onT4JLClear: this.onT4JLClear, onT4Pattern: this.onT4Pattern, onT4LipRoute: this.onT4LipRoute, onT4Cap: this.onT4Cap,
+          t4PreLabel: (S.preRoll ? '✓ ' : '') + '1 second of audio before lip sync shots', t4PreStyle: chip(S.preRoll),
+          onT4Fill: this.onT4Fill, onSendOneToCards: this.onSendOneToCards, onT4Profile: this.onT4Profile, onT4Toggle: this.onT4Toggle,
+          onT4Pattern: this.onT4Pattern, onT4LipRoute: this.onT4LipRoute, onT4Cap: this.onT4Cap,
           onT4Route: this.onT4Route, onT4Jump: this.onT4Jump, onT4Export: this.onT4Export, onT4Copy: this.onT4Copy };
         if(cur === 2){
-          const secs = this.state.project.sections.filter(x => !x.undated).sort((a,b)=>a.start-b.start);
-          const num = {}; secs.forEach((x, i) => { num[x.id] = i + 1; });
-          const rows = [];
-          secs.forEach(x => { const o = this._jlOffsets(x);
-            if(x.jCut || x.jStart) rows.push({ id: x.id, side: 'j', num: num[x.id], label: (x.title || x.kind), where: 'J cut · end ' + fmtClock(x.end), frames: String(x.jFrames != null ? x.jFrames : Math.max(1, Math.round((o.j || 0.25) * fps))) });
-            if(x.lCut || x.lEnd || x.jlCut) rows.push({ id: x.id, side: 'l', num: num[x.id], label: (x.title || x.kind), where: 'L cut · start ' + fmtClock(x.start), frames: String(x.lFrames != null ? x.lFrames : Math.max(1, Math.round((o.l || 0.25) * fps))) });
-          });
-          vals.t4JLRows = rows; vals.t4HasJL = rows.length > 0; vals.t4NoJL = !rows.length;
           vals.t4PatRows = sanitizeMacro(this.state.project.macro || []).map(m => ({ id: m.id, label: m.label || m.type || 'Section', val: m.editPattern || '',
             times: fmtClock(m.start) + ' → ' + fmtClock(m.end), dot: `width:9px;height:9px;border-radius:50%;flex:none;background:${m.color || '#A89BC9'};`,
             opts: T4_PATTERNS.map(([v, l]) => ({ v, label: l })) }));
@@ -13201,7 +13163,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         {k: "Lists",v: "Import / Export .cards.json packs, or Merge two lists into a new one"},
         {h: "4 · Gaps & ASL slicing"},
         {k: "Fill remaining gaps",v: "Every unused stretch becomes a Gap card"},
-        {k: "Check J/L cuts",v: "Flags cuts that fall between musical phrases and suggests J or L cuts — you adjust the timing"},
+        {k: "1 second of audio before lip sync shots",v: "On the Gaps tab, step 2. The mp3 / wav of a lip sync shot starts 1 second early so the mouth is already moving when the shot begins. The shot's own times stay the same"},
         {h: "Finishing"},
         {k: "Locked = complete",v: "A locked section never moves and turns green. Completion counts locked coverage"},
         {k: "Export PDF",v: "Prints a clean shot list — song stats, the song structure, and every shot grouped by section with its times, type, lyrics and notes"},
@@ -13341,13 +13303,13 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
               const pf = this._preflight();
               const uncovered = pf.errors.some(x => !x.id && /has no card/.test(x.msg));
               const capErr = pf.errors.filter(x => /longer than the/.test(x.msg)).length;
-              const nJL = sec.filter(x => x.jCut || x.lCut || x.jStart || x.lEnd || x.jlCut).length;
+              const pre = this._t4().preRoll;
               const nPat = (p.macro || []).filter(m => m.editPattern).length;
               const gapsC = sec.filter(x => x.kind === 'Gap' || x.kind === 'Undesignated');
               const gapsL = gapsC.filter(x => x.locked).length;
               defsT = [
                 { label: '#3 Gap Shots by ASL', stat: uncovered ? 'Uncovered time left' : (capErr ? capErr + ' over the cap' : (gapsC.length ? gapsC.length + ' gap slice' + (gapsC.length === 1 ? '' : 's') : 'No gaps')), title: 'Fill every empty stretch with a gap placeholder, sized to the average length of your lip sync and special shots', mark: '1', c: '#FFC24D', dn: sec.length > 0 && !uncovered && !capErr },
-                { label: 'J/L cuts & rhythm', stat: nJL + ' J/L · ' + nPat + ' pattern' + (nPat === 1 ? '' : 's'), title: 'Confirm J/L cuts and their frames, and pick an editing pattern for each section', mark: '2', c: '#B77DFF', dn: nJL > 0 || nPat > 0 },
+                { label: 'Lead-in & patterns', stat: (pre ? '1s lead-in' : 'No lead-in') + ' · ' + nPat + ' pattern' + (nPat === 1 ? '' : 's'), title: 'Turn the 1 second of audio before lip sync shots on or off, and pick an editing pattern for each section', mark: '2', c: '#B77DFF', dn: nPat > 0 },
                 { label: 'Check gap slices & lock', stat: gapsC.length ? gapsL + '/' + gapsC.length + ' locked' : 'Nothing to check yet', title: 'Audition each gap slice, then lock them', mark: '3', c: '#1FE39A', dn: gapsC.length > 0 && gapsL === gapsC.length },
                 { label: SHOW_PHASES ? 'Route & export' : 'Check & export', stat: pf.errors.length ? pf.errors.length + ' error' + (pf.errors.length === 1 ? '' : 's') : (pf.warnings.length ? 'Ready · ' + pf.warnings.length + ' warning' + (pf.warnings.length === 1 ? '' : 's') : 'Ready'), title: SHOW_PHASES ? 'Give every card its render route, check it, and export the shot list for the pipeline' : 'Check the shot list, then export it as a PDF', mark: '4', c: '#3DFFB0', dn: sec.length > 0 && !pf.errors.length },
               ];

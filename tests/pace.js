@@ -1,5 +1,5 @@
 // Cutting rules from "lyric-driven shots onto the beat": Song pace sizes per section,
-// no cuts inside sung words, generation handles + lip-sync lead-in, Phase 3 auto-trim.
+// no cuts inside sung words, the 1 s audio lead-in, Phase 3 auto-trim.
 const { chromium } = require('playwright'); const { proj } = require('../tools/shots.js');
 const path = require('path');
 (async () => { const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 1100 } }); const pg = await ctx.newPage();
@@ -34,28 +34,32 @@ const path = require('path');
   const lsm = await pg.evaluate(() => __inst._splitOptions(8, 32, { bars: true }).filter(x => x.k !== 'P'));
   check('Large/Medium/Small also protected', lsm.every(x => !x.cuts.some(c => c > 15.63 && c < 16.37)), lsm.map(x => x.cuts));
 
-  // handles: default 1 s each side; lip sync lead-in = 1 beat (0.5 s) before the first word
-  await pg.evaluate(() => __inst._storeAlignment({ words: [{ word: 'here', start: 57.1, end: 57.5 }] }, { persist: false }));
-  let h = await pg.evaluate(() => { const fps = __inst._fps(), s = __inst.state.project.sections.find(x => x.start === 57); const x = __inst._handles()[s.id]; return { fps, head: x.headFrames / fps, tail: x.tailFrames / fps }; });
-  check('default handles 1 s', Math.abs(h.head - 1) < 0.05 && Math.abs(h.tail - 1) < 0.05, h);
-  await pg.evaluate(() => __inst._setT4({ handleSec: 0 })); await pg.waitForTimeout(100);
-  h = await pg.evaluate(() => { const fps = __inst._fps(), s = __inst.state.project.sections.find(x => x.start === 57); const x = __inst._handles()[s.id]; return { head: x.headFrames / fps, tail: x.tailFrames / fps }; });
-  check('lead-in: slice starts 1 beat before the first word', Math.abs(h.head - 0.4) < 0.05 && h.tail === 0, h);
-  await pg.evaluate(() => __inst._setT4({ leadIn: false })); await pg.waitForTimeout(100);
-  h = await pg.evaluate(() => { const s = __inst.state.project.sections.find(x => x.start === 57); return __inst._handles()[s.id]; });
-  check('both off → no handles', h.headFrames === 0 && h.tailFrames === 0, h);
-  await pg.evaluate(() => __inst._setT4({ leadIn: true, handleSec: 1 }));
+  // one button (Denae, 2027-01-02): 1 second of audio before shots that lip sync on screen, nothing else
+  const ho = () => pg.evaluate(() => { const fps = __inst._fps(), s = __inst.state.project.sections.find(x => x.start === 57), x = __inst._handles()[s.id]; return { head: x.headFrames / fps, tail: x.tailFrames, start: s.start, end: s.end }; });
+  let h = await ho(); const times = [h.start, h.end].join();
+  check('lip sync shot: 1 s before, nothing after', h.head === 1 && h.tail === 0, h);
+  const set = (patch) => pg.evaluate(patch => new Promise(r => __inst.updateProject(p => ({ ...p, sections: p.sections.map(x => x.start === 57 ? { ...x, ...patch } : x) }), r)), patch);
+  await set({ mouth: 'off' }); h = await ho(); check('lyrics heard, no lip sync on screen: none', h.head === 0 && h.tail === 0, h);
+  await set({ kind: 'Special', sub: 'act_lip' }); h = await ho(); check('special shot that lip syncs: 1 s', h.head === 1, h);
+  await set({ kind: 'Gap', jCut: true, jFrames: 40 }); h = await ho(); check('gap, even with an old J cut: none', h.head === 0 && h.tail === 0, h);
+  await set({ kind: 'Lyrical', mouth: 'lip', sub: undefined, jCut: false });
+  check('a shot 0.25 s into the song gets only what there is', await pg.evaluate(() => { const p = __inst.state.project, o = p.sections; p.sections = [{ id: 'z', kind: 'Lyrical', start: 0.25, end: 3 }]; const x = __inst._handles().z.headFrames; p.sections = o; return x === 6; }), null);
 
-  // Tab 4 step 2 chips
-  await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 4, subStepT: { 4: 2 } })); await pg.waitForTimeout(500);
-  const chip = pg.locator('button:has-text("Handles:")');
-  check('handles chip', await chip.innerText() === 'Handles: 1s', await chip.count());
-  await chip.click(); await pg.waitForTimeout(200);
-  check('chip cycles', await chip.innerText() === 'Handles: 1.5s', await chip.innerText());
-  await pg.evaluate(() => __inst._setT4({ handleSec: 1 }));
-  check('lead-in chip', await pg.locator('button:has-text("Lip-sync lead-in 1 beat")').count() === 1, null);
+  // Tab 4 step 2: the button and the patterns
+  await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 4, subStepT: { 4: 2 }, subTab: 'gaps' })); await pg.waitForTimeout(500);
+  const chip = pg.locator('button:has-text("1 second of audio before lip sync shots")');
+  check('button on, old ones gone', /^✓/.test(await chip.innerText()) && await pg.locator('button:has-text("Handles:"), button:has-text("Find J/L"), button:has-text("Lip-sync lead-in")').count() === 0, await chip.allInnerTexts());
+  await chip.click(); await pg.waitForTimeout(200); h = await ho();
+  check('off: no extra audio', h.head === 0 && !/^✓/.test(await chip.innerText()), h);
+  await chip.click(); await pg.waitForTimeout(200); h = await ho();
+  check('on again, shot times never moved', h.head === 1 && [h.start, h.end].join() === times, h);
+  const pat = pg.locator('select:has(option[value="Drop hit"])').first(), names = await pat.locator('option').evaluateAll(a => a.map(o => o.value));
+  check('15 patterns, the old four kept', names.length === 16 && new Set(names).size === 16 && ['Intensify', 'Isolate', 'Reveal', 'Opposition', 'Steady', 'Hold'].every(x => names.includes(x)), names);
+  await pat.selectOption('Drop hit'); await pg.waitForTimeout(700);
+  check('pattern saved on its section', await pg.evaluate(() => __inst.state.project.macro.filter(m => m.editPattern === 'Drop hit').length) === 1, null);
+  await pg.screenshot({ path: '/tmp/sc-patterns.png' });
 
-  // download slice includes handles and is remembered for Phase 3
+  // the download includes that second and it is remembered for Phase 3
   const dl = await pg.evaluate(async () => {
     const s = __inst.state.project.sections.find(x => x.start === 57); let got = null;
     const sr = 8000, buf = { sampleRate: sr, length: sr * 120, numberOfChannels: 1, getChannelData: () => new Float32Array(sr * 120) };
@@ -64,12 +68,12 @@ const path = require('path');
     const s2 = __inst.state.project.sections.find(x => x.id === s.id);
     return { zip: got, genHead: s2.genHead, genTail: s2.genTail, shot: s.end - s.start };
   });
-  check('slice remembered with handles', dl.zip > 0 && Math.abs(dl.genHead - 1) < 0.05 && Math.abs(dl.genTail - 1) < 0.05, dl);
+  check('slice remembered with handles', dl.zip > 0 && Math.abs(dl.genHead - 1) < 0.05 && dl.genTail === 0, dl);
 
   // Phase 3: a clip ≈ shot + handles gets a ready-trimmed clip for the shot itself
   const seg = await pg.evaluate(() => { const s = __inst.state.project.sections.find(x => x.start === 57);
     __inst.updateProject(p => ({ ...p, sections: p.sections.map(x => x.id === s.id ? { ...x, clipFile: 'take.mp4', p3segs: [] } : x) }));
-    return new Promise(r => setTimeout(() => { __inst._clipDur = { ...(__inst._clipDur || {}), [s.id]: (s.end - s.start) + 2 }; __inst._p3ensureFull(s.id); setTimeout(() => r(__inst._p3segsOf(s.id)), 200); }, 200)); });
+    return new Promise(r => setTimeout(() => { __inst._clipDur = { ...(__inst._clipDur || {}), [s.id]: (s.end - s.start) + 1 }; __inst._p3ensureFull(s.id); setTimeout(() => r(__inst._p3segsOf(s.id)), 200); }, 200)); });
   check('phase 3 auto-trims handles', seg.length === 2 && seg[0].full && seg[0].off && seg[1].handleTrim && Math.abs(seg[1].start - 1) < 0.05 && Math.abs(seg[1].end - seg[1].start - 3.5) < 0.05 && !seg[1].off, seg);
 
   // copy popup shows the Song pace size
