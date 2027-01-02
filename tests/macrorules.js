@@ -16,7 +16,7 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   const lyrics = '[Verse 1]\nslow boats go by\n\n[Chorus]\nsing it out loud\n\none more time\n\n[Guitar Solo]\n\n[Verse 2]\nstill here now';
   const words = [['slow', 7, 7.5], ['boats', 7.5, 8], ['go', 13, 13.5], ['by', 16, 16.7], ['sing', 18.4, 19], ['it', 19, 19.4], ['out', 19.4, 20], ['loud', 20, 21], ['one', 28.2, 28.6], ['more', 28.6, 29], ['time', 29, 31], ['still', 42.5, 43], ['here', 43, 44], ['now', 44, 45]];
   await load(lyrics, words);
-  const want = [['Lead-in', 0, 0.5], ['Intro', 0.5, 6.5], ['Verse 1', 6.5, 16.5], ['Chorus', 16.5, 32.5], ['Guitar Solo', 32.5, 42.5], ['Verse 2', 42.5, 60.5], ['Lead-out', 60.5, 60.7]];
+  const want = [['Lead-in', 0, 0.5], ['Intro', 0.5, 6.5], ['Verse 1', 6.5, 16.5], ['Chorus', 16.5, 32.5], ['Guitar Solo', 32.5, 42.5], ['Verse 2', 42.5, 46.5], ['Outro', 46.5, 60.5], ['Lead-out', 60.5, 60.7]];
   let m = await macs();
   check('every header is one macro on bar lines, split chorus stays whole, solo header included', JSON.stringify(m) === JSON.stringify(want), m);
   check('all whole bars between Beat 1 and the Lead-out', m.slice(1, -1).every(([, a, z]) => Math.abs((z - a) / 2 - Math.round((z - a) / 2)) < 1e-6), m);

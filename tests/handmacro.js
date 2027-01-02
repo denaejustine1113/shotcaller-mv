@@ -41,7 +41,7 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
 
   // ---- dragging macro lines
   await load(); await step(3); await pg.evaluate(() => __inst.onGoMacroBounds()); await pg.waitForTimeout(400);
-  const base = await macs(); check('starting set', J(base) === J([['Lead-in', 0, 0.25], ['Intro', 0.25, 4.25], ['Verse 1', 4.25, 8.25], ['Chorus', 8.25, 15.25], ['Verse 2', 15.25, 24.25], ['Lead-out', 24.25, 24.6]]), base);
+  const base = await macs(); check('starting set', J(base) === J([['Lead-in', 0, 0.25], ['Intro', 0.25, 4.25], ['Verse 1', 4.25, 8.25], ['Chorus', 8.25, 15.25], ['Verse 2', 15.25, 17.25], ['Outro', 17.25, 24.25], ['Lead-out', 24.25, 24.6]]), base);
   const drag = async (l, edge, d) => { const t = await get(l, edge); await zoomAt(5, t); const id = await pg.evaluate(l => __inst.state.project.macro.find(m => m.label === l).id, l);
     const bx = await pg.locator(`[data-id="${id}"][data-edge="${edge}"][data-kind="macro"]`).first().boundingBox(), w = await pg.evaluate(() => __inst.overlayRef.current.getBoundingClientRect().width / __inst.state.project.duration), x = bx.x + 3, y = bx.y + 5;
     await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + d * w / 2, y, { steps: 4 }); await pg.mouse.move(x + d * w, y, { steps: 4 }); await pg.waitForTimeout(80); const mid = J((await macs()).filter(m => m[0])); await pg.mouse.up(); await pg.waitForTimeout(300); return mid === J((await macs()).filter(m => m[0])); };
@@ -52,14 +52,14 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   check('micro sections moved, words re-timed, steps changed: lines still there', J(await macs()) === J(held), [held, await macs()]);
   await pg.evaluate(() => __inst.onGoMacroBounds());
   still = await drag('Intro', 'start', 2); let m = await macs(); check('Intro line moved off Beat 1 stays, untitled section fills in', still && J(m.slice(1, 3)) === J([['', 0.25, 2.25], ['Intro', 2.25, 4.25]]), m);
-  still = await drag('Verse 2', 'end', -4); m = await macs(); check('last line moved stays, untitled section fills in', still && J(m.slice(-3)) === J([['Verse 2', 12.25, 20.25], ['', 20.25, 24.25], ['Lead-out', 24.25, 24.6]]), m);
+  still = await drag('Outro', 'end', -4); m = await macs(); check('last line moved stays, untitled section fills in', still && J(m.slice(-3)) === J([['Outro', 17.25, 20.25], ['', 20.25, 24.25], ['Lead-out', 24.25, 24.6]]), m);
   await setLock('Chorus', true); await drag('Verse 1', 'end', -2); m = await macs(); check('next to a locked section: space filled, lock untouched', J(m.slice(3, 6)) === J([['Verse 1', 4.25, 8.25], ['', 8.25, 10.25], ['Chorus', 10.25, 12.25]]), m);
   await drag('Verse 1', 'end', 6); m = await macs(); check('dragged back: the untitled one is used up, stops at the lock', J(m.slice(3, 5)) === J([['Verse 1', 4.25, 10.25], ['Chorus', 10.25, 12.25]]), m);
 
   // ---- ▲ ▼
   await pg.evaluate(() => { __inst.onDoneMacroBounds(); __inst.updateProject(p => ({ ...p, macro: [] })); }); await load(); await step(3);
   const click = async (l, d) => { const id = await pg.evaluate(l => __inst.state.project.macro.find(m => m.label === l).id, l); await pg.locator(`[data-macrobars="${id}"] button[data-d="${d}"]`).click(); await pg.waitForTimeout(200); };
-  const dis = await pg.evaluate(() => [...document.querySelectorAll('[data-macrobars]')].map(e => e.querySelector('button').disabled)); check('▲ ▼ on every section but the lead-in and lead-out', J(dis) === J([true, false, false, false, false, true]), dis);
+  const dis = await pg.evaluate(() => [...document.querySelectorAll('[data-macrobars]')].map(e => e.querySelector('button').disabled)); check('▲ ▼ on every section but the lead-in and lead-out', J(dis) === J([true, false, false, false, false, false, true]), dis);
   await click('Verse 1', 1); m = await macs(); check('▲: one measure more, the next gives it', J(m.slice(2, 4)) === J([['Verse 1', 4.25, 9.25], ['Chorus', 9.25, 15.25]]), m);
   await click('Verse 1', -1); await click('Verse 1', -1); m = await macs(); check('▼ ▼: the next takes them', J(m.slice(2, 4)) === J([['Verse 1', 4.25, 7.25], ['Chorus', 7.25, 15.25]]), m);
   await setLock('Chorus', true); await click('Verse 1', -1); m = await macs(); check('▼ beside a locked section: untitled section in the space', J(m.slice(2, 5)) === J([['Verse 1', 4.25, 6.25], ['', 6.25, 7.25], ['Chorus', 7.25, 15.25]]), m);
@@ -68,6 +68,11 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
   await click('Verse 1', -1); m = await macs(); check('▼ again: the untitled one grows', J(m.slice(2, 4)) === J([['Verse 1', 4.25, 5.25], ['', 5.25, 7.25]]), m);
   await click('Verse 1', 1); await click('Verse 1', 1); m = await macs(); check('▲ ▲: and is used up', J(m.slice(2, 4)) === J([['Verse 1', 4.25, 7.25], ['Chorus', 7.25, 15.25]]), m);
   await click('Verse 1', 1); m = await macs(); check('▲ against a lock takes from the section before', J(m.slice(1, 4)) === J([['Intro', 0.25, 3.25], ['Verse 1', 3.25, 7.25], ['Chorus', 7.25, 15.25]]), m);
+  // the measures list, really picked from
+  await setLock('Chorus', false); const pick = async (l, n) => { const id = await pg.evaluate(l => __inst.state.project.macro.find(m => m.label === l).id, l); await pg.locator(`[data-macrobars="${id}"] select`).selectOption(String(n)); await pg.waitForTimeout(250); return pg.locator(`[data-macrobars="${id}"] select`).inputValue(); };
+  let shown = await pick('Verse 1', 6); m = await macs(); check('list: 4 → 6 measures, the next one gives two', shown === '6' && J(m.slice(2, 4)) === J([['Verse 1', 3.25, 9.25], ['Chorus', 9.25, 15.25]]), [shown, m]);
+  shown = await pick('Verse 1', 2); m = await macs(); check('list: 6 → 2 measures, the next one takes four', shown === '2' && J(m.slice(2, 4)) === J([['Verse 1', 3.25, 5.25], ['Chorus', 5.25, 15.25]]), [shown, m]);
+  shown = await pick('Verse 1', 64); m = await macs(); check('list: more than fits → as many as fit, and it says so', J(m.map(x => x[0])) === J(['Lead-in', 'Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Outro', 'Lead-out']) && shown === String(await get('Verse 1', 'end') - await get('Verse 1')) && await pg.evaluate(() => /fit/.test(__inst.state.measureWarn || '')), [shown, m]);
   // random presses: whole measures, no overlaps or holes, locked ones never move, only the pressed one ± 1
   const bad = await pg.evaluate(async () => { let sd = 11; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647, out = []; const S = () => [...__inst.state.project.macro].sort((a, b) => a.start - b.start), n = (m) => Math.round(m.end - m.start);
     for(let k = 0; k < 250; k++){ const b = S(), pick = b[1 + Math.floor(rnd() * (b.length - 2))];
@@ -78,6 +83,27 @@ const { chromium } = require('playwright'); const { proj } = require('../tools/s
       if(!me || ![0, d].includes(n(me) - n(pick)) || (pick.locked && n(me) !== n(pick))) e.push('wrong size'); if(d < 0 && !pick.locked && n(pick) > 1 && n(me) !== n(pick) - 1) e.push('did not shrink');
       if(e.length) out.push([k, d, pick.label, e, b.map(m => [m.label, m.start, m.end, m.locked]), a.map(m => [m.label, m.start, m.end])]); } return out; });
   check('250 random ▲ ▼ and locks hold together', !bad.length, bad.slice(0, 1));
+
+  // ---- what is listed
+  const names = async () => (await macs()).map(x => x[0]).join(), listed = () => pg.evaluate(() => [...document.querySelectorAll('[data-macrorow]')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.left >= 0 && r.right <= innerWidth + 5; }).map(e => e.querySelector('input[data-field=label]').value).join());
+  const all = 'Lead-in,Intro,Verse 1,Chorus,Verse 2,Outro,Lead-out', tab = async (n) => { await pg.evaluate(n => __inst.onWfStep({ currentTarget: { dataset: { step: n } } }), n); await pg.waitForTimeout(500); };
+  await pg.evaluate(() => { __inst.onDoneMacroBounds(); __inst.updateProject(p => ({ ...p, macro: [] })); }); await load(); await step(2); await pg.locator('[data-sub="3"]:visible').first().click(); await pg.waitForTimeout(1000);
+  check('clicking step 3 the first time shows the macro list, Intro and Outro in it', await listed() === all && await pg.evaluate(() => __inst.state.subStepT[2]) === 3, [await listed(), await pg.evaluate(() => [__inst.state.subStepT[2], __inst.state.activePane, [...document.querySelectorAll('[data-macrorow]')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; })])]);
+  await tab('3'); await tab('2'); check('Tab 3 and back: still the macro list', await listed() === all, await listed());
+  await pg.evaluate(() => { const c = document.querySelector('[data-lbcard] input'); c.focus(); c.scrollIntoView(); c.closest('div[style*="300%"]').parentElement.scrollLeft = 300; }); check('nothing can push the lists sideways', await listed() === all, await listed()); await pg.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+  // a set from before today, moved by hand: Verse 2 swallowed the end of the song
+  const old = (auto) => pg.evaluate(auto => new Promise(r => { __inst.setState({ subStepT: { 2: 1 } }); __inst.updateProject(p => ({ ...p, macro: p.macro.filter(m => m.label !== 'Outro' && (auto || m.label !== 'Intro')).map(m => m.label === 'Verse 2' ? { ...m, end: 24.25, auto: auto ? '15.25|24.25' : '15.25|20.25' } : m.label === 'Chorus' ? { ...m, start: 9.25, hand: 1 } : m.label === 'Verse 1' ? { ...m, end: 9.25, ...(auto ? {} : { auto: 'hand' }) } : m) }), r); }), auto);
+  await old(true); await step(3); m = await macs(); check('older set moved by hand: the Outro appears, the moved line stays', await names() === all && await get('Chorus') === 9.25 && await get('Verse 2', 'end') === 17.25, m);
+  await old(false); await step(3); check('an end put there by hand is left alone', await get('Verse 2', 'end') === 24.25 && !(await names()).includes('Outro'), await macs());
+  await pg.evaluate(() => __inst.updateProject(p => ({ ...p, macro: p.macro.filter(m => ['Verse 1', 'Chorus'].includes(m.label)).map(({ auto, fixedName, ...m }) => ({ ...m, hand: 1, auto: 'hand' })) }))); await step(1); await step(3);
+  check('drawn by hand: Intro and Outro fill both ends', await names() === 'Intro,Verse 1,Chorus,Outro' || await names() === 'Lead-in,Intro,Verse 1,Chorus,Outro,Lead-out', await macs());
+  await pg.evaluate(() => __inst.onDeleteMacro({ currentTarget: { dataset: { id: __inst.state.project.macro.find(m => m.label === 'Outro').id } } })); await step(1); await step(3); check('a deleted Outro stays gone', !(await names()).includes('Outro'), await macs());
+
+  // ---- the playhead, zoomed in
+  await load(); await step(3);
+  for(const z of [10, 60]){ await zoomAt(z, 9); await pg.evaluate(() => { __inst.seek(9); if(__inst.audio.paused) __inst.onTogglePlay(); }); await pg.waitForTimeout(700);
+    const q = await pg.evaluate(() => new Promise(done => { const xs = [], t0 = performance.now(), sc = __inst.scrollRef.current, s0 = sc.scrollLeft; let holes = 0; const f = () => { const r = __inst.playheadRef.current.getBoundingClientRect(), v = sc.getBoundingClientRect(), c = sc.querySelector('canvas').getBoundingClientRect(); xs.push(r.left - v.left); if(c.left > v.left + 1 || c.right < v.right - 1) holes++; if(performance.now() - t0 < 2500) requestAnimationFrame(f); else done({ spread: Math.max(...xs) - Math.min(...xs), at: xs[0] / v.width, went: sc.scrollLeft - s0, holes, cw: sc.querySelector('canvas').width / sc.clientWidth }); }; requestAnimationFrame(f); }));
+    check('playing at ' + z + '×: held in the middle, waveform always drawn, canvas stays small', q.spread < 1.5 && Math.abs(q.at - 0.5) < 0.02 && q.went > 50 && !q.holes && q.cw < 3.5, q); await pg.evaluate(() => { if(!__inst.audio.paused) __inst.onTogglePlay(); }); await pg.waitForTimeout(400); }
 
   // ---- SPACE
   await load(); await pg.evaluate(() => { __inst.updateProject(p => ({ ...p, macro: [] })); }); await step(3); await zoomAt(1, 5);
