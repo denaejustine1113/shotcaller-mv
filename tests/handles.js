@@ -45,6 +45,26 @@ const path = require('path');
   await pg.locator('button:has-text("Export video")').click(); await pg.waitForTimeout(300);
   check('export time is up to the last clip, not the whole song', /about 22s/.test(await pg.evaluate(() => __inst.renderVals().fxExpNote)), await pg.evaluate(() => __inst.renderVals().fxExpNote));
 
+  // Phase 2: the clip length to ask for (Denae, 2027-01-02)
+  pg = await open('?phases=1');
+  await pg.evaluate(() => { __inst._songQualities = async () => {}; __inst.analyzeDensityRange = async () => null; });
+  await pg.locator('button[data-view="shots"]').click(); await pg.waitForTimeout(800);
+  await pg.locator('button:has-text("Got it")').click({ timeout: 3000 }).catch(() => {});
+  const card = pg.locator('[data-p2card="b"]'), box = card.locator('[data-clipask]'), sum = box.locator('[data-clipsum]'), tick = box.locator('input');
+  const get = async () => { await card.getByRole('button', { name: /Get prompt/ }).click(); await pg.waitForTimeout(600); return pg.evaluate(() => { const s = __inst.state.project.sections.find(x => x.id === 'b'); return { t: s.camNotes, h: s.genHead, e: s.genTail }; }); };
+  check('sum beside the lyric tick: J cut, 1 s, shot, L cut and 1 s', await sum.innerText() === '1.5s + 4s + 1.25s = 6.75s' && await card.locator('label:has-text("lyrics in prompt")').isVisible(), await sum.innerText());
+  await card.locator('label:has-text("lyrics in prompt") input').click(); let pr = await get();
+  check('prompt says the length, the real shot and when the lyric is sung', pr.t.includes('Clip Length: [6.75s in one continuous take]') && pr.t.includes('[0s to 1.5s: spare lead-in') && pr.t.includes('[1.5s to 5.5s: the shot itself]') && pr.t.includes('[5.5s to 6.75s: spare tail') && pr.t.includes('Lyrics (sung from 1.5s to 5.5s): "la la"'), pr);
+  check('the spare is remembered for Phase 3 without downloading audio', pr.h === 1.5 && pr.e === 1.25, pr);
+  check('no warning at 6.75 s, prompt up to date', await box.locator('[data-clipover],[data-clipstale]').count() === 0, await box.innerText());
+  await box.locator('button').click(); await pg.waitForTimeout(300);
+  check('changing handles updates the sum and says to get the prompt again', await sum.innerText() === '2s + 4s + 1.75s = 7.75s' && await box.locator('[data-clipstale]').count() === 1, await box.innerText());
+  await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, genRules: { types: { [__inst._genKey(p.sections.find(s => s.id === 'b'))]: { model: 'Kling', max: 7 } } } }), r))); await pg.waitForTimeout(300);
+  check('over the max: said, with what to do', /7.75s is over Kling’s 7s max. Use shorter handles/.test(await box.innerText()), await box.innerText());
+  if(process.env.SHOT_DIR) await card.screenshot({ path: path.join(process.env.SHOT_DIR, 'phase2-handles.png') });
+  await tick.click(); await pg.waitForTimeout(200); pr = await get();
+  check('unticked: shot only, nothing in the prompt, no warnings', await sum.innerText() === '4s' && !/Clip Length/.test(pr.t) && pr.t.includes('Lyrics: "la la"') && await box.locator('[data-clipover],[data-clipstale]').count() === 0, [pr, await box.innerText()]);
+
   // finishing a step opens the next one on screen: lock → J/L and handles
   pg = await open(''); await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '3' } } })); await pg.waitForTimeout(300);
   await pg.evaluate(() => __inst.updateProject(p => ({ ...p, sections: p.sections.map(s => ({ ...s, locked: true })) }))); await pg.waitForTimeout(1500);

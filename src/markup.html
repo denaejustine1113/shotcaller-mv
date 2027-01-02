@@ -416,7 +416,7 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                         <button data-id="{{ r.id }}" data-v="lip" sc-camel-on-click="{{ onMouthAnswer }}" style="cursor:pointer;background:transparent;color:var(--soft);border:1px solid var(--line);border-radius:5px;padding:2px 7px;font-size:11px;font-weight:700;">No</button>
                       </span>
                     </sc-if>
-                <span style="font-size:10px;font-weight:700;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px;">{{ r.laneLabel }}</span>
+                <sc-if value="{{ r.showLane }}" hint-placeholder-val="{{ true }}"><span style="font-size:10px;font-weight:700;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px;">{{ r.laneLabel }}</span></sc-if>
                 <div style="flex:1;"></div>
                 <button data-id="{{ r.id }}" sc-camel-on-click="{{ onEditCardP1 }}" title="Edit this card back in Phase 1 (jumps to it)" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:7px;padding:4px 9px;font-size:11px;font-weight:600;white-space:nowrap;">edit card ←</button>
               </div>
@@ -435,6 +435,15 @@ input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; he
                 <div style="font-size:12.5px;color:var(--soft);font-style:italic;line-height:1.5;white-space:pre-wrap;border-top:1px dotted var(--line);padding-top:8px;">{{ r.lyrics }}</div>
                 <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);cursor:pointer;"><input type="checkbox" checked="{{ r.lyricsInPrompt }}" data-id="{{ r.id }}" sc-camel-on-change="{{ onLyricsInPrompt }}">lyrics in prompt</label>
               </sc-if>
+              <div data-clipask="{{ r.id }}" style="display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <sc-if value="{{ r.hasSpare }}" hint-placeholder-val="{{ true }}"><label title="Ask for a clip with the spare seconds on, and say where the real shot starts and ends" style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);cursor:pointer;"><input type="checkbox" checked="{{ r.handlesOn }}" data-id="{{ r.id }}" sc-camel-on-change="{{ onHandlesInPrompt }}">handles in prompt</label></sc-if>
+                  <button sc-camel-on-click="{{ onP2Handle }}" title="Spare seconds before and after every card, the same setting as on the Gaps tab. Click to change: off, 0.5, 1, 1.5, 2 s" style="cursor:pointer;background:var(--panel2);border:1px solid var(--line);color:var(--soft);border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;">{{ p2HandleLabel }}</button>
+                  <span data-clipsum="1" title="The clip length to generate" style="font-family:'JetBrains Mono';font-size:11.5px;color:var(--soft);">{{ r.clipSum }}</span>
+                </div>
+                <sc-if value="{{ r.hasClipOver }}" hint-placeholder-val="{{ false }}"><div data-clipover="1" style="font-size:11px;color:#FFC24D;line-height:1.4;">{{ r.clipOver }}</div></sc-if>
+                <sc-if value="{{ r.clipStale }}" hint-placeholder-val="{{ false }}"><div data-clipstale="1" style="font-size:11px;color:#FFC24D;line-height:1.4;">The prompt has a different length. Press ✦ Get prompt again.</div></sc-if>
+              </div>
               <sc-if value="{{ r.hasCarryNotes }}" hint-placeholder-val="{{ false }}">
                 <div style="font-size:12px;color:var(--dim);line-height:1.45;white-space:pre-wrap;border-top:1px dotted var(--line);padding-top:8px;"><b style="color:var(--soft);">Notes:</b> {{ r.carryNotes }}</div>
               </sc-if>

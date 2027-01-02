@@ -5696,6 +5696,20 @@ class Component extends DCLogic {
     const s = this.state.project.sections.find(x => x.id === id) || {};
     return { subject: (s.pSubject || '').trim(), style: (s.pStyle || '').trim() };
   }
+  // Handles in the prompt (Denae, 2027-01-02): the clip to ask for = the shot plus the same spare audio its
+  // mp3 / wav carries (_handles: Handles, the 1 second, J/L), so Phase 3 can trim it. On unless unticked.
+  _clipAsk(s, hd){
+    const h = (hd || this._handles())[s.id] || {}, fps = this._fps(), head = (h.headFrames || 0) / fps, tail = (h.tailFrames || 0) / fps, shot = Math.max(0, s.end - s.start), total = head + shot + tail;
+    const f = (x) => String(Math.round(x * 100) / 100) + 's', on = s.handlesInPrompt !== false && head + tail > 0;
+    const parts = [head > 0 ? '[0s to ' + f(head) + ': spare lead-in, the scene is already in motion]' : '', '[' + f(head) + ' to ' + f(head + shot) + ': the shot itself]', tail > 0 ? '[' + f(head + shot) + ' to ' + f(total) + ': spare tail, the action carries on, no cut or fade]' : ''].filter(Boolean);
+    const rule = this._genRuleFor(s), route = this._routeOf(s), cap = rule || (route && this._t4().caps[route] ? { name: ROUTE_LABEL[route], max: this._t4().caps[route] } : null), len = on ? total : shot;
+    return { on, head, tail, shot, total, f, text: on ? ' Clip Length: [' + f(total) + ' in one continuous take]. Clip Timing: ' + parts.join(', ') + '.' : '',
+      lyr: on ? (this._mouthOf(s) === 'off' ? ' (heard from ' : ' (sung from ') + f(head) + ' to ' + f(head + shot) + ')' : '',
+      over: cap && len > cap.max + 0.0005 ? '⚠ ' + f(len) + ' is over ' + cap.name + '’s ' + cap.max + 's max. ' + (on && shot <= cap.max + 0.0005 ? 'Use shorter handles, or slice the shot.' : 'Slice the shot.') : '' };
+  }
+  // asked for with its spare seconds: remember them, as the audio download does, so Phase 3 trims the clip
+  _askPatch(s){ const c = this._clipAsk(s); return c.on ? { genHead: round3(c.head), genTail: round3(c.tail) } : {}; }
+  onHandlesInPrompt = (e) => { const id = e.currentTarget.dataset.id, on = e.target.checked; this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.id === id ? { ...s, handlesInPrompt: on } : s) })); }
   _buildPrompt(id){
     const { subject, style } = this._promptHead(id);
     const t = this._promptTech(this.state.densRes[id], this.state.project.bpm || 0);
@@ -5704,20 +5718,20 @@ class Component extends DCLogic {
       ? `[${subject || 'unspecified subject'}], [${style || 'unspecified style'}]. `
       : '';
     const s = this.state.project.sections.find(x => x.id === id) || {};
-    const mo = this._mouthOf(s);
+    const mo = this._mouthOf(s), ask = s.id ? this._clipAsk(s) : { text: '', lyr: '' };
     const perf = mo ? ` Performance: [${MOUTH_PROMPT[mo]}].` : '';
-    const lyr = (mo !== 'none' && s.lyricsInPrompt && (s.lyrics||'').trim()) ? ` ${mo === 'vocal' ? 'Vocal sounds' : 'Lyrics'}: "${s.lyrics.trim().replace(/\s+/g,' ')}".` : '';
+    const lyr = (mo !== 'none' && s.lyricsInPrompt && (s.lyrics||'').trim()) ? ` ${mo === 'vocal' ? 'Vocal sounds' : 'Lyrics'}${ask.lyr}: "${s.lyrics.trim().replace(/\s+/g,' ')}".` : '';
     const meta = this.state.project.meta || {}, q = this.state.songQual;
     let bits = [];
     if((meta.songQualText||'').trim()) bits = [meta.songQualText.trim()];
     else if((s.pGenre||'').trim() || (s.pMood||'').trim()) bits = [s.pGenre, s.pMood].filter(v => (v||'').trim());
     else if(q) bits = [q.genre, q.mood, q.contextual_subject].filter(Boolean);
     const song = bits.length ? ` Song Context: [${bits.join(' · ')}].` : '';
-    const engBit = eng ? ` Engine Suggestion: [Shot: ${eng.shot_size}], [Camera: ${eng.motion}], [Ideal length: ${eng.duration}].` : '';
+    const engBit = eng ? ` Engine Suggestion: [Shot: ${eng.shot_size}], [Camera: ${eng.motion}]${ask.text ? '' : `, [Ideal length: ${eng.duration}]`}.` : '';
     // manual mode: fold the user's Step-3 footage-criteria text in as-is
     const manual = ((this.state.p2mode||{})[id] === 'manual' && (s.pCriteria||'').trim())
       ? ' ' + s.pCriteria.trim().replace(/\s*\n\s*/g, ' ') : '';
-    return `${head}Technical Execution: [Shot Type: ${eng ? eng.shot_size : t.shotType}], [Motion Density: ${t.motion}], [Camera Movement: ${eng ? eng.motion : t.camera}], [Lighting/Color: ${t.light}]. Editing Pace: [${t.pace}].${perf}${song}${engBit}${manual}${lyr}`;
+    return `${head}Technical Execution: [Shot Type: ${eng ? eng.shot_size : t.shotType}], [Motion Density: ${t.motion}], [Camera Movement: ${eng ? eng.motion : t.camera}], [Lighting/Color: ${t.light}]. Editing Pace: [${t.pace}].${ask.text}${perf}${song}${engBit}${manual}${lyr}`;
   }
   onClearPrompt = (e) => { const id = e.currentTarget.dataset.id; this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.id === id ? { ...s, camNotes: '' } : s) })); }
   onLyricsInPrompt = (e) => { const id = e.currentTarget.dataset.id, on = e.target.checked; this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.id === id ? { ...s, lyricsInPrompt: on } : s) })); }
@@ -5959,7 +5973,7 @@ class Component extends DCLogic {
         }
       }
       const out = this._buildPrompt(id);
-      this.updateProject(p => ({ ...p, sections: p.sections.map(x => x.id === id ? { ...x, camNotes: out } : x) }));
+      this.updateProject(p => ({ ...p, sections: p.sections.map(x => x.id === id ? { ...x, camNotes: out, ...this._askPatch(x) } : x) }));
     } finally { this.setState(st => ({ autoBusy: { ...st.autoBusy, [id]: false } })); }
   }
   // whole-song qualities (genre / mood / contextual subject) — one Claude call per song
@@ -13904,7 +13918,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         });
         return { phase3Rows: rows, noCutRows: rows.length === 0 && this.state.view === 'cut' };
       })(),
-      phase2Rows: this.filteredSections().map((s) => {
+      onHandlesInPrompt: this.onHandlesInPrompt, p2HandleLabel: 'Handles: ' + (this._t4().handleSec ? this._t4().handleSec + 's' : 'off'), onP2Handle: this.onT4Handle,
+      phase2Rows: this.filteredSections().map((s, si) => {
+        const p2hd = si ? this._p2hd : (this._p2hd = this._handles());
         const meta = KIND_META[s.kind] || KIND_META['Lyrical'];
         const res = this.state.densRes[s.id], busy = this.state.densBusy[s.id];
         const dm = densityMaps();
@@ -13916,7 +13932,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         const tl = (this.state.rowTimelines||{})[s.id] || [];
         return {
           id: s.id, num: numOf(s.id), kind: s.kind, color: s.locked ? '#3DFFB0' : meta.color,
-          laneLabel: this._vocalsOf(s) || 'Not set yet',
+          laneLabel: this._vocalsOf(s) || 'Not set yet', showLane: s.kind !== 'Lyrical',   // lip sync cards have the drop-down
           hasTitle: !!(s.title||'').trim(), title: s.title || '',
           timeLabel: fmtClock(s.start) + ' – ' + fmtClock(s.end), durLabel: fmtDur(s.end - s.start),
           hasLyrics: !!(s.lyrics||'').trim(), lyrics: s.lyrics || '',
@@ -13955,6 +13971,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           clipUrl: (this._clipUrls && this._clipUrls[s.id]) || '',
           hasClip: !!(this._clipUrls && this._clipUrls[s.id]),
           lyricsInPrompt: !!s.lyricsInPrompt,
+          ...(() => { const c = this._clipAsk(s, p2hd), spare = c.head + c.tail > 0, old = (s.camNotes || '').match(/ ?Clip Length: .*?no cut or fade\]\.| ?Clip Length: .*?the shot itself\]\./);
+            return { hasSpare: spare, noSpare: !spare, handlesOn: c.on, clipSum: c.on ? [c.head ? c.f(c.head) : '', c.f(c.shot), c.tail ? c.f(c.tail) : ''].filter(Boolean).join(' + ') + ' = ' + c.f(c.total) : c.f(c.shot),
+              clipOver: c.over, hasClipOver: !!c.over, clipStale: !!(s.camNotes || '').trim() && (old ? old[0].trim() : '') !== c.text.trim() }; })(),
           ...this._mouthVals(s),
           p2vidSym: (this.state.p2vid||{})[s.id] ? '⏸' : '▶',
           enhanceOpen: !!(this.state.enhanceOpen||{})[s.id],
