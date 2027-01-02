@@ -41,14 +41,14 @@ const path = require('path');
   const set = (patch) => pg.evaluate(patch => new Promise(r => __inst.updateProject(p => ({ ...p, sections: p.sections.map(x => x.start === 57 ? { ...x, ...patch } : x) }), r)), patch);
   await set({ mouth: 'off' }); h = await ho(); check('lyrics heard, no lip sync on screen: none', h.head === 0 && h.tail === 0, h);
   await set({ kind: 'Special', sub: 'act_lip' }); h = await ho(); check('special shot that lip syncs: 1 s', h.head === 1, h);
-  await set({ kind: 'Gap', jCut: true, jFrames: 40 }); h = await ho(); check('gap, even with an old J cut: none', h.head === 0 && h.tail === 0, h);
-  await set({ kind: 'Lyrical', mouth: 'lip', sub: undefined, jCut: false });
+  await set({ kind: 'Gap' }); h = await ho(); check('gap: none', h.head === 0 && h.tail === 0, h);
+  await set({ kind: 'Lyrical', mouth: 'lip', sub: undefined });
   check('a shot 0.25 s into the song gets only what there is', await pg.evaluate(() => { const p = __inst.state.project, o = p.sections; p.sections = [{ id: 'z', kind: 'Lyrical', start: 0.25, end: 3 }]; const x = __inst._handles().z.headFrames; p.sections = o; return x === 6; }), null);
 
   // Tab 4 step 2: the button and the patterns
   await pg.evaluate(() => __inst.setState({ view: 'timeline', wfStep: 4, subStepT: { 4: 2 }, subTab: 'gaps' })); await pg.waitForTimeout(500);
   const chip = pg.locator('button:has-text("1 second of audio before lip sync shots")');
-  check('button on, old ones gone', /^✓/.test(await chip.innerText()) && await pg.locator('button:has-text("Handles:"), button:has-text("Find J/L"), button:has-text("Lip-sync lead-in")').count() === 0, await chip.allInnerTexts());
+  check('button on beside Find J/L cuts, Handles and 1 beat gone', /^✓/.test(await chip.innerText()) && await pg.locator('button:has-text("Find J/L cuts")').count() === 1 && await pg.locator('button:has-text("Handles:"), button:has-text("Lip-sync lead-in")').count() === 0, await chip.allInnerTexts());
   await chip.click(); await pg.waitForTimeout(200); h = await ho();
   check('off: no extra audio', h.head === 0 && !/^✓/.test(await chip.innerText()), h);
   await chip.click(); await pg.waitForTimeout(200); h = await ho();
