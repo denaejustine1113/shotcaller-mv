@@ -6253,13 +6253,13 @@ class Component extends DCLogic {
   // link the SONG's audio (this shot's Phase-1 slice) to Phase-3 video playback:
   // whole clip / merged → song starts at shot.start + video position; section i →
   // shot.start + summed effective durations of the sections before it
-  _p3songAt(id, offset){
+  _p3songAt(id, offset, tail){
     const s = this.state.project.sections.find(x => x.id === id);
     if(!s || !this.audio) return;
     // cap the song at THIS card's Phase-1 end — playback never runs into the next shot
     this._activeId = null;
-    this._playUntil = s.end;
-    try { this.audio.playbackRate = this._p3prev(id); this.audio.currentTime = Math.min(s.end, s.start + Math.max(0, offset || 0)); this.audio.play(); } catch(err){}
+    this._playUntil = s.end + (tail || 0);
+    try { this.audio.playbackRate = this._p3prev(id); this.audio.currentTime = Math.max(0, Math.min(s.end, s.start + (offset || 0))); this.audio.play(); } catch(err){}
   }
   _p3songStop(){ if(this.audio){ this.audio.pause(); this.audio.playbackRate = this.state.playRate || 1; } }
   // the shot's SEQUENCE: its clips end to end, plus one movable block of blank (black) time when
@@ -6280,8 +6280,8 @@ class Component extends DCLogic {
       ? [{ id: uid(), start: round3(gh), end: round3(Math.min(dur, gh + shot)), speed: 1, muted: !!s.p3muted, handleTrim: true }] : [];
     this._p3setSegs(id, [full, ...trim, ...segs.map(g => ({ ...g, id: g.id || uid() }))], true);
   }
-  // the Frame box starts at the Shot Duration — or at the video's own length when the video is shorter
-  _p3frameDefault(id){ const s = this.state.project.sections.find(x => x.id === id), shot = s ? round3(s.end - s.start) : 0, dur = (this._clipDur || {})[id] || 0; return dur && dur < shot - 0.005 ? round3(dur) : shot; }
+  // the Frame box starts at the Shot Duration plus its handles — or at the video's own length when the video is shorter
+  _p3frameDefault(id){ const s = this.state.project.sections.find(x => x.id === id), shot = s ? round3(s.end - s.start + this._p3spare(s).reduce((a, x) => a + x, 0)) : 0, dur = (this._clipDur || {})[id] || 0; return dur && dur < shot - 0.005 ? round3(dur) : shot; }
   _p3curSpeed(id){ return 1; }   // new clips are cut at normal speed — only stretching on the Shot Duration bar changes a clip's speed
   _p3view(id){
     const dur = (this._clipDur || {})[id] || 0, sel = (this.state.p3sel || {})[id], sg = sel != null ? this._p3segsOf(id)[sel] : null;
@@ -6458,7 +6458,7 @@ class Component extends DCLogic {
     const segs = this._p3segsOf(id), si = (this._p3segIdx||{})[id], fr = (this.state.p3frame||{})[id], t = (v && v.currentTime) || 0;
     let off;
     if(si != null && segs[si]) off = this._p3priorEff(id, si) + Math.max(0, t - segs[si].start) / (segs[si].speed || 1);
-    else if(fr) off = Math.max(0, t - fr.start) / (fr.rate || s.p3speed || 1);
+    else if(fr) return Math.max(0, Math.min(s.end + (fr.tl || 0), s.start - (fr.hd || 0) + Math.max(0, t - fr.start) / (fr.rate || s.p3speed || 1)));
     else off = t / (s.p3speed || 1);
     return Math.min(s.end, s.start + off);
   }
@@ -6515,7 +6515,7 @@ class Component extends DCLogic {
     const segs = this._p3segsOf(id);
     const fr = (this.state.p3frame||{})[id];
     this._p3until = this._p3until || {};
-    if(fr){ const s = this.state.project.sections.find(x => x.id === id); if(this._p3segIdx) delete this._p3segIdx[id]; delete this._p3until[id]; v.currentTime = fr.start; v.playbackRate = this._p3rate(id, fr.rate || (s && s.p3speed) || 1); v.muted = !!(s && s.p3muted); this._p3songAt(id, fr.seg != null ? this._p3priorEff(id, fr.seg) : 0); }
+    if(fr){ const s = this.state.project.sections.find(x => x.id === id); if(this._p3segIdx) delete this._p3segIdx[id]; delete this._p3until[id]; v.currentTime = fr.start; v.playbackRate = this._p3rate(id, fr.rate || (s && s.p3speed) || 1); v.muted = !!(s && s.p3muted); this._p3songAt(id, fr.seg != null ? this._p3priorEff(id, fr.seg) : -(fr.hd || 0), fr.tl); }
     else if(sel != null && segs[sel]){ const sg = segs[sel]; this._p3segIdx = this._p3segIdx || {}; this._p3segIdx[id] = sel; { const mk = (this.state.p3mark || {})[id], here = mk != null && mk >= sg.start && mk < sg.end - 0.05 ? mk : (v.currentTime > sg.start + 0.02 && v.currentTime < sg.end - 0.05 ? v.currentTime : sg.start); v.currentTime = here; } v.playbackRate = this._p3rate(id, sg.speed); v.muted = !!sg.muted; this._p3until[id] = sg.end; this._p3songAt(id, this._p3priorEff(id, sel) + Math.max(0, v.currentTime - sg.start) / (sg.speed || 1)); }
     else { const s = this.state.project.sections.find(x => x.id === id); if(this._p3segIdx) delete this._p3segIdx[id]; v.playbackRate = this._p3rate(id, (s && s.p3speed) || 1); v.muted = !!(s && s.p3muted); delete this._p3until[id]; { const mk = (this.state.p3mark || {})[id]; if(mk != null && (v.ended || v.currentTime < 0.02 || Math.abs(v.currentTime - mk) < 0.02)) v.currentTime = mk; } if(v.ended || (isFinite(v.duration) && v.currentTime >= v.duration - 0.05)) v.currentTime = 0; this._p3songAt(id, v.currentTime); }
     v.play(); this.forceUpdate();
@@ -6689,14 +6689,34 @@ class Component extends DCLogic {
     if((this.state.p3pend || {})[id]){ this.onP3Confirm(ev); this._p3flashFrame(id); return; }
     this.onP3FrameToggle(ev);
   }
+  // The spare seconds around a shot in its video. Lip sync: what the video was made with (audio download or prompt),
+  // else, and for everything else, the handles set now.
+  _p3spare(s){
+    if(this._mouthMoves(s) && (s.genHead != null || s.genTail != null)) return [s.genHead || 0, s.genTail || 0];
+    const c = this._clipAsk(s); return c.on ? [round3(c.head), round3(c.tail)] : [0, 0];
+  }
+  _handleSum(shot, h, t){ const f = (x) => String(Math.round(x * 100) / 100); return h + t > 0.005 ? ' (' + [h > 0.005 ? f(h) : '', f(shot), t > 0.005 ? f(t) : ''].filter(Boolean).join(' + ') + ' = ' + f(h + shot + t) + 's)' : ''; }
+  // ⊞ Frame (Denae, 2027-01-02): as long as the shot plus its handles. Singing or vocalizing on screen: the shot
+  // inside it begins exactly where it begins in the video, so lips stay in time. Everything else: in the middle, to
+  // slide either way. hd / tl = the handles inside the frame; taken as a clip, only the shot itself fills the Shot Duration.
+  _p3frameNew(id, want){
+    const s = this.state.project.sections.find(x => x.id === id), sg = this._p3segsOf(id)[(this.state.p3sel || {})[id]], inClip = !!(sg && !sg.full), [v0, v1] = this._p3view(id), L = v1 - v0;
+    const shot = s.end - s.start, lip = this._mouthMoves(s), [h0, t0] = this._p3spare(s), mid = (len) => round3(v0 + Math.max(0, (L - len) / 2));
+    if(inClip || L < shot || Math.abs(want - this._p3frameDefault(id)) > 0.005) return { start: lip ? (inClip ? v0 : round3(Math.max(0, Math.min(h0, L - want)))) : mid(want), dur: want };
+    if(lip){ const at = Math.max(0, Math.min(h0, L - shot)), tl = Math.max(0, Math.min(t0, L - at - shot)); return { start: 0, dur: round3(at + shot + tl), hd: round3(at), tl: round3(tl) }; }
+    const k = h0 + t0 > 0 ? Math.min(1, (L - shot) / (h0 + t0)) : 0, len = shot + (h0 + t0) * k;
+    return { start: mid(len), dur: round3(len), hd: round3(h0 * k), tl: round3(t0 * k) };
+  }
+  _p3frameBox(id){ const el = document.querySelector('input[data-p3fd="' + id + '"]'); if(el && !(this.state.p3frameDur || {})[id]) el.value = fmtClock(this._p3frameDefault(id)); }
   onP3FrameToggle = (e) => {
     const id = e.currentTarget.dataset.id;
-    if((this.state.p3frame || {})[id]){ this.setState(st => ({ p3frame: { ...st.p3frame, [id]: null } })); return; }
+    if((this.state.p3frame || {})[id]){ this.setState(st => ({ p3frame: { ...st.p3frame, [id]: null } })); this._p3frameBox(id); return; }
     const s = this.state.project.sections.find(x => x.id === id); if(!s) return;
     const [v0, v1] = this._p3view(id), L = v1 - v0; if(!(L > 0)) return;
-    const want = ((this.state.p3frameDur || {})[id] || this._p3frameDefault(id)) * this._p3curSpeed(id);
+    const own = (this.state.p3frameDur || {})[id], inClip = (this._p3segsOf(id)[(this.state.p3sel || {})[id]] || { full: true }).full !== true;
+    const want = (own || (inClip ? Math.min(s.end - s.start, L) : this._p3frameDefault(id))) * this._p3curSpeed(id);
     if(want > L + 0.005){ this._notice('The frame (' + fmtMs(want) + ') is longer than the footage shown (' + fmtMs(L) + ').\n\nType a shorter length, or fill the Shot Duration with segmented clips.'); return; }
-    this.setState(st => ({ p3frame: { ...st.p3frame, [id]: { start: v0, dur: want } } }));
+    this.setState(st => ({ p3frame: { ...st.p3frame, [id]: this._p3frameNew(id, want) } }));
   }
   onP3FrameEdge = (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -6708,6 +6728,8 @@ class Component extends DCLogic {
     const mv = (ev) => { const dt = (ev.clientX - x0) / rect.width * L;
       let a = a0, b = b0; if(side === 'l') a = Math.max(v0, Math.min(b0 - MIN, a0 + dt)); else b = Math.min(v1, Math.max(a0 + MIN, b0 + dt));
       const el = document.querySelector('input[data-p3fd="' + id + '"]'); if(el) el.value = fmtClock((b - a) / sp);
+      // with handles: the shot inside stays put, an edge eats or adds spare first
+      if(f.hd || f.tl){ const tl = Math.min(b - a - MIN, Math.max(0, b - (b0 - f.tl))), hd = Math.min(b - a - tl - MIN, Math.max(0, a0 + f.hd - a)); this.setState(st => ({ p3frame: { ...st.p3frame, [id]: { start: a, dur: b - a, hd: Math.max(0, hd), tl: Math.max(0, tl) } } })); return; }
       this.setState(st => ({ p3frame: { ...st.p3frame, [id]: { start: a, dur: b - a } }, p3frameDur: { ...st.p3frameDur, [id]: round3((b - a) / sp) } })); };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
@@ -6728,9 +6750,12 @@ class Component extends DCLogic {
     const f = (this.state.p3frame||{})[id]; if(!f) return;
     const s = this.state.project.sections.find(x => x.id === id); if(!s) return;
     const segs = [...this._p3segsOf(id)], sel = (this.state.p3sel || {})[id], par = sel != null && segs[sel] && !segs[sel].full ? segs[sel].id : null;
-    segs.push({ id: uid(), start: round3(f.start), end: round3(f.start + f.dur), speed: this._p3curSpeed(id), muted: !!s.p3muted, parent: par });
+    // the ready-trimmed clip the app added itself steps aside for the one the user accepts
+    const own = segs.filter(g => !g.off); if(own.length === 1 && own[0].handleTrim && !par){ const k = segs.indexOf(own[0]); segs[k] = { ...own[0], off: true }; }
+    const hd = f.hd || 0, tl = f.tl || 0;
+    segs.push({ id: uid(), start: round3(f.start + hd), end: round3(f.start + f.dur - tl), speed: this._p3curSpeed(id), muted: !!s.p3muted, parent: par, ...(hd + tl > 0 ? { hd: round3(hd), tl: round3(tl) } : {}) });
     this._p3setSegs(id, segs);
-    this.setState(st => ({ p3frame: { ...st.p3frame, [id]: null }, measureWarn: 'Clip ' + segs.length + ' taken — ' + fmtMs(f.dur) + '.' }));
+    this.setState(st => ({ p3frame: { ...st.p3frame, [id]: null }, measureWarn: 'Clip ' + segs.length + ' taken — ' + fmtMs(f.dur - hd - tl) + (hd + tl > 0 ? ' of shot, ' + fmtMs(f.dur) + ' with its handles' : '') + '.' }), () => this._p3frameBox(id));
   }
   // ---- Phase 3 · Advanced split: cut the uploaded video into clips by typed times / lengths ----
   _p3advStart(id){ const segs = this._p3segsOf(id).filter(g => !g.full); return segs.length ? round3(Math.max(...segs.map(g => g.end))) : 0; }
@@ -6783,7 +6808,8 @@ class Component extends DCLogic {
   onP3Original = (e) => this.onP3SegClick({ currentTarget: { dataset: { id: e.currentTarget.dataset.id, i: '0' } } })
   onP3SegClick = (e) => {
     const id = e.currentTarget.dataset.id, i = parseInt(e.currentTarget.dataset.i, 10);
-    { const g = this._p3segsOf(id)[i]; if(g){ const v2 = round3((g.end - g.start) / (g.speed || 1)), el = document.querySelector('input[data-p3fd="' + id + '"]'); if(el) el.value = fmtClock(v2); this.setState(st => ({ p3frameDur: { ...st.p3frameDur, [id]: v2 } })); } }
+    { const g = this._p3segsOf(id)[i]; if(g && (g.full || g.hd || g.tl)) this.setState(st => ({ p3frameDur: { ...st.p3frameDur, [id]: null } }), () => this._p3frameBox(id));   // back to the shot and its handles
+      else if(g){ const v2 = round3((g.end - g.start) / (g.speed || 1)), el = document.querySelector('input[data-p3fd="' + id + '"]'); if(el) el.value = fmtClock(v2); this.setState(st => ({ p3frameDur: { ...st.p3frameDur, [id]: v2 } })); } }
     const cur = (this.state.p3sel||{})[id];
     const sel = cur === i ? null : i;
     this.setState(st => ({ p3sel: { ...st.p3sel, [id]: sel } }), () => {
@@ -6859,7 +6885,7 @@ class Component extends DCLogic {
     const extOf = (b, fb) => { const t = (b && b.type) || ''; return /webm/.test(t) ? 'webm' : /quicktime/.test(t) ? 'mov' : /mp4/.test(t) ? 'mp4' : fb; };
     try {
       if(sel != null && segs[sel] && !segs[sel].full){
-        const sg = segs[sel], real = (sg.end - sg.start) / (sg.speed || 1);
+        const g0 = segs[sel], sg = g0.hd || g0.tl ? { ...g0, start: Math.max(0, g0.start - (g0.hd || 0)), end: Math.min((this._clipDur || {})[id] || Infinity, g0.end + (g0.tl || 0)) } : g0, real = (sg.end - sg.start) / (sg.speed || 1);
         this._p3dl = true; this.setState({ measureWarn: 'Rendering clip ' + (sel + 1) + ' (' + fmtMs(real) + ')… keep this tab open.' });
         const v = this._p3vid(id); if(v && !v.paused){ v.pause(); this._p3songStop(); }
         const r = await this._p3renderSeg(id, sg);
@@ -13803,7 +13829,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           return {
             id: s.id, num: numOf(s.id), kind: (s.title ? s.title + ' · ' : '') + s.kind, color: meta.color,
             status: st3[0], statusStyle: st3[0] === '✓' ? 'display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#3DFFB0;color:#0F0C14;font-size:15px;font-weight:900;' : 'font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:3px 9px;border-radius:6px;border:1px solid ' + st3[1] + ';color:' + st3[1] + ';',
-            lenLabel: 'Shot Duration ' + fmtMs(shotDur) + ' · Video ' + (dur ? fmtMs(dur) : '…') + (dur && Math.abs(dur - shotDur) > 0.02 ? ' (' + (dur > shotDur ? '+' : '−') + fmtMs(Math.abs(dur - shotDur)) + ')' : ''),
+            lenLabel: 'Shot Duration ' + fmtMs(shotDur) + this._handleSum(shotDur, ...this._p3spare(s)) + ' · Video ' + (dur ? fmtMs(dur) : '…') + (dur && Math.abs(dur - shotDur) > 0.02 ? ' (' + (dur > shotDur ? '+' : '−') + fmtMs(Math.abs(dur - shotDur)) + ')' : ''),
             vidWrapStyle: 'position:relative;flex:none;width:' + (VL / ref * 100 * zf) + '%;min-width:40px;margin:' + (clipView ? '0 auto' : '0') + ';',
             fillWrapStyle: 'position:relative;flex:none;width:' + (q.total / ref * 100 * zf) + '%;min-width:40px;',
             thumbRowStyle: 'position:absolute;top:0;height:54px;display:flex;left:' + (dur ? (-v0 / VL * 100) : 0) + '%;width:' + (dur ? (dur / VL * 100) : 100) + '%;pointer-events:none;',
@@ -13857,7 +13883,9 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
             speedNote: '',
             zoomLabel: (() => { const z = (this.state.p3zoom||{})[s.id] || 1; return z + '× · ' + [100,50,20,10][z-1] + 'ms'; })(),
             frameDurVal: fmtClock((this.state.p3frameDur||{})[s.id] || this._p3frameDefault(s.id)),
-            frameLabel: frame ? fmtMs(frame.dur || 0) : '',
+            frameLabel: frame ? fmtMs(frame.dur || 0) + (frame.hd || frame.tl ? this._handleSum(frame.dur - frame.hd - frame.tl, frame.hd, frame.tl).replace(/ = .*$/, ')') : '') : '',
+            frameSpareL: 'position:absolute;top:0;bottom:0;left:0;pointer-events:none;background:rgba(14,11,18,.55);border-right:2px dashed #3DFFB0;' + (frame && frame.hd > 0.005 ? 'width:' + (frame.hd / frame.dur * 100) + '%;' : 'display:none;'),
+            frameSpareR: 'position:absolute;top:0;bottom:0;right:0;pointer-events:none;background:rgba(14,11,18,.55);border-left:2px dashed #3DFFB0;' + (frame && frame.tl > 0.005 ? 'width:' + (frame.tl / frame.dur * 100) + '%;' : 'display:none;'),
             frameBtnLabel: (this.state.p3fflash || {})[s.id] ? '✓ Taken' : ((frame || pend) ? '✓ Take clip' : '⊞ Frame'),
             frameBtnTitle: (frame || pend) ? 'Take the framed / selected part as a clip (same as its little ✓)' : 'Frame — a window of the length in the box. Slide it over the part you want, then press this again (or its ✓) to take it as a clip',
             frameBtnStyle: (this.state.p3fflash || {})[s.id]
@@ -13934,7 +13962,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           id: s.id, num: numOf(s.id), kind: s.kind, color: s.locked ? '#3DFFB0' : meta.color,
           laneLabel: this._vocalsOf(s) || 'Not set yet', showLane: s.kind !== 'Lyrical',   // lip sync cards have the drop-down
           hasTitle: !!(s.title||'').trim(), title: s.title || '',
-          timeLabel: fmtClock(s.start) + ' – ' + fmtClock(s.end), durLabel: fmtDur(s.end - s.start),
+          timeLabel: fmtClock(s.start) + ' – ' + fmtClock(s.end), durLabel: (() => { const c = this._clipAsk(s, p2hd); return fmtDur(s.end - s.start) + (c.on ? this._handleSum(c.shot, c.head, c.tail) : ''); })(),
           hasLyrics: !!(s.lyrics||'').trim(), lyrics: s.lyrics || '',
           hasCarryNotes: !!(s.moodNotes||'').trim(), carryNotes: s.moodNotes || '',
           camNotes: s.camNotes || '', pSubject: s.pSubject || '', pStyle: s.pStyle || '',

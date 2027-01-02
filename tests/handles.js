@@ -60,10 +60,40 @@ const path = require('path');
   await box.locator('button').click(); await pg.waitForTimeout(300);
   check('changing handles updates the sum and says to get the prompt again', await sum.innerText() === '2s + 4s + 1.75s = 7.75s' && await box.locator('[data-clipstale]').count() === 1, await box.innerText());
   await pg.evaluate(() => new Promise(r => __inst.updateProject(p => ({ ...p, genRules: { types: { [__inst._genKey(p.sections.find(s => s.id === 'b'))]: { model: 'Kling', max: 7 } } } }), r))); await pg.waitForTimeout(300);
+  check('sum at the top of the Phase 2 card', /4s \(2 \+ 4 \+ 1.75 = 7.75s\)/.test(await card.innerText()), (await card.innerText()).slice(0, 200));
   check('over the max: said, with what to do', /7.75s is over Kling’s 7s max. Use shorter handles/.test(await box.innerText()), await box.innerText());
   if(process.env.SHOT_DIR) await card.screenshot({ path: path.join(process.env.SHOT_DIR, 'phase2-handles.png') });
   await tick.click(); await pg.waitForTimeout(200); pr = await get();
   check('unticked: shot only, nothing in the prompt, no warnings', await sum.innerText() === '4s' && !/Clip Length/.test(pr.t) && pr.t.includes('Lyrics: "la la"') && await box.locator('[data-clipover],[data-clipstale]').count() === 0, [pr, await box.innerText()]);
+
+  // Phase 3: ⊞ Frame begins where the shot begins, the user accepts it (Denae, 2027-01-02)
+  const frame = async (shot, x) => { const p = await open('?phases=1'); await p.evaluate(x => new Promise(r => __inst.updateProject(p => ({ ...p, sections: [x] }), r)), c('q', 'Gap', 20, 20 + shot, x)); await p.locator('button[data-view="cut"]').click(); await p.waitForTimeout(600);
+    await p.locator('label:has-text("Drop a video here") input').first().setInputFiles(path.resolve(__dirname, 'media/clip.mp4')); await p.waitForTimeout(3000);
+    await p.locator('button:has-text("⊞ Frame")').first().click(); await p.waitForTimeout(300);
+    return [p, await p.evaluate(() => ({ f: __inst.state.p3frame.q, dur: __inst._clipDur.q, n: __inst._p3segsOf('q').length }))]; };
+  const eq = (x, y) => Math.abs(x - y) < .003, lipx = { kind: 'Lyrical', lyrics: 'la' };
+  const top = (p) => p.getByText(/^Shot Duration .*Video/).first().innerText();
+  let [pf, fr] = await frame(1, {}); const D = fr.dur;
+  check('not lip sync: shot + handles, in the middle, nothing cut until accepted', eq(fr.f.dur, 3) && eq(fr.f.start, (D - 3) / 2) && fr.f.hd === 1 && fr.f.tl === 1 && fr.n === 1, fr);
+  check('handle sum right after the shot length', /^Shot Duration 1s \(1 \+ 1 \+ 1 = 3s\) · Video/.test(await top(pf)), await top(pf));
+  check('both handles are marked inside the frame', await pf.locator('[data-spare]:visible').count() === 2);
+  if(process.env.SHOT_DIR) await pf.screenshot({ path: path.join(process.env.SHOT_DIR, 'phase3-frame.png') });
+  const ed = pf.locator('[data-spare="l"]').locator('xpath=..'), eb = await ed.boundingBox(), px = eb.width / 3;
+  await pf.mouse.move(eb.x + eb.width - 1, eb.y + 25); await pf.mouse.down(); await pf.mouse.move(eb.x + eb.width - 1 - px * .5, eb.y + 25, { steps: 4 }); await pf.mouse.up(); await pf.waitForTimeout(200);
+  let f2 = await pf.evaluate(() => __inst.state.p3frame.q); check('dragging an edge takes spare, not the shot', Math.abs(f2.tl - .5) < .03 && f2.hd === 1 && Math.abs(f2.dur - f2.hd - f2.tl - 1) < .003, f2);
+  await pf.mouse.move(eb.x + px, eb.y + 30); await pf.mouse.down(); await pf.mouse.move(eb.x + px + px * .3, eb.y + 30, { steps: 4 }); await pf.mouse.up(); await pf.waitForTimeout(200);
+  f2 = await pf.evaluate(() => __inst.state.p3frame.q); check('it slides, handles with it', eq(f2.hd, 1) && Math.abs(f2.start - fr.f.start - .3) < .03, f2);
+  await pf.locator('button:has-text("Take clip")').first().click(); await pf.waitForTimeout(400);
+  const taken = (p) => p.evaluate(() => { const s = __inst._p3segsOf('q'), g = s[s.length - 1], q = __inst._p3seq('q'); return { a: g.start, len: g.end - g.start, hd: g.hd, tl: g.tl, off: !!g.off, blank: q.blank, over: q.over, on: s.filter(x => !x.off).length }; });
+  let tk = await taken(pf); check('accepted: the shot itself fills the Shot Duration, handles kept with it', eq(tk.a, f2.start + 1) && eq(tk.len, 1) && tk.hd === 1 && !tk.off && !tk.blank && !tk.over, tk);
+  const dlc = await pf.evaluate(async () => { let g; __inst._p3renderSeg = async (id, sg) => { g = sg; return { ext: 'mp4', blob: new Blob(['x']) }; }; __inst._saveFile = async () => 'saved'; __inst.setState({ p3sel: { q: 1 } }); await new Promise(r => setTimeout(r, 200)); await __inst.onP3DownloadClip({ currentTarget: { dataset: { id: 'q' } } }); return g.end - g.start; }); check('that clip downloads with its handles', eq(dlc, 1 + 1 + tk.tl), dlc);
+  [pf, fr] = await frame(1, { ...lipx, genHead: 1, genTail: 0.5 }); check('lip sync: the shot inside the frame starts exactly where it starts in the video', eq(fr.f.start + fr.f.hd, 1) && eq(fr.f.dur, 2.5) && eq(fr.f.tl, .5), fr);
+  const song = await pf.evaluate(() => [0, 1, 2].map(t => __inst._p3songTime('q', { currentTime: t }))); check('the song runs with it: 1 s before the shot, then the shot', JSON.stringify(song) === '[19,20,21]', song);
+  [, fr] = await frame(1, { ...lipx, handlesInPrompt: false }); check('lip sync without spare: starts at 0', fr.f.start === 0 && eq(fr.f.dur, 1) && !fr.f.hd, fr);
+  [pf, fr] = await frame(1, { handlesInPrompt: false }); check('not lip sync, no spare: shot length, in the middle, no sum', eq(fr.f.start, (D - 1) / 2) && eq(fr.f.dur, 1) && /^Shot Duration 1s · Video/.test(await top(pf)), fr);
+  [, fr] = await frame(D - 1, {}); check('video too short for both handles: whole video, smaller handles, shot intact', eq(fr.f.dur, D) && eq(fr.f.hd, .5) && eq(fr.f.tl, .5), fr);
+  [pf, fr] = await frame(D - 2, { genHead: 1, genTail: 1 }); await pf.locator('button:has-text("Take clip")').first().click(); await pf.waitForTimeout(400); tk = await taken(pf);
+  check('the app had already trimmed it: the accepted frame takes its place', fr.n === 2 && !tk.off && tk.on === 1 && !tk.over && !tk.blank, [fr, tk]);
 
   // finishing a step opens the next one on screen: lock → J/L and handles
   pg = await open(''); await pg.evaluate(() => __inst.onSubStep({ currentTarget: { dataset: { sub: '3' } } })); await pg.waitForTimeout(300);
