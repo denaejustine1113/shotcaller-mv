@@ -3385,44 +3385,69 @@ class Component extends DCLogic {
   // ---- step 2 · lead-in audio + editing patterns ----
   onT4Pattern = (e) => { const id = e.currentTarget.dataset.id, v = e.target.value;
     this.updateProject(p => ({ ...p, macro: (p.macro || []).map(m => m.id === id ? { ...m, editPattern: v || null } : m) })); }
-  // J/L cuts (Denae, 2027-01-02: the frame boxes stay). The picture cut never moves; the frames move
-  // the SOUND across it. J cut = ticked on the card before the cut, the next shot's audio starts that
-  // many frames early. L cut = ticked on the card after the cut, the shot before keeps its audio
-  // running that many frames longer. Each cut reaches ONE side: the shot whose sound crosses it.
-  // No number typed = as far as the nearest section line (0.25 s when none is close).
+  // J/L cuts (Denae, 2027-01-02, from the explanation pasted in chat): the overlap is the time between
+  // the AUDIO change and the PICTURE change. J cut (ticked on the card before the cut) = the next
+  // shot is heard that long before it is seen. L cut (ticked on the card after the cut) = the shot
+  // before is heard that long after its picture is gone. Each reaches one side only. The song and the
+  // word timing stay on one timeline: shot times never move, only how much of the song a shot's file holds.
+  // The length is chosen per cut, in this order: the phrase sung across the cut, the pause beside it,
+  // half a beat. A typed number wins. Never measured from section lines.
+  // phrases = timed words grouped by lyric line, split where the singer rests
+  _phrases(){
+    const al = (this._alignment && this._alignment.words) || [], out = []; if(!al.length) return out;
+    const sheet = this._spanWords(-Infinity, Infinity).filter(w => w.timed), same = (w, x) => Math.abs(w.start - x.start) < 0.002 && Math.abs(w.end - x.end) < 0.002;
+    const ws = [...sheet, ...al.filter(w => !sheet.some(x => same(w, x))).map(w => ({ w: w.word, li: null, start: w.start, end: w.end }))].sort((a, b) => a.start - b.start);
+    ws.forEach(w => { const q = out[out.length - 1];
+      if(q && q.li === w.li && w.start - q.end < 0.35){ q.end = Math.max(q.end, w.end); q.n++; if(q.n <= 3) q.text += ' ' + w.w; }
+      else out.push({ li: w.li, start: w.start, end: w.end, text: String(w.w || ''), n: 1 }); });
+    return out;
+  }
+  // how long the overlap at cut t should be: { sec, why, by }
+  _jlFit(side, t, ph){
+    const p = this.state.project, beat = p.bpm ? 60 / p.bpm : 0, E = 0.04, LONG = 1.5, j = side === 'j';
+    const q = (x) => '“' + x.text + (x.n > 3 ? '…' : '') + '”', over = ph.find(x => x.start < t - E && x.end > t + E);
+    if(over){ const sec = j ? t - over.start : over.end - t; if(sec <= LONG) return { sec, by: 'phrase', why: j ? 'from where ' + q(over) + ' begins' : 'until ' + q(over) + ' ends' }; }
+    else if(ph.length){
+      const before = ph.filter(x => x.end <= t + E).reduce((m, x) => Math.max(m, x.end), 0), after = ph.filter(x => x.start >= t - E).reduce((m, x) => Math.min(m, x.start), p.duration || Infinity);
+      const room = j ? t - before : after - t; if(room >= 0.08) return { sec: Math.min(room, beat || 0.5), by: 'pause', why: room <= (beat || 0.5) ? 'the whole pause ' + (j ? 'before' : 'after') + ' the cut' : beat ? 'one beat of the pause' : 'half a second of the pause' };
+    }
+    return { sec: beat ? beat / 2 : 0.25, by: 'beat', why: beat ? 'half a beat' : 'a quarter second' };
+  }
+  _jlCards(){ return this.state.project.sections.filter(s => !s.undated).sort((a,b)=>a.start-b.start); }
+  _jlTouch(a, b){ return !!a && !!b && Math.abs(b.start - a.end) < 0.06; }
   _jlList(){
-    const fps = this._fps(), dur = this.state.project.duration || Infinity, TOL = 0.06, out = [];
-    const lines = sanitizeMacro(this.state.project.macro || []).flatMap(m => [m.start, m.end]);
-    const secs = this.state.project.sections.filter(s => !s.undated).sort((a,b)=>a.start-b.start);
-    const auto = (t) => { const d = lines.reduce((m, b) => Math.min(m, Math.abs(b - t)), Infinity); return Math.max(1, Math.round((d > TOL && d < 1.5 ? d : 0.25) * fps)); };
-    const touch = (a, b) => a && b && Math.abs(b.start - a.end) < TOL;
+    const secs = this._jlCards(), out = []; if(!secs.some(s => s.jCut || s.lCut)) return out;
+    const fps = this._fps(), dur = this.state.project.duration || Infinity; let ph = null;
     secs.forEach((s, i) => {
-      const add = (side, other, at, room) => { const ok = side === 'j' ? touch(s, other) : touch(other, s), typed = side === 'j' ? s.jFrames : s.lFrames;
-        const frames = typed != null ? typed : auto(at);
-        out.push({ id: s.id, side, at, num: i + 1, from: side === 'j' ? s : other, to: side === 'j' ? other : s, fromNum: side === 'j' ? i + 1 : i, toNum: side === 'j' ? i + 2 : i + 1,
-          ok, frames, used: ok ? Math.max(0, Math.min(frames, Math.floor(room * fps + 1e-6))) : 0 }); };
-      if(s.lCut) add('l', secs[i-1], s.start, dur - s.start);
-      if(s.jCut) add('j', secs[i+1], s.end, s.end);
+      const add = (side) => { const J = side === 'j', from = J ? s : secs[i-1], to = J ? secs[i+1] : s, at = J ? s.end : s.start, ok = this._jlTouch(from, to), typed = J ? s.jFrames : s.lFrames;
+        const under = J ? from : to;   // whose picture is up during the overlap
+        const fit = typed != null ? null : this._jlFit(side, at, ph || (ph = this._phrases()));
+        const frames = fit ? Math.max(1, Math.round((ok ? Math.min(fit.sec, under.end - under.start) : fit.sec) * fps)) : typed;
+        out.push({ id: s.id, side, at, num: i + 1, from, to, fromNum: J ? i + 1 : i, toNum: J ? i + 2 : i + 1, ok, frames, why: !fit ? 'typed' : ok && fit.sec > under.end - under.start + 0.02 ? 'as long as #' + (i + 1) + ' lasts' : fit.why, mouth: ok && this._mouthMoves(under),
+          used: ok ? Math.max(0, Math.min(frames, Math.floor((J ? at : dur - at) * fps + 1e-6))) : 0 }); };
+      if(s.lCut) add('l'); if(s.jCut) add('j');
     });
     return out;
   }
-  // flag each cut that sits just off a section line, once: after the line = the new section is
-  // already playing under the old picture (J); before it = the old section still is under the new one (L)
+  // Suggests a J or L cut where the overlap has something to follow and no moving mouth is on screen
+  // during it: J needs the shot BEFORE without lip sync, L the shot AFTER. A phrase sung across the
+  // cut counts anywhere; a pause only where the singer comes on (J) or goes off screen (L).
   onT4CheckJL = () => {
-    const TOL = 0.06, lines = sanitizeMacro(this.state.project.macro || []).flatMap(m => [m.start, m.end]);
-    if(!lines.length){ this.setState({ measureWarn: '⚠ Set macro sections first (Tab 2) — J/L cuts are found from the section lines.' }); return; }
-    const secs = this.state.project.sections.filter(s => !s.undated).sort((a,b)=>a.start-b.start), J = new Set(), L = new Set();
-    secs.forEach((a, i) => { const b = secs[i+1]; if(!b || Math.abs(b.start - a.end) >= TOL || a.jCut || b.lCut) return;
-      const line = lines.reduce((m, x) => m == null || Math.abs(x - a.end) < Math.abs(m - a.end) ? x : m, null), d = a.end - line;
-      if(Math.abs(d) <= TOL || Math.abs(d) >= 1.5) return;
-      if(d > 0) J.add(a.id); else L.add(b.id); });
-    const nJ = J.size, nL = L.size;
+    const secs = this._jlCards(), ph = this._phrases(), J = new Set(), L = new Set(), still = (s) => s.kind !== 'Undesignated' && !this._mouthMoves(s); let lips = 0;
+    secs.forEach((a, i) => { const b = secs[i+1]; if(!this._jlTouch(a, b) || a.jCut || b.lCut) return;
+      const t = a.end, okJ = still(a), okL = still(b); if(this._mouthMoves(a) && this._mouthMoves(b)) lips++; if(!okJ && !okL) return;
+      const fj = okJ && this._jlFit('j', t, ph), fl = okL && this._jlFit('l', t, ph), pj = fj && fj.by === 'phrase', pl = fl && fl.by === 'phrase';
+      if(pj || pl){ if(pj && (!pl || fj.sec <= fl.sec)) J.add(a.id); else L.add(b.id); return; }
+      const rest = (f) => f && (f.by === 'pause' || !ph.length);
+      if(okJ && this._mouthMoves(b) && rest(fj)) J.add(a.id); else if(okL && this._mouthMoves(a) && rest(fl)) L.add(b.id); });
+    const nJ = J.size, nL = L.size, skip = lips ? ' ' + lips + ' cut' + (lips === 1 ? '' : 's') + ' between two lip sync shots left alone, because the mouth would be on screen.' : '';
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => J.has(s.id) || L.has(s.id) ? { ...s, ...(J.has(s.id) ? { jCut: true, jFrames: null } : {}), ...(L.has(s.id) ? { lCut: true, lFrames: null } : {}) } : s) }),
-      () => this.setState({ measureWarn: nJ + nL ? 'Found ' + nJ + ' J cut' + (nJ === 1 ? '' : 's') + ' and ' + nL + ' L cut' + (nL === 1 ? '' : 's') + '. The frames reach to the section line; change any number or clear the ones you don’t want.'
-        : 'No new J/L cuts: every cut either lands on a section line or is well away from one. You can still tick J cut or L cut on any shot card.' }));
+      () => this.setState({ measureWarn: (nJ + nL ? 'Found ' + nJ + ' J cut' + (nJ === 1 ? '' : 's') + ' and ' + nL + ' L cut' + (nL === 1 ? '' : 's') + '.' + (ph.length ? '' : ' There is no word timing, so each is ' + (this.state.project.bpm ? 'half a beat' : 'a quarter second') + ' long.')
+        : 'No new J/L cuts found. You can still tick J cut or L cut on any shot card.') + skip }));
   }
-  onT4JLFrames = (e) => { // blur / Enter; an emptied box goes back to the automatic number
-    const id = e.currentTarget.dataset.id, k = e.currentTarget.dataset.side === 'j' ? 'jFrames' : 'lFrames', el = e.currentTarget, n = parseFloat(el.value), v = isFinite(n) ? Math.max(0, Math.round(n)) : null;
+  onT4JLClearAll = () => this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.undated || !(s.jCut || s.lCut) ? s : { ...s, jCut: false, lCut: false, jFrames: null, lFrames: null }) }));
+  onT4JLFrames = (e) => { // blur / Enter; 9 = frames, 0.3s = seconds; an emptied box goes back to the automatic number
+    const id = e.currentTarget.dataset.id, k = e.currentTarget.dataset.side === 'j' ? 'jFrames' : 'lFrames', el = e.currentTarget, n = parseFloat(el.value) * (/s\s*$/i.test(el.value) && !/frames\s*$/i.test(el.value) ? this._fps() : 1), v = isFinite(n) ? Math.max(0, Math.round(n)) : null;
     const row = this._jlList().find(x => x.id === id && x.side === el.dataset.side); if(!row) return;
     if(v === row.frames){ el.value = String(v); return; }
     this.updateProject(p => ({ ...p, sections: p.sections.map(s => s.id === id ? { ...s, [k]: v } : s) }),
@@ -12593,7 +12618,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
     const _pType = (k) => ({ Lyrical: ['Lip sync', '#4B6BFF'], Special: ['Special', '#FFB020'], Gap: ['Gap', '#9C90A6'], 'Instrumental Gap': ['Gap', '#9C90A6'], Undesignated: ['Blank', '#FFF4F7'] })[k] || [k || '—', '#999'];
     const _pDot = (c) => 'flex:none;width:9px;height:9px;border-radius:2px;background:' + c + ';';
     const _pBars = (a2, b2) => { const bs = this._barSeconds(); if(!bs) return ''; const n = Math.round((b2 - a2) / bs * 4) / 4; return n + (n === 1 ? ' bar' : ' bars'); };
-    const _jlAll = this._jlList(), _pJL = (id, side) => { const x = _jlAll.find(x => x.id === id && x.side === side); return x && x.used ? ' ' + x.used + ' f' : ''; };
+    const _jlAll = this._jlList(), _pJL = (id, side) => { const x = _jlAll.find(x => x.id === id && x.side === side); return x && x.used ? ' ' + (x.used / this._fps()).toFixed(2) + ' s (' + x.used + ' f)' : ''; };
     const _pRow = (s2, i) => { let [t, c] = _pType(s2.kind); const voc = this._vocalsOf(s2); return {
       hasVocals: !!voc, vocals: voc,
       num: String(i+1).padStart(2,'0'), inOut: fmtClock(s2.start) + ' → ' + fmtClock(s2.end), dur: fmtDur(s2.end - s2.start),
@@ -12822,7 +12847,7 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
         if((this.state.wfStep || 1) !== 4) return { t4PanelPat: false, t4PanelGap: false, t4Panel4: false };
         const cur = ((this.state.subStepT||{})[4]) || 1, S = this._t4(), fps = this._fps();
         const chip = (on) => `cursor:pointer;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:${on ? 'rgba(255,79,163,.21)' : 'transparent'};border:1px solid ${on ? 'var(--accent,#FF4FA3)' : 'var(--line)'};color:${on ? 'var(--accent,#FF4FA3)' : 'var(--dim)'};`;
-        const vals = { onT4CheckJL: this.onT4CheckJL, onT4JLFrames: this.onT4JLFrames, onT4JLKey: this.onT4JLKey, onT4JLClear: this.onT4JLClear, t4PanelPat: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
+        const vals = { onT4CheckJL: this.onT4CheckJL, onT4JLFrames: this.onT4JLFrames, onT4JLKey: this.onT4JLKey, onT4JLClear: this.onT4JLClear, onT4JLClearAll: this.onT4JLClearAll, t4FpsText: fps + ' fps', t4PanelPat: cur === 2, t4PanelGap: false, t4Panel4: cur === 4, onT4LockGaps: this.onT4LockGaps,
           t4EnergyLabel: (S.energyScaled ? '✓ ' : '') + 'Energy sets shot length', t4EnergyStyle: chip(S.energyScaled),
           t4BeatsLabel: (S.snapBeats ? '✓ ' : '') + 'Cuts on the beat', t4BeatsStyle: chip(S.snapBeats),
           t4PreLabel: (S.preRoll ? '✓ ' : '') + '1 second of audio before lip sync shots', t4PreStyle: chip(S.preRoll),
@@ -12831,11 +12856,12 @@ Cover: the core visual concept & narrative, the look (palette, lensing, lighting
           onT4Route: this.onT4Route, onT4Jump: this.onT4Jump, onT4Export: this.onT4Export, onT4Copy: this.onT4Copy };
         if(cur === 2){
           const nm = (x) => x ? (x.title || (x.kind === 'Lyrical' ? 'Lip sync' : x.kind === 'Undesignated' ? 'Blank' : x.kind)) : '';
-          vals.t4JLRows = this._jlList().map(x => { const sec = (x.used / fps).toFixed(2) + ' s';
-            return { id: x.id, side: x.side, num: x.num, frames: String(x.frames), tag: x.side === 'j' ? 'J cut' : 'L cut',
-              where: (x.ok ? '#' + x.fromNum + ' ' + nm(x.from) + ' → #' + x.toNum + ' ' + nm(x.to) : '#' + x.num + ' ' + nm(x.side === 'j' ? x.from : x.to)) + ' · ' + fmtClock(x.at),
-              does: !x.ok ? 'No shot touches this cut yet, so the number does nothing. Fill the gap first.' : !x.used ? '0 frames: sound and picture cut together'
-                : x.side === 'j' ? '#' + x.toNum + '’s audio starts ' + sec + ' early, under #' + x.fromNum + '’s picture' : '#' + x.fromNum + '’s audio runs ' + sec + ' longer, under #' + x.toNum + '’s picture' }; });
+          vals.t4JLRows = this._jlList().map(x => { const len = (x.used / fps).toFixed(2) + ' s (' + x.used + ' frame' + (x.used === 1 ? '' : 's') + ')', J = x.side === 'j';
+            return { id: x.id, side: x.side, frames: String(x.frames), tag: J ? 'J cut' : 'L cut',
+              where: (x.ok ? '#' + x.fromNum + ' ' + nm(x.from) + ' → #' + x.toNum + ' ' + nm(x.to) : '#' + x.num + ' ' + nm(J ? x.from : x.to)) + ' · ' + fmtClock(x.at),
+              does: !x.ok ? 'No shot touches this cut yet, so the number does nothing. Fill the gap first.' : !x.used ? 'No overlap: sound and picture change together'
+                : (J ? '#' + x.toNum + ' is heard ' + len + ' before you see it' : '#' + x.fromNum + ' is heard ' + len + ' after its picture is gone') + (x.why === 'typed' ? '' : ' · ' + x.why),
+              warn: !!(x.mouth && x.used), warnText: '⚠ #' + (J ? x.fromNum : x.toNum) + ' lip syncs on screen during this overlap. Better where the mouth isn’t visible.' }; });
           vals.t4HasJL = vals.t4JLRows.length > 0; vals.t4NoJL = !vals.t4HasJL;
           vals.t4PatRows = sanitizeMacro(this.state.project.macro || []).map(m => ({ id: m.id, label: m.label || m.type || 'Section', val: m.editPattern || '',
             times: fmtClock(m.start) + ' → ' + fmtClock(m.end), dot: `width:9px;height:9px;border-radius:50%;flex:none;background:${m.color || '#A89BC9'};`,
